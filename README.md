@@ -1,8 +1,10 @@
-# Solar Expanse bug-fix mods
+# Solar Expanse mods
 
-Small, independent BepInEx 5 plugins that fix bugs in the base game of Solar Expanse. Each one does one thing, changes nothing else, and can be removed by deleting its folder.
+Small, independent BepInEx 5 plugins for Solar Expanse: bug fixes for the base game, and quality-of-life features. Each one does one thing and can be removed by deleting its folder. Pick only the ones you want.
 
-Tested on the December 2026 Steam build of the game.
+Tested on the December 2026 Steam build of the game. Settings, where a mod has any, are in `BepInEx\config\com.grimacester.solarexpanse.<mod>.cfg` after the first start.
+
+## Bug fixes
 
 | Mod | What it fixes |
 |---|---|
@@ -12,6 +14,20 @@ Tested on the December 2026 Steam build of the game.
 | **Station Solar Fix** | Every save load added another copy of each station's hidden built-in solar panel. That stops, and existing extra copies are removed (both can be switched off in the config). |
 | **Transmitter Fix** | Remote power transmitter percentages were shares of whatever spare power the body had, and the body always counted the transmitter's full rating as used. Now each target gets its percentage of the transmitter's capacity, and the body counts only what is actually being sent. |
 | **Cyclic Fail Reason** | "Cyclical mission could not be created" now says which route and leg failed and why, for example *needs 1200 fuel, tanks hold 800* or *no fuel at the start, and none can be bought*. |
+
+## Features
+
+| Mod | What it adds |
+|---|---|
+| **Balanced Transfer** | A third transfer choice between Optimal (long wait, least fuel) and Fastest (huge fuel): the earliest arrival within a fuel budget (default 4x optimal). Regular missions use it by default; cyclic routes get a BALANCED toggle and a readout comparing Optimal, Balanced and the current pick, and every later leg of a Balanced route is planned the same way. Ships without a real transfer (solar sails, mass drivers, moon and orbit legs) are left to the game. |
+| **Mass Driver Cap** | Mass drivers, rails and spin launchers on low-gravity bodies have enormous "full" loads, so routes set to wait for a full load sit idle for ages. A full load is capped (default 5,000 t). |
+| **Keep Discovering** | Observatories that ran out of asteroids to discover switch back on when new ones appear. Ones you stopped by hand stay off. |
+| **No Queue Popup** | Building something you can't fully afford skips the confirm popup and goes straight into the game's own build queue. Ordering more than you can afford queues the rest instead of silently dropping it. |
+| **Planner Auto Select** | In the mission planner, the first ship and launch vehicle are selected for you, and the step is skipped when there is only one choice. A ship you drag onto a body stays selected. Going back never auto-advances. |
+| **Enter Confirms** | Enter presses Yes / OK on the game's popups, and Next (or schedule on the last page) in the mission planner. |
+| **More Favorites** | Raises the cap on favourite bodies (default 25). |
+| **Facility Order** | Planet and station pages list finished buildings in a fixed group order (construction, habitation, power, transport, research, food, assembly, mining, production, other, terraforming last) instead of build order. The order is a config option. Display only. |
+| **Mission Names** | New missions and routes get short readable names instead of "DESTINATION 12", e.g. `CYC MARS-CERES O2 / CARB` or `SAIL CERES-VESTA H2O`. Hand-typed names are kept. A config option renames existing routes once. |
 
 ## Install
 

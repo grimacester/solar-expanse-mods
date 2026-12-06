@@ -1,0 +1,728 @@
+// 2.4.0: moon <-> planet (moon case) and orbit legs show one Flight line; no Optimal/Balanced pick (the plot doesn't apply there).
+// 2.3.0: sails and constant-thrust ships (no transfer plot) show one Flight line with their real plan, and no Optimal/Balanced pick is applied to them.
+// Balanced Transfer 2.1.6 - BepInEx 5 plugin for Solar Expanse.
+// 2.1.6: diagnostic only: logs each background route re-plan ("[diag]") with the flags the game passes.
+// 2.1.5: the cyclic BALANCED toggle and readout are built when step 5 opens (no click needed), and
+// Balanced stays the default there (the game's own setup calls wiped it to Optimal). The Current line
+// shows dV and fuel too, read from the plot cell at the plan's dates (works after Fastest).
+// 2.1.4: the cyclic BALANCED option and readout appear as soon as step 5 opens (2.1.3 waited for a
+// click), and the option keeps its BALANCED label (the game's translation reset it to OPTIMAL).
+// 2.1.3: no readout or BALANCED button in regular missions; Balanced is still their default pick.
+// 2.1.2: Balanced never goes past the ship's effective delta-v; the planner readout and BALANCED
+// button are a dark panel across the top of the plot (2.1.1 tried an extra row that stayed blank);
+// logs the plot layout and the game's Fastest button state.
+// 2.1.1: no longer calls the planner's fuel-cost function at all; it has side effects (it moves the
+// propellant slider), so the readout kept snapping your slider back to max.
+// 2.1.0: fuel cap by the rocket equation on the plot's delta-v (the planner's fuel readout lags while
+// the pointer moves, so 2.0 compared wrong numbers); readout and BALANCED button now sit in their
+// own row under the plot instead of over the date rows.
+// Adds BALANCED as a third transfer choice next to the game's Optimal (least fuel, often a long wait)
+// and Fastest (huge fuel):
+//   Balanced = the earliest ARRIVAL (launch wait + travel) whose burned fuel is at most
+//              MaxFuelMultiplier x the optimal pick's fuel (default 4x).
+// - Mission planner (porkchop plot): a BALANCED button beside the Optimal / Fastest buttons.
+// - Cyclic-route planner: a BALANCED toggle beside FASTEST / OPTIMAL. A route saved with Balanced is
+//   remembered (by its two ends) and every later leg the game plans for it uses the Balanced pick.
+//   The list lives in BepInEx\config\com.grimacester.solarexpanse.balancedtransfer.routes.txt.
+// - Optimal and Fastest behave exactly as in the base game.
+// - A readout under the plot (or under OK on the cyclic page) shows Optimal / Balanced / Current.
+// 2.0.0 replaces 1.x, which swapped Optimal for Balanced. Existing routes that used Optimal are
+// moved to Balanced once (Routes.MigrateOptimalRoutes), matching what 1.x was doing for them.
+// Config: BepInEx\config\com.grimacester.solarexpanse.balancedtransfer.cfg. Delete the folder to undo.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using BepInEx;
+using BepInEx.Configuration;
+using BepInEx.Logging;
+using HarmonyLib;
+using TMPro;
+using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.UI;
+using Game;
+using Game.Info;
+using Manager;
+using Game.UI.Windows.Windows;
+using Game.UI.Windows.Elements.PlanMissionElements;
+using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
+
+namespace BalancedTransfer
+{
+    [BepInPlugin("com.grimacester.solarexpanse.balancedtransfer", "Balanced Transfer", "2.4.0")]
+    public class Plugin : BaseUnityPlugin
+    {
+        const string HarmonyId = "com.grimacester.solarexpanse.balancedtransfer";
+        internal static ManualLogSource Log;
+        static bool started, busy;
+        internal static bool uiBalanced, invoking;
+        static ConfigEntry<bool> cfgReadout, cfgDefault, cfgMigrate, cfgAuto;
+        const double MinExhaust = 10;   // km/s; sails report 1 and mass drivers 3
+        static ConfigEntry<double> cfgMult;
+        static int logged, logAuto;
+        static string routesFile;
+        static readonly HashSet<string> routes = new HashSet<string>();
+        float nextCheck;
+
+        static readonly AccessTools.FieldRef<DeltaVPicker, DataGrid> fGrid = AccessTools.FieldRefAccess<DeltaVPicker, DataGrid>("dataGrid");
+        static readonly AccessTools.FieldRef<DeltaVPicker, PMTabSchedule> fTab = AccessTools.FieldRefAccess<DeltaVPicker, PMTabSchedule>("_tabSchedule");
+        static readonly AccessTools.FieldRef<DeltaVPicker, PMPorkchop> fPork = AccessTools.FieldRefAccess<DeltaVPicker, PMPorkchop>("pmPorkchop");
+        static FieldInfo fObjId;
+
+        internal class Pick { public DateTime dep, arr; public double fuel, loaded, dv, ratio; public bool ok, capOk; }
+        internal static readonly Dictionary<DeltaVPicker, Pick[]> lastPicks = new Dictionary<DeltaVPicker, Pick[]>(); // [optimal, balanced]
+
+        void Awake()
+        {
+            if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            started = true;
+            Log = Logger;
+            cfgMult = Config.Bind("Transfer", "MaxFuelMultiplier", 4.0, "Balanced = earliest arrival using at most this many times the Optimal fuel");
+            cfgDefault = Config.Bind("Transfer", "BalancedIsDefault", true, "New plans start on Balanced (false: they start on the game's Optimal)");
+            cfgAuto = Config.Bind("Routes", "BalancedOnEveryLeg", true, "Balanced routes also use Balanced when the game re-plans each later leg (otherwise only the first, hand-planned leg)");
+            cfgReadout = Config.Bind("Display", "ShowReadout", true, "Show Optimal / Balanced / Current numbers under the transfer plot");
+            cfgMigrate = Config.Bind("Routes", "MigrateOptimalRoutes", true, "Once: mark existing cyclic routes that use Optimal as Balanced (what version 1.x did for them), then switch off");
+            fObjId = AccessTools.Field(typeof(ObjectInfo), "id");
+            routesFile = Path.Combine(Paths.ConfigPath, "com.grimacester.solarexpanse.balancedtransfer.routes.txt");
+            LoadRoutes();
+
+            var h = new Harmony(HarmonyId);
+            int n = 0;
+            n += Hook(h, AccessTools.Method(typeof(DeltaVPicker), "MyInit"), "MyInitPost", false);
+            n += Hook(h, AccessTools.Method(typeof(PMPorkchop), "ButtonResetClickButton"), "ResetPre", true);
+            n += Hook(h, AccessTools.Method(typeof(PMPorkchop), "ButtonFastestClickButton"), "FastestPre", true);
+            n += Hook(h, AccessTools.Method(typeof(PlanMissionWindow), "ChangeStage"), "StagePost", false);
+            n += Hook(h, AccessTools.Method(typeof(PlanCyclicalMissionWindow), "SetMode"), "SetModePost", false);
+            n += Hook(h, AccessTools.Method(typeof(PlanCyclicalMissionWindow), "OnClickSchedule"), "SchedulePre", true);
+            n += Hook(h, AccessTools.Method(typeof(SpaceCraftCyclicalMissionController), "TryPlanCycleMission"), "ReplanPre", true);
+            Log.LogInfo("Balanced Transfer 2.4.0 active: " + n + "/7 hooks, fuel cap " + cfgMult.Value + "x, " + routes.Count + " Balanced routes");
+        }
+
+        int Hook(Harmony h, MethodBase target, string name, bool prefix)
+        {
+            if (target == null) { Log.LogWarning(name + ": game method not found (game updated?)"); return 0; }
+            var hm = new HarmonyMethod(typeof(Plugin).GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic));
+            try { if (prefix) h.Patch(target, prefix: hm); else h.Patch(target, postfix: hm); return 1; }
+            catch (Exception e) { Log.LogWarning(name + " hook failed: " + e.Message); return 0; }
+        }
+
+        // ---------- route memory ----------
+        static int Id(ObjectInfo o) { try { return o == null || fObjId == null ? int.MinValue : (int)fObjId.GetValue(o); } catch { return int.MinValue; } }
+        internal static string Key(ObjectInfo a, ObjectInfo b)
+        {
+            int x = Id(a), y = Id(b);
+            if (x == int.MinValue || y == int.MinValue) return null;
+            return Math.Min(x, y) + "|" + Math.Max(x, y);
+        }
+        static void LoadRoutes()
+        {
+            try { if (File.Exists(routesFile)) foreach (var l in File.ReadAllLines(routesFile)) { var s = l.Trim(); if (s.Length > 0 && !s.StartsWith("#")) routes.Add(s); } }
+            catch (Exception e) { Log.LogWarning("Could not read route list: " + e.Message); }
+        }
+        static void SaveRoutes()
+        {
+            try
+            {
+                var tmp = routesFile + ".new";
+                var lines = new List<string> { "# Cyclic routes (object id pairs) that use the Balanced transfer. Written by Balanced Transfer." };
+                lines.AddRange(routes.OrderBy(s => s));
+                File.WriteAllLines(tmp, lines.ToArray());
+                if (File.Exists(routesFile)) File.Delete(routesFile);
+                File.Move(tmp, routesFile);
+            }
+            catch (Exception e) { Log.LogWarning("Could not write route list: " + e.Message); }
+        }
+
+        // One-time migration once a save with routes is loaded.
+        void Update()
+        {
+            if (cfgMigrate == null || !cfgMigrate.Value || Time.unscaledTime < nextCheck) return;
+            nextCheck = Time.unscaledTime + 3f;
+            try
+            {
+                var mgr = MonoBehaviourSingleton<CycleMissionManager>.Instance;
+                if (mgr == null) return;
+                var all = mgr.GetAllCycleMission();
+                if (all == null || all.Count == 0) return;
+                int added = 0, mine = 0;
+                foreach (var cd in all)
+                {
+                    if (cd == null || cd.Company == null || !cd.Company.IsPlayer) continue;
+                    mine++;
+                    if (cd.TransferType != ETransferType.Optimal) continue;
+                    var k = Key(cd.A, cd.B);
+                    if (k != null && routes.Add(k)) added++;
+                }
+                if (mine == 0) return;
+                SaveRoutes();
+                cfgMigrate.Value = false;
+                Config.Save();
+                Log.LogInfo("Moved " + added + " Optimal routes (of " + mine + ") to Balanced; MigrateOptimalRoutes switched off");
+            }
+            catch (Exception e) { Log.LogWarning("Route migration failed: " + e.Message); cfgMigrate.Value = false; }
+        }
+
+        // ---------- choice tracking ----------
+        // Game's Optimal / Fastest porkchop buttons (regular missions). On the cyclic page the game calls
+        // these itself while opening step 5, which wiped the Balanced default; there the toggles decide.
+        static void ResetPre(PMPorkchop __instance) { if (!invoking && !InCyclic(__instance)) uiBalanced = false; }
+        static void FastestPre(PMPorkchop __instance) { if (!InCyclic(__instance)) uiBalanced = false; }
+        static bool InCyclic(Component c)
+        {
+            try { for (var t = c != null ? c.transform : null; t != null; t = t.parent) if (t.GetComponent<PlanCyclicalMissionWindow>() != null) return true; }
+            catch { }
+            return false;
+        }
+
+        // Build the cyclic BALANCED toggle and readout as step 5 opens instead of after the first click.
+        static System.Collections.IEnumerator SetupLater(PlanCyclicalMissionWindow cyc)
+        {
+            float until = Time.realtimeSinceStartup + 3f;
+            while (Time.realtimeSinceStartup < until)
+            {
+                yield return null;
+                if (cyc == null || cyc.CurrentStageWindow != PlanMissionWindow.EStageWindow.Schedule) yield break;
+                DeltaVPicker picker = null; PMTabSchedule tab = null;
+                try
+                {
+                    foreach (var p in cyc.GetComponentsInChildren<DeltaVPicker>(true)) { var tb = fTab(p); if (tb != null) { picker = p; tab = tb; break; } }
+                }
+                catch { }
+                if (picker == null || !tab.gameObject.activeInHierarchy) continue;
+                try
+                {
+                    Readout.Attach(picker, fPork(picker), cyc.PMMissionParameter, tab);
+                    Readout.Relayout(cyc);
+                    if (logSetup++ < 5) Log.LogInfo("Step 5 opened: BALANCED option ready (" + (uiBalanced ? "Balanced" : "Optimal/Fastest") + " selected)");
+                }
+                catch (Exception e) { Log.LogWarning("Step 5 setup: " + e.Message); }
+                yield break;
+            }
+        }
+        static int logSetup;
+
+        static void StagePost(PlanMissionWindow __instance, PlanMissionWindow.EStageWindow __0)
+        {
+            try
+            {
+                if (__instance == null || __instance.ForCode) return;
+                if (__0 == PlanMissionWindow.EStageWindow.OriginDestination)
+                {
+                    var cyc = __instance as PlanCyclicalMissionWindow;
+                    if (cyc == null || (int)cyc.CurrentMode == 0) uiBalanced = cfgDefault.Value;
+                }
+                var c5 = __instance as PlanCyclicalMissionWindow;
+                if (c5 != null && __0 == PlanMissionWindow.EStageWindow.Schedule && cfgReadout.Value && (int)c5.CurrentMode != 1)
+                    c5.StartCoroutine(SetupLater(c5));
+            }
+            catch { }
+        }
+
+        static void SetModePost(PlanCyclicalMissionWindow __instance, CycleMissionsData __1)
+        {
+            try
+            {
+                if ((int)__instance.CurrentMode == 1 && __1 != null)
+                {
+                    var k = Key(__1.A, __1.B);
+                    uiBalanced = k != null && routes.Contains(k) && __1.TransferType == ETransferType.Optimal;
+                }
+                else uiBalanced = cfgDefault.Value;
+            }
+            catch { }
+        }
+
+        static void SchedulePre(PlanCyclicalMissionWindow __instance)
+        {
+            try
+            {
+                var dd = __instance.CycleMissionsDataData;
+                if (dd == null) return;
+                var k = Key(dd.A, dd.B);
+                if (k == null) return;
+                bool bal = uiBalanced && dd.TransferType == ETransferType.Optimal;
+                bool changed = bal ? routes.Add(k) : routes.Remove(k);
+                if (changed) SaveRoutes();
+                Log.LogInfo("Route " + k + " saved as " + (bal ? "Balanced" : dd.TransferType.ToString()));
+            }
+            catch (Exception e) { Log.LogWarning("Route choice not saved: " + e.Message); }
+        }
+
+        static void ReplanPre(CustomUpdate.Spacecraft __2)
+        {
+            try
+            {
+                if (logAuto >= 40 || __2 == null) return;
+                var cd = __2.CycleMissionsData;
+                if (cd == null) return;
+                var k = Key(cd.A, cd.B);
+                Log.LogInfo("[auto] leg replan for route " + k + " (" + cd.customNameFromPlanMission + "): " + (k != null && routes.Contains(k) ? "Balanced" : cd.TransferType.ToString()));
+                logAuto++;
+            }
+            catch { }
+        }
+
+        // ---------- the pick ----------
+        // __0 isPlayer, __1 randomBestOption, __2 tryFastAsPossible, __3 tryFixWrongThrust, __4 parameter
+        static void MyInitPost(DeltaVPicker __instance, bool __0, bool __1, bool __2, PMMissionParameter __4)
+        {
+            // 2.2.0: the game re-plans every later cyclic leg in the background with TryFastAsPossible = true
+            // (its "leave soon, cheapest" pick), whatever the route's transfer type; 2.1.6's log showed
+            // fast=True on every background plan, which is why Balanced never applied after the first leg.
+            // Background plans of Balanced routes now get the Balanced pick too. In the planner, Fastest
+            // (fast=True) is still left to the game.
+            if (busy || __instance == null || __4 == null || !__0 || __1) return;
+            bool fc = false;
+            try { var t0 = fTab(__instance); fc = t0 != null && t0.PlanMissionWindow != null && t0.PlanMissionWindow.ForCode; } catch { }
+            if (__2 && !(fc && cfgAuto.Value && RouteIsBalanced(__4))) return;
+            busy = true;
+            try
+            {
+                if (__4.OrbitCase) return;
+                if (NoPorkchop(__4)) { if (!fc && cfgReadout.Value) Readout.Attach(__instance, fPork(__instance), __4, fTab(__instance)); return; }   // 2.3.0
+                var grid = fGrid(__instance);
+                if (grid == null) return;
+                var tab = fTab(__instance);
+                bool forCode = fc;
+                bool use = forCode ? RouteIsBalanced(__4) : uiBalanced;
+
+                // Fuel comparison by the rocket equation on the plot's delta-v: fuel ~ e^(dv/ve) - 1 for the
+                // same ship and cargo, so the ratio to the optimal pick needs only dv and the exhaust speed.
+                // (2.0.0 read the planner's fuel readout while moving the pointer; it lags, so it was wrong.)
+                double ve = 0;
+                try { ve = __4.SC.GetTypeSpaceCraft().GetExhaustV(__4.FlyCompany); } catch { }
+                int nx = grid.xIntervals + 1, ny = grid.yIntervals + 1;
+                float mi = __instance.MinI, mj = __instance.MinJ;
+                double gamePickDv = grid.GetData((int)Math.Round(mi), (int)Math.Round(mj));
+                double dv0 = gamePickDv;
+                var opt = Read(__4, tab); opt.dv = gamePickDv; opt.ratio = 1;
+                // Sails (exhaust 1) and mass drivers (3) burn no propellant worth balancing: leave them to the game.
+                if (!opt.ok || double.IsNaN(dv0) || dv0 <= 0 || ve < MinExhaust) return;
+                double maxV = 0, minV = double.MaxValue;
+                var cells = new List<int>();
+                for (int i = 0; i < nx; i++)
+                    for (int j = 0; j < ny; j++)
+                    {
+                        double v = grid.GetData(i, j);
+                        if (double.IsNaN(v) || double.IsInfinity(v) || v <= 0) continue;
+                        cells.Add(i * ny + j); if (v > maxV) maxV = v; if (v < minV) minV = v;
+                    }
+                if (cells.Count < 2) return;
+                // With fast=True the game's cell is its "leave soon" pick, not the cheapest; measure fuel
+                // against the cheapest cell on the plot instead.
+                if (__2) { dv0 = minV; opt.ratio = Math.Exp(Math.Min(700, gamePickDv / ve)) - 1; }
+                // Units: plot and exhaust speed may be m/s or km/s; bring both to m/s.
+                double sGrid = 1, sVe = 1;   // both km/s (the planner shows km/s; Nike logs exhaust 2000)
+                double vE = ve * sVe;
+                Func<double, double> fuel = v => Math.Exp(Math.Min(700, v * sGrid / vE)) - 1;
+                double f0 = fuel(dv0), k = Math.Max(1.0, cfgMult.Value);
+                if (__2 && f0 > 0) opt.ratio = opt.ratio / f0;
+                fuelRef[__instance] = new[] { vE, f0 };
+                if (logged < 3) Log.LogInfo("Units: optimal dv " + dv0 + " (grid x" + sGrid + "), exhaust " + ve + " (x" + sVe + ")");
+
+                // Within the fuel cap: earliest arrival (grid y), then earliest departure, then least dv.
+                // Never past what the ship can do with the propellant on the slider (2.1.1 picked 105 km/s
+                // for a Nike with 72 km/s effective delta-v).
+                double eff = 0;
+                try { var pk = fPork(__instance); if (pk != null) eff = pk.EffectiveDeltaVOld; } catch { }
+                double dvCap = eff > dv0 ? eff * 0.98 : double.MaxValue;
+                // In the background the ship's delta-v must be known, or the game's own pick is kept:
+                // a leg the ship cannot fly would stall the route.
+                // 2.2.1: background plans report only the propellant on board at planning time (5 km/s seen in
+                // the log), so 2.2.0 always skipped. Instead cap at the game's own pick: the game was about
+                // to fly that delta-v, so anything at or below it is flyable too.
+                if (forCode && !(eff > dv0))
+                {
+                    if (!(gamePickDv > 0)) { if (logAuto++ < 40) Log.LogInfo("[auto] Balanced skipped (no game pick), game's pick kept"); return; }
+                    dvCap = gamePickDv;
+                    if (logAuto++ < 40) Log.LogInfo("[auto] ship delta-v on board " + eff + " km/s; Balanced capped at the game's pick " + gamePickDv.ToString("0.0") + " km/s");
+                }
+                var order = cells.Where(c => { double v = grid.GetData(c / ny, c % ny); return v <= dvCap && fuel(v) <= k * f0; })
+                                 .OrderBy(c => c % ny).ThenBy(c => c / ny).ThenBy(c => grid.GetData(c / ny, c % ny)).Take(12).ToList();
+                int oi = -1, oj = -1;
+                Pick bal = null;
+                foreach (var c in order)
+                {
+                    __instance.SetPosition(c / ny, c % ny);
+                    var p = Read(__4, tab);
+                    if (!p.ok) continue;
+                    p.dv = grid.GetData(c / ny, c % ny); p.ratio = fuel(p.dv) / f0;
+                    bal = p; oi = c / ny; oj = c % ny; break;
+                }
+                if (bal == null) bal = opt;
+
+                lastPicks[__instance] = new[] { opt, bal };
+                if (use && oi >= 0) __instance.SetPosition(oi, oj);
+                else __instance.SetPosition(mi, mj);   // the game's own optimal cell
+                if (forCode ? logAuto++ < 40 : logged++ < 30)
+                    Log.LogInfo((forCode ? "[auto] " : "") + "Optimal: " + Describe(opt) + " | Balanced: " + Describe(bal) + (use ? " (Balanced used)" : " (Optimal used)"));
+                if (!forCode && cfgReadout.Value) Readout.Attach(__instance, fPork(__instance), __4, tab);
+            }
+            catch (Exception e) { Log.LogWarning("Balanced pick skipped: " + e.Message); }
+            finally { busy = false; }
+        }
+
+        // Solar sails, ships flagged to skip the plot, and constant-thrust ships not set to burst fly a
+        // timed powered flight, not a transfer from the plot, so Optimal / Balanced mean nothing for them.
+        internal static bool NoPorkchop(PMMissionParameter par)
+        {
+            try
+            {
+                var t = par.SC != null ? par.SC.GetTypeSpaceCraft() : null;
+                if (t == null) return false;
+                // 2.4.0: moon <-> planet and orbit-to-orbit legs are costed by the game's own moon formula,
+                // not the plot (the plot's numbers there were nonsense: arrive before departure, 494 km/s).
+                if (par.MoonCase || par.OrbitCase) return true;
+                return t.SolarSC || t.NotUsePorkchope || (t.ConstanceAcceleration && !par.Burst);
+            }
+            catch { return false; }
+        }
+
+        static bool RouteIsBalanced(PMMissionParameter par)
+        {
+            try
+            {
+                var dd = par.CycleMissionsDataData;
+                string k = dd != null ? Key(dd.A, dd.B) : null;
+                // Background re-plans carry no route data; the ship knows its route.
+                if (k == null) { try { var sp = par.SC as CustomUpdate.Spacecraft; var cd = sp != null ? sp.CycleMissionsData : null; if (cd != null) k = Key(cd.A, cd.B); } catch { } }
+                if (k == null) k = Key(par.Start, par.Target);
+                return k != null && routes.Contains(k);
+            }
+            catch { return false; }
+        }
+
+        static Pick Eval(DeltaVPicker picker, PMMissionParameter par, PMTabSchedule tab, int packed, int ny)
+        {
+            picker.SetPosition(packed / ny, packed % ny);
+            return Read(par, tab);
+        }
+
+        // Exhaust speed and optimal fuel per plot, so the Current line can show dV and fuel too.
+        internal static readonly Dictionary<DeltaVPicker, double[]> fuelRef = new Dictionary<DeltaVPicker, double[]>();
+        static readonly AccessTools.FieldRef<DeltaVPicker, DateTime> fDepS = AccessTools.FieldRefAccess<DeltaVPicker, DateTime>("_dateDepartureStart");
+        static readonly AccessTools.FieldRef<DeltaVPicker, DateTime> fDepE = AccessTools.FieldRefAccess<DeltaVPicker, DateTime>("_dateDepartureEnd");
+        static readonly AccessTools.FieldRef<DeltaVPicker, DateTime> fArrS = AccessTools.FieldRefAccess<DeltaVPicker, DateTime>("_dateArrivalStart");
+        static readonly AccessTools.FieldRef<DeltaVPicker, DateTime> fArrE = AccessTools.FieldRefAccess<DeltaVPicker, DateTime>("_dateArrivalEnd");
+
+        // The plan the planner holds now (whatever picked it: Optimal, Fastest, Balanced or a click).
+        // Its cell is found from its dates on the plot's axes; nothing in the planner is moved.
+        internal static Pick ReadCurrent(DeltaVPicker picker, PMMissionParameter par, PMTabSchedule tab)
+        {
+            var p = Read(par, tab);
+            if (!p.ok || picker == null) return p;
+            try
+            {
+                double[] r; var grid = fGrid(picker);
+                if (grid == null || !fuelRef.TryGetValue(picker, out r)) return p;
+                int nx = grid.xIntervals, ny = grid.yIntervals;
+                double ds = (fDepE(picker) - fDepS(picker)).TotalDays, as_ = (fArrE(picker) - fArrS(picker)).TotalDays;
+                if (ds <= 0 || as_ <= 0) return p;
+                int i = (int)Math.Round((p.dep - fDepS(picker)).TotalDays / ds * nx);
+                int j = (int)Math.Round((p.arr - fArrS(picker)).TotalDays / as_ * ny);
+                if (i < 0 || j < 0 || i > nx || j > ny) return p;
+                double v = grid.GetData(i, j);
+                if (double.IsNaN(v) || double.IsInfinity(v) || v <= 0) return p;
+                p.dv = v;
+                p.ratio = (Math.Exp(Math.Min(700, v / r[0])) - 1) / r[1];
+            }
+            catch { }
+            return p;
+        }
+
+        internal static Pick Read(PMMissionParameter par, PMTabSchedule tab)
+        {
+            var p = new Pick();
+            try
+            {
+                p.dep = par.DepartureTimeDate; p.arr = par.Arrival; p.loaded = par.AllFuelNeed;
+                // Never call the planner's fuel-cost function here: it moves the propellant slider
+                // (SetMinSlider) and rewrites cargo masses, so the readout kept resetting your slider.
+                p.capOk = true;
+                p.ok = p.arr > p.dep;
+            }
+            catch { p.ok = false; }
+            return p;
+        }
+
+        internal static string Describe(Pick p)
+        {
+            if (p == null || !p.ok) return "n/a";
+            DateTime now;
+            try { now = MonoBehaviourSingleton<TimeController>.Instance.CurrentTime; } catch { now = p.dep; }
+            string s = "wait " + Days(p.dep - now) + ", fly " + Days(p.arr - p.dep) + ", arrive in " + Days(p.arr - now);
+            if (p.dv > 0) s += ", dV " + (p.dv > 1000 ? p.dv / 1000 : p.dv).ToString("0.0") + " km/s";
+            if (p.ratio > 0) s += ", fuel x" + p.ratio.ToString("0.0");
+            return s;
+        }
+
+        static string Days(TimeSpan t)
+        {
+            double d = Math.Max(0, t.TotalDays);
+            return d >= 730 ? (d / 365.25).ToString("0.0") + " y" : d.ToString("0") + " d";
+        }
+
+        // Called by the Balanced button / toggle: re-run the game's optimal pick with Balanced on.
+        internal static void ChooseBalanced(PMPorkchop pork, PlanCyclicalMissionWindow cyc)
+        {
+            uiBalanced = true;
+            invoking = true;
+            try
+            {
+                if (cyc != null)
+                {
+                    var dd = cyc.CycleMissionsDataData;
+                    if (dd != null) dd.TransferType = ETransferType.Optimal;
+                    cyc.FasterOptimalInvoke();
+                }
+                else if (pork != null) pork.ButtonResetClickButton();
+            }
+            catch (Exception e) { Log.LogWarning("Balanced choice failed: " + e.Message); }
+            finally { invoking = false; }
+        }
+    }
+
+    // Readout under the plot (or under OK on the cyclic page), plus the BALANCED button / toggle.
+    public class Readout : MonoBehaviour
+    {
+        DeltaVPicker picker;
+        TextMeshProUGUI text;
+        PMMissionParameter par;
+        PMTabSchedule tab;
+        PMPorkchop pork;
+        float next;
+
+        static readonly AccessTools.FieldRef<PMTabSchedule, Button> fOk = AccessTools.FieldRefAccess<PMTabSchedule, Button>("schedule");
+        static readonly AccessTools.FieldRef<PMPorkchop, Button> fBtnOpt = AccessTools.FieldRefAccess<PMPorkchop, Button>("buttonOptimal");
+        static readonly AccessTools.FieldRef<PMPorkchop, Button> fBtnFast = AccessTools.FieldRefAccess<PMPorkchop, Button>("buttonFastest");
+        static readonly AccessTools.FieldRef<TransferToggle, Toggle> fTogOpt = AccessTools.FieldRefAccess<TransferToggle, Toggle>("optimal");
+        static readonly AccessTools.FieldRef<TransferToggle, Toggle> fTogFast = AccessTools.FieldRefAccess<TransferToggle, Toggle>("fastest");
+        static readonly AccessTools.FieldRef<TransferToggle, PlanCyclicalMissionWindow> fTogWin = AccessTools.FieldRefAccess<TransferToggle, PlanCyclicalMissionWindow>("pcmw");
+
+        Button balButton;
+        Toggle balToggle;
+        TransferToggle transfer;
+
+        internal static void Attach(DeltaVPicker picker, PMPorkchop pork, PMMissionParameter parameter, PMTabSchedule tab)
+        {
+            if (picker == null) return;
+            Transform plot = pork != null ? pork.transform : picker.transform.parent;
+            // 2.1.3: no readout in regular missions. The 2.1.2 panel
+            // over the plot also covered the game's FASTEST/OPTIMAL buttons, which is why they looked locked.
+            // 2.1.4: decide by window type, not by whether the plot is showing: on the cyclic page the plot
+            // is briefly visible on the first pass, so 2.1.3 skipped it until you clicked a transfer type.
+            bool cyclicWin = false;
+            try { cyclicWin = tab != null && tab.PlanMissionWindow is PlanCyclicalMissionWindow; } catch { }
+            if (!cyclicWin) return;
+            bool hidden = true;
+            Transform host;
+            if (hidden)
+            {
+                // Cyclic-route page: the plot is hidden; hang the readout under the Back/OK row.
+                Button ok = null;
+                try { ok = fOk(tab); } catch { }
+                host = ok != null ? ok.transform.parent : null;
+            }
+            else host = plot;   // planner: a dark panel across the top of the plot itself
+            if (host == null) return;
+            Readout r = null;
+            foreach (Transform ch in host) { var x = ch.GetComponent<Readout>(); if (x != null) { r = x; break; } }
+            if (r == null)
+            {
+                var go = new GameObject("BalancedTransferReadout", typeof(RectTransform));
+                go.transform.SetParent(host, false);
+                var le = go.AddComponent<LayoutElement>();
+                le.ignoreLayout = true;
+                var rt = (RectTransform)go.transform;
+                if (!hidden)
+                {
+                    rt.anchorMin = new Vector2(0, 1); rt.anchorMax = new Vector2(1, 1);
+                    rt.pivot = new Vector2(0.5f, 1);
+                    rt.anchoredPosition = new Vector2(0, -4);
+                    rt.sizeDelta = new Vector2(-8, 74);
+                    var bg = go.AddComponent<Image>();
+                    bg.color = new Color(0, 0, 0, 0.75f);
+                    bg.raycastTarget = true;   // clicks on the panel do not move the plot pointer
+                    go.transform.SetAsLastSibling();
+                }
+                else
+                {
+                    rt.anchorMin = new Vector2(0, 0); rt.anchorMax = new Vector2(1, 0);
+                    rt.pivot = new Vector2(0, 1);
+                    rt.anchoredPosition = new Vector2(0, -2);
+                    rt.sizeDelta = new Vector2(0, 66);
+                }
+                var tgo = new GameObject("Text", typeof(RectTransform));
+                tgo.transform.SetParent(go.transform, false);
+                var trt = (RectTransform)tgo.transform;
+                trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one;
+                trt.offsetMin = new Vector2(hidden ? 0 : 6, 0); trt.offsetMax = new Vector2(hidden ? 0 : -150, 0);
+                var t = tgo.AddComponent<TextMeshProUGUI>();
+                var like = host.GetComponentInChildren<TextMeshProUGUI>(true);
+                if (like != null) { t.font = like.font; t.fontSize = Math.Max(11f, like.fontSize * (hidden ? 0.8f : 0.55f)); }
+                else t.fontSize = 13;
+                t.color = like != null && hidden ? like.color : Color.white;
+                t.alignment = hidden ? TextAlignmentOptions.TopLeft : TextAlignmentOptions.MidlineLeft;
+                t.enableWordWrapping = false;
+                t.overflowMode = TextOverflowModes.Ellipsis;
+                t.raycastTarget = false;
+                r = go.AddComponent<Readout>();
+                r.text = t;
+                r.inRow = !hidden;
+                if (!hidden) DumpTree(plot);
+            }
+            r.picker = picker;
+            r.par = parameter;
+            r.tab = tab;
+            r.pork = pork;
+            r.next = 0;
+            r.gameObject.SetActive(true);
+            try { r.EnsureControls(); } catch (Exception e) { Plugin.Log.LogWarning("Balanced control not added: " + e.Message); }
+        }
+        bool inRow;
+        Button origFast; bool lastFastOn = true;
+
+        static bool dumped, labelLogged;
+
+        // Make Unity place the new toggle and readout now rather than on the next click.
+        internal static void Relayout(PlanCyclicalMissionWindow cyc)
+        {
+            try
+            {
+                foreach (var r in cyc.GetComponentsInChildren<Readout>(true))
+                {
+                    if (r.balToggle != null) { var p = r.balToggle.transform.parent as RectTransform; if (p != null) LayoutRebuilder.ForceRebuildLayoutImmediate(p); }
+                    var h = r.transform.parent as RectTransform; if (h != null) LayoutRebuilder.ForceRebuildLayoutImmediate(h);
+                    r.next = 0;
+                }
+            }
+            catch { }
+        }
+        static void DumpTree(Transform plot)
+        {
+            if (dumped || plot == null) return;
+            dumped = true;
+            var sb = new System.Text.StringBuilder("Layout around the plot:");
+            for (Transform t = plot; t != null && t.parent != null; t = t.parent)
+            {
+                var r = t as RectTransform;
+                sb.Append("\n  ").Append(t.name).Append(" [").Append(string.Join(",", t.GetComponents<Component>().Select(x => x.GetType().Name).ToArray())).Append("] ")
+                  .Append(r != null ? r.rect.size.ToString() : "").Append(" sibling ").Append(t.GetSiblingIndex()).Append("/").Append(t.parent.childCount);
+                if (t.GetComponent<Canvas>() != null) break;
+            }
+            Plugin.Log.LogInfo(sb.ToString());
+        }
+        static void Relabel(GameObject go, string label)
+        {
+            foreach (var c in go.GetComponentsInChildren<MonoBehaviour>(true))
+                if (c != null && c.GetType().Name.IndexOf("Locali", StringComparison.OrdinalIgnoreCase) >= 0) Destroy(c);
+            foreach (var l in go.GetComponentsInChildren<TMP_Text>(true)) l.text = label;
+        }
+
+        // Place a clone one step further along the line from 'first' to 'second' when no layout group does it.
+        static void PlaceAfter(RectTransform clone, RectTransform first, RectTransform second)
+        {
+            if (clone.parent != null && clone.parent.GetComponent<LayoutGroup>() != null) { clone.SetSiblingIndex(second.GetSiblingIndex() + 1); return; }
+            clone.anchoredPosition = second.anchoredPosition + (second.anchoredPosition - first.anchoredPosition);
+        }
+
+        void EnsureControls()
+        {
+            var win = tab != null ? tab.PlanMissionWindow : null;
+            var cyc = win as PlanCyclicalMissionWindow;
+            if (cyc != null)
+            {
+                if (transfer == null)
+                    foreach (var t in cyc.GetComponentsInChildren<TransferToggle>(true)) { if (fTogWin(t) == cyc) { transfer = t; break; } }
+                if (transfer == null || balToggle != null) return;
+                var opt = fTogOpt(transfer); var fast = fTogFast(transfer);
+                if (opt == null || fast == null) return;
+                var go = Instantiate(opt.gameObject, opt.transform.parent, false);
+                go.name = "BalancedToggle";
+                Relabel(go, "BALANCED");
+                balToggle = go.GetComponent<Toggle>();
+                balToggle.onValueChanged = new Toggle.ToggleEvent();
+                balToggle.group = opt.group;
+                balToggle.SetIsOnWithoutNotify(false);
+                PlaceAfter((RectTransform)go.transform, (RectTransform)fast.transform, (RectTransform)opt.transform);
+                var c2 = cyc;
+                balToggle.onValueChanged.AddListener(on => { if (on) { fTogOpt(transfer).SetIsOnWithoutNotify(false); fTogFast(transfer).SetIsOnWithoutNotify(false); Plugin.ChooseBalanced(null, c2); } });
+                // The game's own toggles now clear Balanced here (the porkchop-button hooks ignore the cyclic page).
+                opt.onValueChanged.AddListener(on => { if (on && !Plugin.invoking) { Plugin.uiBalanced = false; if (balToggle != null) balToggle.SetIsOnWithoutNotify(false); } });
+                fast.onValueChanged.AddListener(on => { if (on) { Plugin.uiBalanced = false; if (balToggle != null) balToggle.SetIsOnWithoutNotify(false); } });
+                Relayout(cyc);
+            }
+            else if (pork != null && balButton == null)
+            {
+                var opt = fBtnOpt(pork); var fast = fBtnFast(pork);
+                if (opt == null || fast == null) return;
+                if (!inRow) return;
+                var go = Instantiate(fast.gameObject, transform, false);
+                go.name = "BalancedButton";
+                Relabel(go, "BALANCED");
+                foreach (var le2 in go.GetComponents<LayoutElement>()) le2.ignoreLayout = true;
+                var brt = (RectTransform)go.transform;
+                brt.anchorMin = new Vector2(1, 0.5f); brt.anchorMax = new Vector2(1, 0.5f);
+                brt.pivot = new Vector2(1, 0.5f);
+                brt.sizeDelta = new Vector2(140, 44);
+                brt.anchoredPosition = new Vector2(-4, 0);
+                balButton = go.GetComponent<Button>();
+                balButton.onClick = new Button.ButtonClickedEvent();
+                balButton.interactable = true;
+                var p2 = pork;
+                balButton.onClick.AddListener(() => Plugin.ChooseBalanced(p2, null));
+            }
+        }
+
+        void Update()
+        {
+            if (Time.unscaledTime < next || text == null) return;
+            next = Time.unscaledTime + 0.3f;
+            // Keep the cyclic toggles showing the real choice.
+            try
+            {
+                if (balToggle != null && transfer != null)
+                {
+                    var cyc = fTogWin(transfer);
+                    var dd = cyc != null ? cyc.CycleMissionsDataData : null;
+                    bool optimal = dd == null || dd.TransferType == ETransferType.Optimal;
+                    balToggle.SetIsOnWithoutNotify(optimal && Plugin.uiBalanced);
+                    fTogOpt(transfer).SetIsOnWithoutNotify(optimal && !Plugin.uiBalanced);
+                    fTogFast(transfer).SetIsOnWithoutNotify(!optimal);
+                }
+            }
+            catch { }
+            // The game's translation code re-labels the cloned toggle back to OPTIMAL; keep it BALANCED.
+            try
+            {
+                if (balToggle != null)
+                    foreach (var l in balToggle.GetComponentsInChildren<TMP_Text>(true))
+                        if (l.text != "BALANCED")
+                        {
+                            if (!labelLogged) { labelLogged = true; Plugin.Log.LogInfo("Toggle label reset by: " + string.Join(",", balToggle.GetComponentsInChildren<Component>(true).Select(x => x.GetType().Name).Distinct().ToArray())); }
+                            l.text = "BALANCED";
+                        }
+            }
+            catch { }
+            // 2.3.0: sails and constant-thrust ships don't fly the transfer plot; only their real plan is shown.
+            if (par != null && Plugin.NoPorkchop(par))
+            {
+                var real = Plugin.Read(par, tab);
+                text.text = real.ok ? "<b>Flight</b>  " + Plugin.Describe(real) : "";
+                return;
+            }
+            Plugin.Pick[] picks;
+            if (picker == null || !Plugin.lastPicks.TryGetValue(picker, out picks)) { text.text = ""; return; }
+            try
+            {
+                if (origFast == null && pork != null) origFast = fBtnFast(pork);
+                if (origFast != null && origFast.interactable != lastFastOn) { lastFastOn = origFast.interactable; Plugin.Log.LogInfo("Game Fastest button interactable = " + lastFastOn); }
+            }
+            catch { }
+            Plugin.Pick cur = par != null ? Plugin.ReadCurrent(picker, par, tab) : null;
+            text.text = "<b>Optimal</b>  " + Plugin.Describe(picks[0]) + "\n<b>Balanced</b>  " + Plugin.Describe(picks[1]) + "\n<b>Current</b>  " + Plugin.Describe(cur);
+        }
+    }
+}

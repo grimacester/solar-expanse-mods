@@ -1,0 +1,118 @@
+// No Queue Popup 1.1.0 - BepInEx 5 plugin for Solar Expanse.
+// 1.1.0: base-game gap fixed. When you order several (Shift+click = 10) and can afford only some,
+// the game builds the affordable ones and silently drops the rest. The rest now go into the
+// construction queue too. Space-station buildings and the space elevator keep the game's behaviour
+// (station module limits are applied in that path).
+// When you add a facility/module without enough resources, the game asks
+// "add building to the resource queue?" (PopUp.AddBuildingToResourceQuery). This answers Yes
+// for you: the building goes straight into the game's own construction queue and starts when
+// the resources arrive. Only that one popup is touched; every other popup in the method
+// (planet/station limits, plan-mission blocks) still shows. Delete the folder to undo.
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Reflection.Emit;
+using BepInEx;
+using BepInEx.Logging;
+using HarmonyLib;
+using Game.UI;
+using Game.UI.Windows.Windows;
+
+namespace NoQueuePopup
+{
+    [BepInPlugin("com.grimacester.solarexpanse.noqueuepopup", "No Queue Popup", "1.1.0")]
+    public class Plugin : BaseUnityPlugin
+    {
+        const string HarmonyId = "com.grimacester.solarexpanse.noqueuepopup";
+        const string PopupKey = "PopUp.AddBuildingToResourceQuery";
+        static ManualLogSource Log;
+        static bool started;
+        static int replaced, rest;
+
+        void Awake()
+        {
+            if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            started = true;
+            Log = Logger;
+            try
+            {
+                var target = AccessTools.Method(typeof(ObjectInfoWindow), "FacilityListOnOnClickCreateFacilityPart1");
+                if (target == null) { Log.LogWarning("FacilityListOnOnClickCreateFacilityPart1 not found (game updated?); popup left on"); return; }
+                new Harmony(HarmonyId).Patch(target, transpiler: new HarmonyMethod(typeof(Plugin).GetMethod("Transpiler", BindingFlags.Static | BindingFlags.NonPublic)));
+                if (replaced == 1 && rest == 1) Log.LogInfo("No Queue Popup 1.1.0 active: confirmation skipped, " + rest + "/1 partial-order hook");
+                else Log.LogWarning("No Queue Popup: expected 1 popup call and 1 partial hook, got " + replaced + "/" + rest + " (game updated?)");
+            }
+            catch (Exception e) { Log.LogError("No Queue Popup failed to hook: " + e); }
+        }
+
+        static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+        {
+            var skip = typeof(Plugin).GetMethod("AutoYes", BindingFlags.Static | BindingFlags.NonPublic);
+            bool armed = false;
+            var queueRest = typeof(Plugin).GetMethod("QueueRest", BindingFlags.Static | BindingFlags.NonPublic);
+            foreach (var ins in instructions)
+            {
+                // Partial path: game builds the affordable part via SetupFacilityIfNeeded(build now), then jumps out.
+                if (rest == 0 && ins.opcode == OpCodes.Callvirt && ins.operand is MethodInfo sm && sm.Name.Contains("SetupFacilityIfNeeded"))
+                {
+                    rest++;
+                    yield return ins;
+                    yield return new CodeInstruction(OpCodes.Ldloc_0);
+                    yield return new CodeInstruction(OpCodes.Call, queueRest);
+                    continue;
+                }
+                if (ins.opcode == OpCodes.Ldstr && (ins.operand as string) == PopupKey) armed = true;
+                if (armed && (ins.opcode == OpCodes.Callvirt || ins.opcode == OpCodes.Call)
+                    && ins.operand is MethodInfo mi && mi.Name == "ShowPopUP" && mi.DeclaringType == typeof(UIManager)
+                    && mi.GetParameters().Length == 15)
+                {
+                    armed = false;
+                    replaced++;
+                    yield return new CodeInstruction(OpCodes.Call, skip).MoveLabelsFrom(ins);
+                    continue;
+                }
+                yield return ins;
+            }
+        }
+
+        // After the game built the affordable part of an order, queue what it would otherwise drop.
+        static void QueueRest(object dc)
+        {
+            try
+            {
+                if (dc == null) return;
+                var t = dc.GetType();
+                int count = (int)AccessTools.Field(t, "count").GetValue(dc);
+                int have = (int)AccessTools.Field(t, "countHaveResourcestoBuy").GetValue(dc);
+                var obj = AccessTools.Field(t, "obj").GetValue(dc) as Data.ScriptableObject.FacilityBaseDescriptor;
+                var win = AccessTools.Field(t, "<>4__this").GetValue(dc) as ObjectInfoWindow;
+                int left = count - have;
+                if (left <= 0 || have <= 0 || obj == null || win == null) return;
+                if (obj.SpaceStationBuilding || (int)obj.CanBuildParameter.canBuildBy == 7) return;
+                var player = MonoBehaviourSingleton<Manager.GameManager>.Instance.Player;
+                var data = win.ObjectInfoCurrent.GetObjectInfoData(player);
+                var item = new Data.ScriptableObject.MyIDScriptableObjectProductionItemCountToBuild();
+                item.MyIDScriptableObjectProductionItem = obj;
+                item.countToBuild = left;
+                item.initParameter = null;
+                data.AddProductItemToQuery(item, false);
+                win.RefreshFacilityList();
+                Log.LogInfo("Built " + have + " now, queued " + left + " more: " + obj.ID);
+            }
+            catch (Exception e) { Log.LogWarning("Queueing the rest failed: " + e.Message); }
+        }
+
+        // Same arguments as UIManager.ShowPopUP (instance first); runs the Yes action instead of asking.
+        static void AutoYes(UIManager self, string text, Action onOK, Action onNo, bool btnOkEnable, bool btnNoEnable,
+            bool blockerOn, bool yesNoMenu, bool pauseTime, string tooltipBtnYes, Action onOK2, bool btnOk2Enable,
+            string tooltipBtnYes2, string yesKey, string noKey, string yes2Key)
+        {
+            try { onOK?.Invoke(); }
+            catch (Exception e)
+            {
+                Log.LogWarning("Auto-queue failed, showing the game's popup instead: " + e.Message);
+                self.ShowPopUP(text, onOK, onNo, btnOkEnable, btnNoEnable, blockerOn, yesNoMenu, pauseTime, tooltipBtnYes, onOK2, btnOk2Enable, tooltipBtnYes2, yesKey, noKey, yes2Key);
+            }
+        }
+    }
+}
