@@ -1,0 +1,250 @@
+// UXTweaks Trim 1.4.0 - BepInEx 5 plugin for Solar Expanse.
+// UXTweaks 1.4.0 has no config. This switches off its planet-page additions (SimpleTweaks'
+// FullCycle covers them) and keeps everything else, notably the "Delivered: ..." cargo line on
+// arrival notifications. It does this by skipping UXTweaks' own helper methods, so it works no
+// matter when UXTweaks applies its patches. Delete the folder to undo.
+// 1.1.0: fixes planet-page lists (cyclic routes especially) showing only a few rows. UXTweaks' list
+// expansion sizes each list ONCE, when the info window lays itself out, to the rows that exist at that
+// moment, and turns scrolling off. Cyclic route rows are filled in after that, so the list stayed
+// e.g. 3 rows tall with no scrollbar until the dropdown was toggled. This re-runs UXTweaks' sizing
+// whenever a list's row count changes.
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using BepInEx;
+using HarmonyLib;
+using UnityEngine;
+using Game.UI.Windows.Windows;
+
+namespace UXTweaksTrim
+{
+    [BepInPlugin("com.grimacester.solarexpanse.uxtweakstrim", "UXTweaks Trim", "1.5.1")]
+    [BepInDependency("com.mod.solarexpanse.uxtweaks", BepInDependency.DependencyFlags.HardDependency)]
+    public class Plugin : BaseUnityPlugin
+    {
+        const string HarmonyId = "com.grimacester.solarexpanse.uxtweakstrim";
+        static bool started;
+        static BepInEx.Logging.ManualLogSource Log;
+
+        // UXTweaks list-expansion internals (private static), used to re-size lists that grew late.
+        static MethodInfo mExpandAll, mIsList, mGetAccess, mCount;
+        static ObjectInfoWindow lastWindow;
+        static readonly Dictionary<int, int> lastRows = new Dictionary<int, int>();
+        bool resizeOn;
+        float next;
+        int fixes;
+
+        void Awake()
+        {
+            if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            started = true;
+            Log = Logger;
+            bool cyc = Config.Bind("PlanetPage", "HideCyclicalRouteCargo", true, "Hide UXTweaks' cargo text on cyclical route rows (SimpleTweaks FullCycle shows this)").Value;
+            bool one = Config.Bind("PlanetPage", "HideOneWayMissionCargo", true, "Hide UXTweaks' cargo icons on one-way mission rows").Value;
+            bool exp = Config.Bind("PlanetPage", "DisableListExpansion", false, "Stop UXTweaks resizing planet-page lists to show every row").Value;
+            bool fix = Config.Bind("PlanetPage", "ResizeListsWhenRowsChange", true, "Re-size UXTweaks' expanded lists when rows are added after the window opened (fixes cyclic routes showing only a few rows)").Value;
+            // 1.5.1: the 8th icon was cut off again after 1.5.0, so the cap is back on by default (new key, so the old 0 does not carry over).
+            maxPerRow = Config.Bind("PlanetPage", "MaxIconsPerRow", 7, "Most icons per row in planet / asteroid page grids (facilities, resources, deposits); 0 = off (game layout). Without a cap the game fits 8 and the 8th is cut off").Value;
+            var h = new Harmony(HarmonyId);
+            var skip = new HarmonyMethod(typeof(Plugin).GetMethod("Skip", BindingFlags.Static | BindingFlags.NonPublic));
+            int n = 0;
+            if (cyc) n += Off(h, skip, "SolarExpanseUXTweaks.Patches.ObjectInfoCyclicalMissionResourcesPatch", "AddCyclicalMissionResources");
+            if (one) n += Off(h, skip, "SolarExpanseUXTweaks.Patches.ObjectInfoOneWayMissionCargoPatch", "AddMissionCargoIcons");
+            if (exp) n += Off(h, skip, "SolarExpanseUXTweaks.Patches.ObjectInfoListExpansionPatch", "ExpandObjectInfoLists");
+            if (fix && !exp)
+            {
+                var t = AccessTools.TypeByName("SolarExpanseUXTweaks.Patches.ObjectInfoListExpansionPatch");
+                if (t != null)
+                {
+                    mExpandAll = AccessTools.Method(t, "ExpandObjectInfoLists");
+                    mIsList = AccessTools.Method(t, "IsObjectInfoUiList");
+                    mGetAccess = AccessTools.Method(t, "GetAccess");
+                    mCount = AccessTools.Method(t, "CountActiveRows");
+                }
+                if (mExpandAll != null && mIsList != null && mGetAccess != null && mCount != null) resizeOn = true;
+                else Logger.LogWarning("UXTweaks list sizing not found (UXTweaks updated?); late-row resize off");
+            }
+            var rebuild = AccessTools.Method(typeof(ObjectInfoWindow), "RebuildLayout");
+            if (rebuild != null && (resizeOn || maxPerRow > 0))
+                h.Patch(rebuild, postfix: new HarmonyMethod(typeof(Plugin).GetMethod("RebuildPost", BindingFlags.Static | BindingFlags.NonPublic)));
+            Logger.LogInfo("UXTweaks Trim 1.5.1: maxPerRow=" + maxPerRow + ", cyclical=" + cyc + ", oneWay=" + one + ", listExpansion off=" + exp + ", resize on row change=" + resizeOn + ", " + n + " UXTweaks features switched off");
+        }
+
+        int Off(Harmony h, HarmonyMethod skip, string type, string method)
+        {
+            try
+            {
+                var t = AccessTools.TypeByName(type);
+                var m = t == null ? null : AccessTools.Method(t, method);
+                if (m == null) { Logger.LogWarning("UXTweaks " + type + "." + method + " not found (UXTweaks updated?); left on"); return 0; }
+                h.Patch(m, prefix: skip);
+                return 1;
+            }
+            catch (Exception e) { Logger.LogWarning("Could not switch off " + method + ": " + e.Message); return 0; }
+        }
+
+        static bool Skip() { return false; }
+
+        // 1.5.0 (lag): 1.4.x walked every component of the planet page twice every 0.5 s, with reflection
+        // calls per component, for as long as a planet page was open. Now the full scan runs only for a
+        // few seconds after the page lays itself out (when rows arrive); the rest of the time a cheap check
+        // every 2 s looks only at the lists found by that scan, and starts a new burst if one changed.
+        static float burstUntil;
+        static readonly List<MonoBehaviour> lists = new List<MonoBehaviour>();
+        static readonly Dictionary<int, float> lastHeight = new Dictionary<int, float>();
+
+        // Runs after UXTweaks' own postfix: remember the window and the row counts it was sized for.
+        static void RebuildPost(ObjectInfoWindow __instance)
+        {
+            if (__instance == null) return;
+            if (lastWindow != __instance) { lists.Clear(); lastHeight.Clear(); }
+            lastWindow = __instance;
+            burstUntil = Time.unscaledTime + 4f;
+            if (mIsList != null) try { Snapshot(__instance, true, true); } catch { }
+        }
+
+        static ScrollRectGetter scroll = new ScrollRectGetter();
+        class ScrollRectGetter
+        {
+            readonly Dictionary<Type, FieldInfo> f = new Dictionary<Type, FieldInfo>();
+            public UnityEngine.UI.ScrollRect Get(MonoBehaviour mb)
+            {
+                FieldInfo fi;
+                if (!f.TryGetValue(mb.GetType(), out fi)) { fi = AccessTools.Field(mb.GetType(), "scrollView"); f[mb.GetType()] = fi; }
+                return fi != null ? fi.GetValue(mb) as UnityEngine.UI.ScrollRect : null;
+            }
+        }
+
+        // Returns true when any list's active row count (or content height) differs from the last sizing.
+        // full = walk the whole window and refresh the list cache; otherwise only the cached lists.
+        static bool Snapshot(ObjectInfoWindow w, bool store, bool full)
+        {
+            bool changed = false;
+            if (full)
+            {
+                lists.Clear();
+                foreach (var mb in w.GetComponentsInChildren<MonoBehaviour>(true))
+                    if (mb != null && (bool)mIsList.Invoke(null, new object[] { mb })) lists.Add(mb);
+            }
+            foreach (var mb in lists)
+            {
+                if (mb == null) { changed = true; continue; }
+                var acc = mGetAccess.Invoke(null, new object[] { mb.GetType() });
+                int rows = (int)mCount.Invoke(null, new object[] { mb, acc });
+                int id = mb.GetInstanceID(), old;
+                if (!lastRows.TryGetValue(id, out old) || old != rows) { changed = true; if (store) lastRows[id] = rows; }
+                var sr = scroll.Get(mb);
+                if (sr != null && sr.content != null)
+                {
+                    float hgt = sr.content.rect.height, oh;
+                    if (!lastHeight.TryGetValue(id, out oh) || Math.Abs(oh - hgt) > 2f) { changed = true; lastHeight[id] = hgt; }
+                }
+            }
+            return changed;
+        }
+
+        void Update()
+        {
+            float now = Time.unscaledTime;
+            if (now < next) return;
+            bool burst = now < burstUntil;
+            next = now + (burst ? 0.5f : 2f);
+            var w = lastWindow;
+            if (w == null || !w.gameObject.activeInHierarchy) return;
+            try { if (maxPerRow > 0) CapColumns(w); } catch { }   // 1.5.1: every check, not only in a burst (grids filled later kept 8)
+            if (!resizeOn) return;
+            try
+            {
+                bool changed = Snapshot(w, false, burst);
+                if (changed && !burst) { burstUntil = now + 2f; Snapshot(w, false, true); }
+                if (changed)
+                {
+                    mExpandAll.Invoke(null, new object[] { w });
+                    Snapshot(w, true, false);
+                    if (fixes++ < 10) Log.LogInfo("Planet page list grew after layout; re-sized it to show every row");
+                }
+                if (burst || changed) FitToContent(w);
+            }
+            catch (Exception e) { if (fixes++ < 10) Log.LogWarning("List re-size skipped: " + (e.InnerException ?? e).Message); }
+        }
+        // 1.2.0: rows that UXTweaks does not count (e.g. the cyclic route rows added to Planned Missions)
+        // still sit in the list's content; UXTweaks sized the list from its own row count, so they
+        // were cut off with scrolling disabled (Ceres showed 3 of many). Grow any expanded list (scrolling
+        // off) to the real height of its content.
+        static readonly Dictionary<Type, FieldInfo> scrollField = new Dictionary<Type, FieldInfo>();
+        void FitToContent(ObjectInfoWindow w)
+        {
+            bool any = false;
+            foreach (var mb in lists.ToArray())
+            {
+                if (mb == null || !mb.gameObject.activeInHierarchy) continue;
+                FieldInfo f;
+                if (!scrollField.TryGetValue(mb.GetType(), out f)) { f = AccessTools.Field(mb.GetType(), "scrollView"); scrollField[mb.GetType()] = f; }
+                var sr = f != null ? f.GetValue(mb) as UnityEngine.UI.ScrollRect : null;
+                if (sr == null || sr.vertical || sr.content == null) continue;   // only lists UXTweaks expanded
+                var srt = sr.transform as RectTransform;
+                var view = sr.viewport != null ? sr.viewport : srt;
+                float content = Math.Max(sr.content.rect.height, UnityEngine.UI.LayoutUtility.GetPreferredHeight(sr.content));
+                float shown = view.rect.height;
+                if (content <= shown + 2f) continue;
+                srt.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, srt.rect.height + (content - shown));
+                var le = sr.GetComponent<UnityEngine.UI.LayoutElement>();
+                if (le != null) { le.preferredHeight = srt.rect.height; le.minHeight = Math.Min(le.minHeight, srt.rect.height); }
+                any = true;
+                if (fitLogs++ < 10) Log.LogInfo("Planet page list " + mb.GetType().Name + " grown from " + shown.ToString("0") + " to " + content.ToString("0") + " px to show every row");
+            }
+            if (any) UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)w.transform);
+            // 1.4.0: the page's own (outer) scroll area could stay sized for the old content, so the last
+            // rows (cyclic routes under Planned Missions) could not be scrolled to until the section was
+            // closed and reopened. Re-lay out any scrolling content whose height lags its real height.
+            // 1.4.1: switched off; it shrank the Planned Missions list to one scrolling row.
+            if (false)
+            foreach (var sr in w.GetComponentsInChildren<UnityEngine.UI.ScrollRect>(false))
+            {
+                if (sr == null || !sr.vertical || sr.content == null) continue;
+                float pref = UnityEngine.UI.LayoutUtility.GetPreferredHeight(sr.content);
+                if (pref <= 0 || Math.Abs(sr.content.rect.height - pref) <= 2f) continue;
+                UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(sr.content);
+                if (Math.Abs(sr.content.rect.height - pref) > 2f && sr.content.GetComponent<UnityEngine.UI.ContentSizeFitter>() != null)
+                    sr.content.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, pref);
+                if (fitLogs++ < 10) Log.LogInfo("Scroll area re-sized to " + pref.ToString("0") + " px so the bottom rows can be reached");
+            }
+        }
+        int fitLogs;
+
+        // 1.2.0: planet / asteroid page icon grids (facilities, resources, deposits) fit 8 icons per row
+        // in the space the game gives them, so the 8th was cut off at the right edge. Cap icon grids at
+        // MaxItemsPerRow columns. Wide grids (mission rows and other full-width lists) are left alone.
+        static int maxPerRow;
+        static readonly Dictionary<Type, FieldInfo> rowField = new Dictionary<Type, FieldInfo>();
+        void CapColumns(ObjectInfoWindow w)
+        {
+            bool any = false;
+            foreach (var g in w.GetComponentsInChildren<UnityEngine.UI.GridLayoutGroup>(false))
+            {
+                if (g == null || g.cellSize.x <= 0 || g.cellSize.x > 200) continue;   // icon grids only
+                if (g.constraint == UnityEngine.UI.GridLayoutGroup.Constraint.FixedColumnCount && g.constraintCount <= maxPerRow) continue;
+                if (g.constraint == UnityEngine.UI.GridLayoutGroup.Constraint.FixedRowCount) continue;
+                g.constraint = UnityEngine.UI.GridLayoutGroup.Constraint.FixedColumnCount;
+                g.constraintCount = maxPerRow;
+                any = true;
+                // Keep the list's own items-per-row in step so UXTweaks / the game size it correctly.
+                foreach (var mb in g.GetComponentsInParent<MonoBehaviour>(true))
+                {
+                    if (mIsList == null || mb == null || !(bool)mIsList.Invoke(null, new object[] { mb })) continue;
+                    FieldInfo f;
+                    if (!rowField.TryGetValue(mb.GetType(), out f)) { f = AccessTools.Field(mb.GetType(), "itemsInARow"); rowField[mb.GetType()] = f; }
+                    if (f != null && (int)f.GetValue(mb) > maxPerRow) f.SetValue(mb, maxPerRow);
+                    break;
+                }
+                if (capLogs++ < 10) Log.LogInfo("Icon grid " + g.name + " capped at " + maxPerRow + " per row");
+            }
+            if (any)
+            {
+                lastRows.Clear();   // row heights changed: let the sizing run again
+                UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)w.transform);
+            }
+        }
+        int capLogs;
+    }
+}

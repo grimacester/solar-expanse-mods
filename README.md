@@ -29,6 +29,18 @@ Tested on the December 2026 Steam build of the game. Settings, where a mod has a
 | **Facility Order** | Planet and station pages list finished buildings in a fixed group order (construction, habitation, power, transport, research, food, assembly, mining, production, other, terraforming last) instead of build order. The order is a config option. Display only. |
 | **Mission Names** | New missions and routes get short readable names instead of "DESTINATION 12", e.g. `CYC MARS-CERES O2 / CARB` or `SAIL CERES-VESTA H2O`. Hand-typed names are kept. A config option renames existing routes once. |
 
+## Compatibility patches for other mods
+
+These fix bugs in other people's mods, without changing their files. Each needs the mod it patches (it does nothing, or does not load, without it). All credit for the originals goes to their authors.
+
+| Patch | For | What it fixes |
+|---|---|---|
+| **Deposit Selector Fix** | [Deposit Selector](https://steamcommunity.com/sharedfiles/filedetails/?id=3848335110) by DartMada | Its save step crashed on objects with no deposit list, so choices were never saved and reset on load. Also, un-selecting the last deposit of a resource stopped all mining of it; now that resource goes back to normal mining. |
+| **Teddit Orbit Fix** | [Teddit](https://steamcommunity.com/sharedfiles/filedetails/?id=3830119104) by TT Petica | Teddit's launch-cost patch for removed orbits fails to apply (the game method is ambiguous), so it is re-applied to the right overload. |
+| **Station Receiver Fix** | Teddit | Teddit's fuel-burning energy patch replaces the power production of every space module, which skipped the station power receiver, so receivers produced nothing. The receiver's own logic runs again. Also fixes the base game's "Receiver removed" warning, which only checked ground receivers. |
+| **Lag Fix** | [Life Support Tracker](https://github.com/jfmmm/SolarExpanse_LifeSupportTracker), [Power Tracker](https://github.com/jfmmm/SolarExpanse_PowerTracker) by jfmmm, and Teddit | The two trackers rebuilt their panels every 5 s even while closed; now only while open. Teddit's per-tick energy debug lines (tens of thousands per session) are dropped from the log; its warnings stay. Each part can be switched off. |
+| **UXTweaks Trim** | [UXTweaks](https://github.com/Kahitar/SolarExpanse_UXTweaks) by Kahitar | Re-sizes UXTweaks' expanded planet-page lists when rows arrive late (cyclic routes showed only a few rows), caps icon grids at 7 per row (the 8th was cut off), and can switch off its planet-page cargo rows. |
+
 ## Install
 
 1. Install [BepInEx 5](https://github.com/BepInEx/BepInEx/releases) (x64, Mono) into the game folder, if you don't already have it.
