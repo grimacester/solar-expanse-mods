@@ -1,0 +1,6 @@
+﻿out/
+tools/
+*.dll
+*.pdb
+bin/
+obj/
