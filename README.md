@@ -8,6 +8,8 @@ Settings, where a mod has any, are in `BepInEx\config\com.grimacester.solarexpan
 
 ## Bug fixes
 
+On the Steam Workshop as one item: [Bug Fixes](https://steamcommunity.com/sharedfiles/filedetails/?id=3852159482).
+
 | Mod | What it fixes |
 |---|---|
 | **Route Save Fix** | Mass-driver (catapult) routes all share one ship ID, so on save every one of them was stored with the first one's name, count, pause and progress. Each route now saves its own state. |
@@ -21,17 +23,19 @@ Settings, where a mod has any, are in `BepInEx\config\com.grimacester.solarexpan
 
 | Mod | What it adds |
 |---|---|
-| **Balanced Transfer** | A third transfer choice between Optimal (long wait, least fuel) and Fastest (huge fuel): the earliest arrival within a fuel budget (default 4x optimal). Regular missions use it by default; cyclic routes get a BALANCED toggle and a readout comparing Optimal, Balanced and the current pick, and every later leg of a Balanced route is planned the same way. Ships without a real transfer (solar sails, mass drivers, moon and orbit legs) are left to the game. |
-| **Mass Driver Cap** | Mass drivers, rails and spin launchers on low-gravity bodies have enormous "full" loads, so routes set to wait for a full load sit idle for ages. A full load is capped (default 5,000 t). |
-| **Keep Discovering** | Observatories that ran out of asteroids to discover switch back on when new ones appear. Ones you stopped by hand stay off. |
-| **No Queue Popup** | Building something you can't fully afford skips the confirm popup and goes straight into the game's own build queue. Ordering more than you can afford queues the rest instead of silently dropping it. |
-| **Planner Auto Select** | In the mission planner, the first ship and launch vehicle are selected for you, and the step is skipped when there is only one choice. A ship you drag onto a body stays selected. Going back never auto-advances. |
-| **Enter Confirms** | Enter presses Yes / OK on the game's popups, and Next (or schedule on the last page) in the mission planner. |
-| **More Favorites** | Raises the cap on favourite bodies (default 25). |
-| **Facility Order** | Planet and station pages list finished buildings in a fixed group order (construction, habitation, power, transport, research, food, assembly, mining, production, other, terraforming last) instead of build order. The order is a config option. Display only. |
-| **Mission Names** | New missions and routes get short readable names instead of "DESTINATION 12", e.g. `CYC MARS-CERES O2 / CARB` or `SAIL CERES-VESTA H2O`. Hand-typed names are kept. A config option renames existing routes once. |
+| **[Balanced Transfer](https://steamcommunity.com/sharedfiles/filedetails/?id=3852161312)** | A third transfer choice between Optimal (long wait, least fuel) and Fastest (huge fuel): the earliest arrival within a fuel budget (default 4x optimal). Regular missions use it by default; cyclic routes get a BALANCED toggle and a readout comparing Optimal, Balanced and the current pick, and every later leg of a Balanced route is planned the same way. Ships without a real transfer (solar sails, mass drivers, moon and orbit legs) are left to the game. |
+| **[Mass Driver Cap](https://steamcommunity.com/sharedfiles/filedetails/?id=3852161935)** | Mass drivers, rails and spin launchers on low-gravity bodies have enormous "full" loads, so routes set to wait for a full load sit idle for ages. A full load is capped (default 5,000 t). |
+| **[Keep Discovering](https://steamcommunity.com/sharedfiles/filedetails/?id=3852164582)** | Observatories that ran out of asteroids to discover switch back on when new ones appear. Ones you stopped by hand stay off. |
+| **[No Queue Popup](https://steamcommunity.com/sharedfiles/filedetails/?id=3852164981)** | Building something you can't fully afford skips the confirm popup and goes straight into the game's own build queue. Ordering more than you can afford queues the rest instead of silently dropping it. |
+| **[Planner Auto Select](https://steamcommunity.com/sharedfiles/filedetails/?id=3852165281)** | In the mission planner, the first ship and launch vehicle are selected for you, and the step is skipped when there is only one choice. A ship you drag onto a body stays selected. Going back never auto-advances. |
+| **[Enter Confirms](https://steamcommunity.com/sharedfiles/filedetails/?id=3852165859)** | Enter presses Yes / OK on the game's popups, and Next (or schedule on the last page) in the mission planner. |
+| **[More Favorites](https://steamcommunity.com/sharedfiles/filedetails/?id=3852166426)** | Raises the cap on favourite bodies (default 25). |
+| **[Facility Order](https://steamcommunity.com/sharedfiles/filedetails/?id=3852167616)** | Planet and station pages list finished buildings in a fixed group order (construction, habitation, power, transport, research, food, assembly, mining, production, other, terraforming last) instead of build order. The order is a config option. Display only. |
+| **[Mission Names](https://steamcommunity.com/sharedfiles/filedetails/?id=3852167726)** | New missions and routes get short readable names instead of "DESTINATION 12", e.g. `CYC MARS-CERES O2 / CARB` or `SAIL CERES-VESTA H2O`. Hand-typed names are kept. A config option renames existing routes once. |
 
 ## Compatibility patches for other mods
+
+On the Steam Workshop as one item: [Compatibility Patches](https://steamcommunity.com/sharedfiles/filedetails/?id=3852159821).
 
 These fix bugs in other people's mods, without changing their files. Each needs the mod it patches (it does nothing, or does not load, without it). All credit for the originals goes to their authors.
 
@@ -44,6 +48,11 @@ These fix bugs in other people's mods, without changing their files. Each needs 
 | **UXTweaks Trim** | [UXTweaks](https://github.com/Kahitar/SolarExpanse_UXTweaks) by Kahitar | Re-sizes UXTweaks' expanded planet-page lists when rows arrive late (cyclic routes showed only a few rows), caps icon grids at 7 per row (the 8th was cut off), and can switch off its planet-page cargo rows. |
 
 ## Install
+
+**Steam Workshop:** subscribe to the items you want (links above). The game copies them into `BepInEx\plugins` for you. BepInEx 5 is still required.
+
+**Manual:**
+
 
 1. Install [BepInEx 5](https://github.com/BepInEx/BepInEx/releases) (x64, Mono) into the game folder, if you don't already have it.
 2. Download the zip from [Releases](../../releases).
