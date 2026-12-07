@@ -2,7 +2,9 @@
 
 Small, independent BepInEx 5 plugins for Solar Expanse: bug fixes for the base game, and quality-of-life features. Each one does one thing and can be removed by deleting its folder. Pick only the ones you want.
 
-Tested on the December 2026 Steam build of the game. Settings, where a mod has any, are in `BepInEx\config\com.grimacester.solarexpanse.<mod>.cfg` after the first start.
+**Game version:** made and tested on Solar Expanse **0.26.12.2.15** (Steam build 27091798, updated 2026-12-03). These mods are not actively maintained. If a later game update breaks one, or the game adds the same fix or feature itself, remove that mod. This version is the reference point for what each mod was written against.
+
+Settings, where a mod has any, are in `BepInEx\config\com.grimacester.solarexpanse.<mod>.cfg` after the first start.
 
 ## Bug fixes
 
