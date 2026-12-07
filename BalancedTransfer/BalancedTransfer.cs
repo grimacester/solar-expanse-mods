@@ -1,3 +1,4 @@
+// 2.4.1: a Fastest route never gets the Balanced pick, even when a Balanced route links the same two bodies.
 // 2.4.0: moon <-> planet (moon case) and orbit legs show one Flight line; no Optimal/Balanced pick (the plot doesn't apply there).
 // 2.3.0: sails and constant-thrust ships (no transfer plot) show one Flight line with their real plan, and no Optimal/Balanced pick is applied to them.
 // Balanced Transfer 2.1.6 - BepInEx 5 plugin for Solar Expanse.
@@ -51,7 +52,7 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace BalancedTransfer
 {
-    [BepInPlugin("com.grimacester.solarexpanse.balancedtransfer", "Balanced Transfer", "2.4.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.balancedtransfer", "Balanced Transfer", "2.4.1")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.balancedtransfer";
@@ -372,7 +373,8 @@ namespace BalancedTransfer
             {
                 var t = par.SC != null ? par.SC.GetTypeSpaceCraft() : null;
                 if (t == null) return false;
-                // 2.4.0: moon <-> planet and orbit-to-orbit legs are costed by the game's own moon formula,
+                // 2.4.1: a Fastest route never gets the Balanced pick, even when a Balanced route links the same two bodies.
+// 2.4.0: moon <-> planet and orbit-to-orbit legs are costed by the game's own moon formula,
                 // not the plot (the plot's numbers there were nonsense: arrive before departure, 494 km/s).
                 if (par.MoonCase || par.OrbitCase) return true;
                 return t.SolarSC || t.NotUsePorkchope || (t.ConstanceAcceleration && !par.Burst);
@@ -385,9 +387,12 @@ namespace BalancedTransfer
             try
             {
                 var dd = par.CycleMissionsDataData;
+                // 2.4.1: the list is keyed by body pair, so a Fastest route between the same two bodies as a
+                // Balanced one must not inherit Balanced. Only routes set to Optimal can be Balanced.
+                if (dd != null && dd.TransferType != ETransferType.Optimal) return false;
                 string k = dd != null ? Key(dd.A, dd.B) : null;
                 // Background re-plans carry no route data; the ship knows its route.
-                if (k == null) { try { var sp = par.SC as CustomUpdate.Spacecraft; var cd = sp != null ? sp.CycleMissionsData : null; if (cd != null) k = Key(cd.A, cd.B); } catch { } }
+                if (k == null) { try { var sp = par.SC as CustomUpdate.Spacecraft; var cd = sp != null ? sp.CycleMissionsData : null; if (cd != null) { if (cd.TransferType != ETransferType.Optimal) return false; k = Key(cd.A, cd.B); } } catch { } }
                 if (k == null) k = Key(par.Start, par.Target);
                 return k != null && routes.Contains(k);
             }
