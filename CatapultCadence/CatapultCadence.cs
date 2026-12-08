@@ -28,7 +28,7 @@ namespace CatapultCadence
 {
     public enum PodLayerChoice { Missions, Hidden, Cyclic }
 
-    [BepInPlugin("com.grimacester.solarexpanse.catapultcadence", "Catapult Cadence", "2.2.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.catapultcadence", "Catapult Cadence", "2.3.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -39,6 +39,7 @@ namespace CatapultCadence
         internal static ConfigEntry<bool> LaunchSoonest;
         internal const int PoolBase = 1000;   // pod indices from here up never clash with real catapult units
         DateTime? lastScan;
+        float nextHide; int hideErrs;
 
         void Awake()
         {
@@ -66,6 +67,11 @@ namespace CatapultCadence
         {
             if (!Enabled.Value) return;
             if (MonoBehaviourSingleton<CycleMissionManager>.InstanceIsNull) return;
+            if (Time.unscaledTime >= nextHide)
+            {
+                nextHide = Time.unscaledTime + 1f;
+                try { Cadence.HidePods(); } catch (Exception e) { if (hideErrs++ < 5) Log.LogWarning("Pod hide failed: " + e.Message); }
+            }
             var now = Now(); if (now == null) return;
             if (lastScan.HasValue && Math.Abs((now.Value - lastScan.Value).TotalHours) < 12) return;
             lastScan = now;
@@ -120,13 +126,25 @@ namespace CatapultCadence
                 Handoff(mgr, routes, sc, d);
                 Waits.Remove(sc);
             }
+        }
 
-            // keep released pods off the cyclic layer (also after a reload)
+        // keep catapult pods off the cyclic layer (also after a reload). Hidden also hides the pod still on its route.
+        internal static void HidePods()
+        {
             if (Plugin.PodLayer.Value == PodLayerChoice.Cyclic || ShipManager.Instance == null) return;
+            var mgr = MonoBehaviourSingleton<CycleMissionManager>.Instance;
+            var routes = fSC2D(mgr);
             var ships = ShipManager.Instance.ListAllSpaceShip;
             if (ships == null) return;
+            bool all = Plugin.PodLayer.Value == PodLayerChoice.Hidden;
             foreach (var sc in ships)
-                if (IsPlayerCatapult(sc) && sc.CurrentPhase == Spacecraft.EPhase.Fly && !routes.ContainsKey(sc)) SetPodLayer(sc);
+            {
+                if (!IsPlayerCatapult(sc)) continue;
+                var ph = sc.CurrentPhase;
+                if (ph != Spacecraft.EPhase.Fly && ph != Spacecraft.EPhase.Launch) continue;
+                if (!all && routes != null && routes.ContainsKey(sc)) continue;
+                SetPodLayer(sc);
+            }
         }
 
         // a layer bit no map toggle ever turns on (None would show on every layer)

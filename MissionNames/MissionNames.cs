@@ -1,4 +1,4 @@
-// Mission Names 1.2.0 - BepInEx 5 plugin for Solar Expanse.
+// Mission Names 1.3.0 - BepInEx 5 plugin for Solar Expanse.
 // 1.2.0: the cyclic planner keeps cargo as resource types, not amounts, so new routes were named
 // without cargo; after OK the stored route is now named from its saved cargo lists. Designations
 // with no word in them stay as they are (GY4-1195), and the return cargo follows a bare "/".
@@ -8,9 +8,10 @@
 // 1.0.1: an orbit that holds a station is named by the station (Mars Transfer = MT, not MARS ORBIT);
 // cargo is also read from the route data when the cargo tab has none; the log shows what was found.
 // Replaces the planner's default mission / route name ("<DESTINATION> <number>") with a short, readable scheme:
-//   [CYC | SAIL | UPLIFT] FROM-TO CARGO        all caps, at most 25 characters
+//   [CYC | SAIL | CATA | UPLIFT] FROM-TO CARGO        all caps, at most 25 characters
 //   - UPLIFT <BODY>      surface of a body to its own orbit or a station around it (no cargo listed)
 //   - SAIL               the ship is a solar sailer (cyclic or not)
+//   - CATA               launched by a magnetic catapult (1.3.0; the game counts these as sailers too)
 //   - CYC                any other cyclic route; one-off missions get no prefix
 //   - Places: stations with a two-word name become initials (Earth Transfer = ET); an orbit is
 //     "<BODY> ORBIT"; asteroid designations are dropped ("24 Themis" = THEMIS, a bare number = AST<n>).
@@ -38,14 +39,14 @@ using Game.UI.Windows.Elements.PlanMissionElements;
 
 namespace MissionNames
 {
-    [BepInPlugin("com.grimacester.solarexpanse.missionnames", "Mission Names", "1.2.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.missionnames", "Mission Names", "1.3.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.missionnames";
         const int MaxLen = 25;
         static ManualLogSource Log;
         static bool started, busy;
-        static ConfigEntry<string> cfgOverrides, cfgCodes, cfgCycPrefix;
+        static ConfigEntry<string> cfgOverrides, cfgCodes, cfgCycPrefix, cfgCataPrefix;
         static ConfigEntry<bool> cfgOneOff, cfgRenameAll;
         float nextCheck;
         static Dictionary<string, string> overrides = new Dictionary<string, string>();
@@ -70,6 +71,7 @@ namespace MissionNames
             cfgOverrides = Config.Bind("Names", "Overrides", "EARTH TRANSFER=ET,EARTH ELECTRONICS=EE,MARS TRANSFER=MT", "Place name = short name, comma separated (names in caps, as the game shows them)");
             cfgCodes = Config.Bind("Names", "CargoCodes", DefaultCodes, "Resource id (without id_resource_) = cargo code");
             cfgCycPrefix = Config.Bind("Names", "CyclicPrefix", "CYC", "Prefix for cyclic routes that are not solar sailers");
+            cfgCataPrefix = Config.Bind("Names", "CatapultPrefix", "CATA", "Prefix for missions and routes launched by a magnetic catapult");
             cfgOneOff = Config.Bind("Names", "NameOneOffMissions", true, "Also name one-off (non-cyclic) missions with the scheme");
             cfgRenameAll = Config.Bind("Routes", "RenameExistingOnLoad", false, "Rename all your existing cyclic routes to the scheme when a save loads, then switch this back off");
             Parse(cfgOverrides.Value, overrides, false);
@@ -85,7 +87,7 @@ namespace MissionNames
             if (def != null) { h.Patch(def, postfix: new HarmonyMethod(typeof(Plugin).GetMethod("DefaultPost", BindingFlags.Static | BindingFlags.NonPublic))); n++; }
             var sched = AccessTools.Method(typeof(PlanCyclicalMissionWindow), "OnClickSchedule");
             if (sched != null) { h.Patch(sched, prefix: new HarmonyMethod(typeof(Plugin).GetMethod("SchedulePre", BindingFlags.Static | BindingFlags.NonPublic)), postfix: new HarmonyMethod(typeof(Plugin).GetMethod("SchedulePost", BindingFlags.Static | BindingFlags.NonPublic))); n++; }
-            if (n == 3 && mApply != null) Log.LogInfo("Mission Names 1.2.0 active");
+            if (n == 3 && mApply != null) Log.LogInfo("Mission Names 1.3.0 active");
             else Log.LogWarning("Mission Names: only " + n + "/3 hooks found (game updated?)");
         }
 
@@ -127,11 +129,12 @@ namespace MissionNames
             ObjectInfo a = cd.A, b = cd.B;
             if (a == null || b == null) return null;
             bool sail = false;
-            try { var t = mgr.GetSCFrom(cd); sail = t != null && t.SolarSC; } catch { }
+            bool cata = false;
+            try { var t = mgr.GetSCFrom(cd); sail = t != null && t.SolarSC; cata = t != null && t.MagneticCatapult; } catch { }
             var outW = Tab(cd.cargoAllStart);
             var backW = Tab(cd.cargoAllEnd);
             try { if (cd.CargoCrew > 0 && !outW.Contains("POPS")) outW.Insert(0, "POPS"); } catch { }
-            return Compose(a, b, sail, true, outW, backW);
+            return Compose(a, b, sail, cata, true, outW, backW);
         }
 
         static List<string> Tab(InfoCargoCyclicalMission info)
@@ -154,7 +157,7 @@ namespace MissionNames
             return res;
         }
 
-        static string Compose(ObjectInfo a, ObjectInfo b, bool sail, bool cyclic, List<string> outW, List<string> backW)
+        static string Compose(ObjectInfo a, ObjectInfo b, bool sail, bool cata, bool cyclic, List<string> outW, List<string> backW)
         {
             // Surface of a body to its own orbit, or to a station around it.
             if (Natural(a) && !Natural(b))
@@ -163,7 +166,7 @@ namespace MissionNames
                 if (p == a || (p != null && p.objectTypes == EObjectTypes.Orbit && p.ParentObjectInfo == a))
                     return Fit("UPLIFT " + Place(a), new List<string>(), null);
             }
-            string prefix = sail ? "SAIL" : cyclic ? cfgCycPrefix.Value.Trim().ToUpperInvariant() : "";
+            string prefix = cata ? cfgCataPrefix.Value.Trim().ToUpperInvariant() : sail ? "SAIL" : cyclic ? cfgCycPrefix.Value.Trim().ToUpperInvariant() : "";
             return Fit((prefix.Length > 0 ? prefix + " " : "") + Place(a) + "-" + Place(b), outW, cyclic ? backW : null);
         }
 
@@ -248,7 +251,9 @@ namespace MissionNames
             ObjectInfo a = par.Start, b = par.Target;
             if (a == null || b == null) return null;
             bool sail = false;
+            bool cata = false;
             try { sail = par.SolarSC; } catch { }
+            try { var st = par.SC != null ? par.SC.GetTypeSpaceCraft() : null; cata = st != null && st.MagneticCatapult; } catch { }
 
             // Surface of a body to its own orbit, or to a station around it.
             if (Natural(a) && !Natural(b))
@@ -258,7 +263,7 @@ namespace MissionNames
                     return Fit("UPLIFT " + Place(a), new List<string>(), null);
             }
 
-            string prefix = sail ? "SAIL" : cyc != null ? cfgCycPrefix.Value.Trim().ToUpperInvariant() : "";
+            string prefix = cata ? cfgCataPrefix.Value.Trim().ToUpperInvariant() : sail ? "SAIL" : cyc != null ? cfgCycPrefix.Value.Trim().ToUpperInvariant() : "";
             string head = (prefix.Length > 0 ? prefix + " " : "") + Place(a) + "-" + Place(b);
             CargoAll outC = null, backC = null;
             try { if (win.PMTabCargo != null) outC = fCargo(win.PMTabCargo); } catch { }
