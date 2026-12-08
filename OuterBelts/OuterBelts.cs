@@ -28,7 +28,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.11.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.12.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -98,9 +98,9 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         static readonly Mix OuterMain = new Mix("ObjectSubType.AsteroidDark",
             ("water", .35), ("volatile", .30), ("silicon", .20), ("metal", .10), ("nitrogen", .04), ("noblegas", .01));
         static readonly Mix Centaur = new Mix("ObjectSubType.AsteroidDark",
-            ("water", .45), ("volatile", .15), ("nitrogen", .15), ("co2", .10), ("noblegas", .05), ("silicon", .10));
+            ("co2", .35), ("nitrogen", .25), ("noblegas", .10), ("water", .20), ("volatile", .10));
         static readonly Mix Kuiper = new Mix("ObjectSubType.AsteroidDark",
-            ("water", .40), ("nitrogen", .25), ("co2", .10), ("noblegas", .05), ("volatile", .10), ("silicon", .10));
+            ("nitrogen", .45), ("co2", .20), ("noblegas", .10), ("water", .20), ("volatile", .05));
 
         // name, real radius km, a AU, e, inclination deg
         static readonly BeltDef[] defs =
@@ -112,7 +112,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                 new Body("DIOTIMA", 104, 3.07, 0.04, 11.2, OuterMain),
                 new Body("HERMIONE", 94, 3.45, 0.13, 7.6, OuterMain),
                 new Body("ALAUDA", 97, 3.19, 0.02, 20.6, OuterMain) } },
-            new BeltDef { id = 101, key = "Centaurs", prefix = "CEN-", ringColor = new Color(0.95f, 0.6f, 0.25f, 1), au = 15, aMin = 6, aMax = 28, eMin = 0.2, eMax = 0.6, iMax = 30, mix = Centaur,
+            new BeltDef { id = 101, key = "Centaurs", prefix = "CEN-", ringColor = new Color(0.7f, 0.45f, 1f, 1), au = 15, aMin = 6, aMax = 28, eMin = 0.2, eMax = 0.6, iMax = 30, mix = Centaur,
                 smallCount = () => Plugin.SmallCentaurs.Value, named = new[] {
                 new Body("CHARIKLO", 125, 15.8, 0.17, 23.4, Centaur),
                 new Body("CHIRON", 105, 13.6, 0.38, 6.9, Centaur),
@@ -329,7 +329,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                         rend ? rend.GetType().Name + " " + rend.name : "none", rend ? rend.bounds.extents.ToString() : "-"));
                 }
             }
-            var src = region.FirstOrDefault(m => (int)m.LayerLabel == 128 && m.name == "Outer_belt");
+            var src = region.FirstOrDefault(m => (int)m.LayerLabel == 128 && m.name == "Inner_belt");
             if (src == null) { ringsFailed = true; Plugin.Log.LogWarning("No Outer Belt ring found in the Regions view; no rings drawn (see the Region marker lines)"); return; }
             var lm = UnityEngine.Object.FindObjectOfType<Manager.LabelsManager>();
             var layers = lm == null ? null : Traverse.Create(lm).Field("layersObjects").GetValue() as IDictionary;
@@ -366,7 +366,10 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                     var mk = clone.GetComponent<LayerMarker>();
                     if (list != null && mk != null) list.Add(mk);
                 }
+                clone.SetActive(true);
                 rings[d] = new List<GameObject> { clone };
+                var cr = clone.GetComponentInChildren<Renderer>(true);
+                Plugin.Log.LogInfo(string.Format("Ring clone: active {0}, renderer {1} enabled {2}, extents {3}, registered {4}", clone.activeInHierarchy, cr ? cr.name : "-", cr && cr.enabled, cr ? cr.bounds.extents.ToString() : "-", layers != null));
                 Plugin.Log.LogInfo("Drew the Regions ring for " + d.group.ObjectName + " (x" + k.ToString("0.0") + " the Outer Belt ring)");
             }
         }
@@ -378,20 +381,39 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         }
 
         // The game flags its asteroids pushable when the push tech unlocks (and on load); asteroids created later miss it.
+        static string lastPushSummary;
         static void MirrorPushable()
         {
             var all = All();
-            bool on = all.Any(o => { BeltDef d0; return o != null && !IsOurs(o, out d0) && Traverse.Create(o).Field("pushAsteroid2").GetValue<bool>(); });
-            if (!on) return;
+            var combos = new Dictionary<string, int>();
+            foreach (var o in all)
+            {
+                BeltDef d0;
+                if (o == null || IsOurs(o, out d0)) continue;
+                var t = Traverse.Create(o);
+                if ((int)t.Field("objectTypes").GetValue<Data.EObjectTypes>() != 2) continue;
+                string k = t.Field("pushAsteroid2").GetValue<bool>() + "|" + t.Field("pushOnlyToOrbitAsteroid").GetValue<bool>() + "|" + t.Field("pushOnlyToOrbitAsteroidToTargetID").GetValue<int>();
+                combos[k] = combos.TryGetValue(k, out var c) ? c + 1 : 1;
+            }
+            string summary = string.Join(", ", combos.OrderByDescending(x => x.Value).Select(x => x.Key + " x" + x.Value));
+            if (summary != lastPushSummary) { lastPushSummary = summary; Plugin.Log.LogInfo("Game asteroids push flags (push2|orbitOnly|target): " + summary); }
+            var best = combos.Where(x => !x.Key.StartsWith("False|False")).OrderByDescending(x => x.Value).Select(x => x.Key).FirstOrDefault();
+            if (best == null) return;
+            var parts = best.Split('|');
+            bool p2 = parts[0] == "True", oo = parts[1] == "True"; int tid = int.Parse(parts[2]);
             int n = 0;
             foreach (var o in all)
             {
                 BeltDef d;
                 if (o == null || !IsOurs(o, out d)) continue;
-                var f = Traverse.Create(o).Field("pushAsteroid2");
-                if (!f.GetValue<bool>()) { f.SetValue(true); n++; }
+                var t = Traverse.Create(o);
+                if (t.Field("pushAsteroid2").GetValue<bool>() == p2 && t.Field("pushOnlyToOrbitAsteroid").GetValue<bool>() == oo) continue;
+                t.Field("pushAsteroid2").SetValue(p2);
+                t.Field("pushOnlyToOrbitAsteroid").SetValue(oo);
+                t.Field("pushOnlyToOrbitAsteroidToTargetID").SetValue(tid);
+                n++;
             }
-            if (n > 0) Plugin.Log.LogInfo("Made " + n + " Outer Belts bodies pushable (the push tech is unlocked)");
+            if (n > 0) Plugin.Log.LogInfo("Gave " + n + " Outer Belts bodies the game asteroids' push flags (" + best + ")");
         }
 
         // Big round bodies spin like Ceres: copy its RotateObject onto the same place in ours.
@@ -622,8 +644,11 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             catch (Exception ex) { broken = true; Plugin.Log.LogWarning("Create " + name + " failed; Outer Belts stops creating for this session: " + ex); return false; }
         }
 
-        internal static List<RowResourcesData> BuildRows(Mix mix, double total)
+        internal static List<RowResourcesData> BuildRows(Mix mix, double total, string name = null)
         {
+            // Named bodies get the same deposits in every game (seeded by name); small ones are random.
+            var g = name != null && !defs.Any(dd => name.StartsWith(dd.prefix)) ? new System.Random(StableHash(name)) : rng;
+            Func<double, double, double> R = (lo, hi) => lo + g.NextDouble() * (hi - lo);
             var rows = new List<RowResourcesData>();
             var defsByName = new Dictionary<string, ResourceDefinition>();
             foreach (var r in Resources.FindObjectsOfTypeAll<ResourceDefinition>()) if (r != null && !defsByName.ContainsKey(r.name)) defsByName[r.name] = r;
@@ -723,7 +748,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                 (Mix mix, double total) p;
                 if (Belts.pending.TryGetValue(__instance.idTranslation, out p))
                 {
-                    var rows = Belts.BuildRows(p.mix, p.total);
+                    var rows = Belts.BuildRows(p.mix, p.total, __instance.idTranslation);
                     if (rows.Count == 0) return true;
                     rowsField(__instance) = rows;   // our composition instead of the sub-type roll
                     return false;
