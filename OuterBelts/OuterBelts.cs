@@ -28,7 +28,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.4.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.5.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -197,6 +197,26 @@ namespace OuterBelts
             finally { inRebuild = false; }
         }
 
+        static float nextRowCheck;
+        static readonly MethodInfo findRow = AccessTools.Method(typeof(Game.UI.Windows.Windows.SearchObjectWindow), "FindSearchRow", new[] { typeof(ObjectInfoGroups) });
+        // The window spawns its rows in a coroutine; if that ran before our groups existed, rebuild it once it is done.
+        static void CheckSearchRows()
+        {
+            if (Time.realtimeSinceStartup < nextRowCheck) return;
+            nextRowCheck = Time.realtimeSinceStartup + 30f;
+            var w = Resources.FindObjectsOfTypeAll<Game.UI.Windows.Windows.SearchObjectWindow>().FirstOrDefault(x => x != null && x.gameObject.scene.IsValid());
+            if (w == null || findRow == null) return;
+            var tw = Traverse.Create(w);
+            if (!tw.Field("spawnRowsCorutineFinish").GetValue<bool>()) return;
+            var rows = tw.Field("listSearchRowsCreated").GetValue() as IList;
+            if (rows == null || rows.Count == 0) return;
+            bool missing = defs.Any(d => d.group != null && findRow.Invoke(w, new object[] { d.group }) == null);
+            if (!missing) return;
+            inRebuild = true;
+            try { w.ShowFirstTime(); Plugin.Log.LogInfo("Search list rebuilt to include the Outer Belts groups"); }
+            finally { inRebuild = false; }
+        }
+
         // Called every 5 s: once the game is loaded (or a new game has run a while), create what is missing.
         internal static void Tick()
         {
@@ -210,6 +230,7 @@ namespace OuterBelts
             if (!ready) return;
             Regroup();
             if (Plugin.NamedKnown.Value) MarkNamedKnown();
+            CheckSearchRows();
             if (Plugin.Populate.Value && !broken) Fill();
         }
 
@@ -245,10 +266,12 @@ namespace OuterBelts
                 foreach (var data in datas)
                 {
                     if (data == null) continue;
-                    var p = Traverse.Create(data).Property("IsDiscoveredOrNotAsteroid");
-                    if (!p.PropertyExists()) { if (warned++ < 3) Plugin.Log.LogWarning("IsDiscoveredOrNotAsteroid not found (game updated?)"); return; }
-                    if (!p.GetValue<bool>()) { p.SetValue(true); n++; }
+                    // The getter also says true for anything that is not typed Asteroid, so set the field itself.
+                    var tf = Traverse.Create(data).Field("isDiscoveredAsteroid");
+                    if (!tf.FieldExists()) { if (warned++ < 3) Plugin.Log.LogWarning("isDiscoveredAsteroid not found (game updated?)"); return; }
+                    if (!tf.GetValue<bool>()) { Traverse.Create(data).Property("IsDiscoveredOrNotAsteroid").SetValue(true); n++; }
                 }
+                if (!o.IsDiscoveredForPlayerCache) { o.IsDiscoveredForPlayerCache = true; n++; }
                 known.Add(o);
             }
             if (n > 0) Plugin.Log.LogInfo("Marked named Outer Belts bodies as known (" + n + " company entries)");
