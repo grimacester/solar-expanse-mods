@@ -28,11 +28,11 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.12.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.13.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
-        internal static ConfigEntry<bool> Populate, RefillSmall, NamedKnown, ScaleMass, MixModels, Rings, OuterMainOn;
+        internal static ConfigEntry<bool> Populate, RefillSmall, NamedKnown, ScaleMass, MixModels, Rings, OuterMainOn, CentaursOn;
         internal static ConfigEntry<int> SmallOuterMain, SmallCentaurs, SmallKuiper;
         internal static ConfigEntry<double> PerKmRadius, MaxDeposits, RoundMinRadius;
         internal static Plugin Instance;
@@ -45,6 +45,7 @@ namespace OuterBelts
             RefillSmall = Config.Bind("General", "RefillSmall", true, "When small asteroids of a group are destroyed (impacts), new ones are found to keep the count. Named bodies never come back.");
             NamedKnown = Config.Bind("General", "NamedBodiesKnown", true, "Named bodies (Orcus, Chiron, Interamnia, ...) are already known to every company, like Ceres. Small ones must be found by observatories, like the game's own new asteroids.");
             OuterMainOn = Config.Bind("General", "OuterMainBelt", false, "Populate the Outer Main Belt (2.8-3.3 AU, dark water/carbon-rich asteroids with a little nitrogen). Off by default: it overlaps the game's Outer Belt and adds little. Bodies already in a save stay in its group.");
+            CentaursOn = Config.Bind("General", "Centaurs", false, "Populate the Centaurs (Chiron, Chariklo, ... between Jupiter and Neptune). Off by default: they are scattered, not a belt. Bodies already in a save stay in their group.");
             SmallOuterMain = Config.Bind("Counts", "OuterMainBeltTotal", 10, "Objects kept in the Outer Main Belt: named bodies plus small random ones to make up the total.");
             SmallCentaurs = Config.Bind("Counts", "CentaursTotal", 10, "Objects kept among the Centaurs: named bodies plus small random ones to make up the total.");
             SmallKuiper = Config.Bind("Counts", "KuiperBeltTotal", 10, "Objects kept in the Kuiper Belt: named bodies plus small random ones to make up the total.");
@@ -52,7 +53,7 @@ namespace OuterBelts
 RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodies at least this big (real radius, km) use the game's Ceres model instead of a lumpy asteroid. 0 = off.");
             ScaleMass = Config.Bind("Scale", "MassFromDeposits", true, "Mass (and so how many pushers are needed) scales with total deposits at Ceres's ratio: a Ceres-sized body needs what Ceres needs.");
             MixModels = Config.Bind("Look", "MixAsteroidModels", true, "Smaller bodies borrow the model of a random asteroid of the game's own belts, so they don't all look alike.");
-            Rings = Config.Bind("Look", "RegionRings", true, "Draw a coloured ring for the Centaurs and the Kuiper Belt in the Regions view, like the game's own belts.");
+            Rings = Config.Bind("Look", "RegionRings", false, "Draw a coloured ring for the Centaurs and the Kuiper Belt in the Regions view, like the game's own belts.");
             MaxDeposits = Config.Bind("Scale", "MaxDeposits", 8.4e6, "Cap on a named body's total deposits (t). Default = Ceres.");
             new Harmony("com.grimacester.solarexpanse.outerbelts").PatchAll();
             Log.LogInfo("Outer Belts active: populate " + Populate.Value);
@@ -112,7 +113,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                 new Body("DIOTIMA", 104, 3.07, 0.04, 11.2, OuterMain),
                 new Body("HERMIONE", 94, 3.45, 0.13, 7.6, OuterMain),
                 new Body("ALAUDA", 97, 3.19, 0.02, 20.6, OuterMain) } },
-            new BeltDef { id = 101, key = "Centaurs", prefix = "CEN-", ringColor = new Color(0.7f, 0.45f, 1f, 1), au = 15, aMin = 6, aMax = 28, eMin = 0.2, eMax = 0.6, iMax = 30, mix = Centaur,
+            new BeltDef { id = 101, key = "Centaurs", prefix = "CEN-", ringColor = new Color(0.7f, 0.45f, 1f, 1), enabled = () => Plugin.CentaursOn.Value, au = 15, aMin = 6, aMax = 28, eMin = 0.2, eMax = 0.6, iMax = 30, mix = Centaur,
                 smallCount = () => Plugin.SmallCentaurs.Value, named = new[] {
                 new Body("CHARIKLO", 125, 15.8, 0.17, 23.4, Centaur),
                 new Body("CHIRON", 105, 13.6, 0.38, 6.9, Centaur),
@@ -270,7 +271,62 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
 
         // Mass decides how many pushers a body needs. The game gives every new asteroid a random mass; scale ours by deposits at Ceres's mass per tonne.
         static readonly HashSet<ObjectInfo> massed = new HashSet<ObjectInfo>();
-        static double smallPerT;
+        static double smallPerT, smallDep; static int smallCount, bigCount; static object company; static Data.ScriptableObject.SpacecraftType puller; static bool calibrated, calibFailed;
+        static readonly MethodInfo howMuch = AccessTools.Method(typeof(ObjectInfo), "AsteroidCanBePushHowMuch");
+        static readonly MethodInfo canPush = AccessTools.Method(typeof(ObjectInfo), "AsteroidCanBePush");
+
+        // Read how many Atlas the game asks for its own asteroids and for Ceres.
+        static bool Calibrate(List<ObjectInfo> all, ObjectInfo ceres, double ceresDep)
+        {
+            if (calibrated) return true;
+            if (calibFailed || howMuch == null || canPush == null) return false;
+            var gm = AccessTools.Property(typeof(Manager.GameManager).BaseType, "Instance").GetValue(null, null);
+            company = gm == null ? null : Traverse.Create(gm).Property("Player").GetValue();
+            var types = Resources.FindObjectsOfTypeAll<Data.ScriptableObject.SpacecraftType>().Where(x => x != null && x.asteroidPullingParameter1 > 0).ToList();
+            Plugin.Log.LogInfo("Asteroid pushers: " + string.Join(", ", types.Select(x => x.name).Distinct()));
+            puller = types.FirstOrDefault(x => x.name.ToLower().Contains("atlas")) ?? types.FirstOrDefault();
+            if (company == null || puller == null) { calibFailed = true; Plugin.Log.LogWarning("No player company or pusher type; masses left as is"); return false; }
+            var pairs = new List<KeyValuePair<double, int>>();
+            foreach (var o in all)
+            {
+                BeltDef d0;
+                if (o == null || o == ceres || IsOurs(o, out d0)) continue;
+                if ((int)Traverse.Create(o).Field("objectTypes").GetValue<Data.EObjectTypes>() != 2) continue;
+                double dep = Deposits(o); if (dep <= 0) continue;
+                int c = (int)howMuch.Invoke(o, new object[] { company, puller });
+                if (c > 0 && c < 99999) pairs.Add(new KeyValuePair<double, int>(dep, c));
+            }
+            if (pairs.Count == 0) { calibFailed = true; Plugin.Log.LogWarning("Could not read the game's push counts"); return false; }
+            var byC = pairs.OrderBy(p => p.Value).ToList(); var byD = pairs.OrderBy(p => p.Key).ToList();
+            smallCount = byC[byC.Count / 2].Value; smallDep = byD[byD.Count / 2].Key;
+            int cc = (int)howMuch.Invoke(ceres, new object[] { company, puller });
+            bigCount = cc > 0 && cc < 99999 ? cc : 33;
+            Plugin.Log.LogInfo(string.Format("Push scale ({0}): game asteroids median {1} for median {2:N0} t (n {3}, range {4}-{5}); Ceres {6}{7}",
+                puller.name, smallCount, smallDep, pairs.Count, byC[0].Value, byC[byC.Count - 1].Value, bigCount, cc > 0 && cc < 99999 ? "" : " (assumed; game says " + cc + ")"));
+            calibrated = true;
+            return true;
+        }
+
+        // Heaviest mass that the target number of pushers can still move.
+        static double MassFor(ObjectInfo o, int target)
+        {
+            var nb = o.NBody; float keep = nb.mass;
+            try
+            {
+                double lo = 1e6, hi = 1e26;
+                for (int i = 0; i < 80; i++)
+                {
+                    double mid = Math.Sqrt(lo * hi);
+                    nb.mass = (float)mid;
+                    if ((bool)canPush.Invoke(o, new object[] { company, puller, target })) lo = mid; else hi = mid;
+                }
+                nb.mass = (float)lo;
+                if (!(bool)canPush.Invoke(o, new object[] { company, puller, target })) return -1;
+                return lo * 0.999;
+            }
+            catch (Exception e) { if (warned++ < 3) Plugin.Log.LogWarning("mass for " + o.idTranslation + ": " + e.Message); return -1; }
+            finally { nb.mass = keep; }
+        }
         static void ApplyMasses()
         {
             var all = All();
@@ -294,12 +350,18 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                 Plugin.Log.LogInfo(string.Format("Mass scale: Ceres {0:E3} for {1:N0} t = {2:E3} per t; game asteroids median {3:E3} per t (n {4})",
                     ceresMass, ceresDep, perT, ratios.Count > 0 ? ratios[ratios.Count / 2] : 0, ratios.Count));
             }
+            if (!Calibrate(all, ceres, ceresDep)) return;
             int n = 0;
             foreach (var o in all)
             {
                 BeltDef d;
                 if (o == null || massed.Contains(o) || !IsOurs(o, out d) || o.NBody == null) continue;
                 double dep = Deposits(o); if (dep <= 0) continue;
+                // Pushers needed: log-interpolated from the game's typical small asteroid to Ceres, by deposits.
+                double tt0 = Math.Max(0, Math.Min(1, (Math.Log(dep) - Math.Log(smallDep)) / (Math.Log(ceresDep) - Math.Log(smallDep))));
+                int target = (int)Math.Round(smallCount + tt0 * (bigCount - smallCount));
+                double m = MassFor(o, Math.Max(1, target));
+                if (m > 0) { o.NBody.mass = (float)m; massed.Add(o); n++; Plugin.Log.LogInfo(string.Format("{0}: {1:N0} t -> {2} {3} ({4:E2})", o.idTranslation, dep, target, puller.name, m)); continue; }
                 // <= 150 kt: like the game's own asteroids; >= Ceres: Ceres's ratio; log-interpolated between.
                 double lo = Math.Log(150000), hi = Math.Log(Math.Max(ceresDep, 200000)), x = Math.Log(dep);
                 double tt = Math.Max(0, Math.Min(1, (x - lo) / (hi - lo)));
@@ -335,7 +397,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             var layers = lm == null ? null : Traverse.Create(lm).Field("layersObjects").GetValue() as IDictionary;
             foreach (var d in defs)
             {
-                if (d.ringColor.a <= 0 || d.id == 102) continue;   // the game already shades the Kuiper Belt (its "Outer_belt" region)
+                if (d.ringColor.a <= 0 || d.id == 102 || !d.enabled()) continue;   // the game already shades the Kuiper Belt (its "Outer_belt" region)
                 List<GameObject> have;
                 if (rings.TryGetValue(d, out have) && have.All(g => g != null)) continue;
                 var clone = UnityEngine.Object.Instantiate(src.gameObject, src.transform.parent);
