@@ -28,7 +28,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.1.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.2.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -84,6 +84,8 @@ namespace OuterBelts
     static class Belts
     {
         internal static int warned;
+        internal static bool broken;   // a creation failed: stop creating for this session (no retry storm)
+        internal static readonly Dictionary<string, (Mix mix, double total)> pending = new Dictionary<string, (Mix, double)>();
         const int SaveGroupId = 3;   // the game's Outer Belt: saved asteroids reload there if the mod is gone
 
         // Shares of total deposits. Methane and CO ices are counted as carbon (the game has neither resource).
@@ -191,7 +193,7 @@ namespace OuterBelts
             bool ready = sawLoad ? Time.realtimeSinceStartup >= readyAt : Time.realtimeSinceStartup - firstSeen > 60f;
             if (!ready) return;
             Regroup();
-            if (Plugin.Populate.Value) Fill();
+            if (Plugin.Populate.Value && !broken) Fill();
         }
 
         // Asteroids are saved under the game's Outer Belt; move ours back into their own groups.
@@ -225,9 +227,9 @@ namespace OuterBelts
                 if (d.group == null) continue;
                 foreach (var b in d.named)
                 {
-                    if (all.Any(o => o != null && o.idTranslation == b.name)) continue;   // exists, or was destroyed: never recreated
+                    if (Exists(all, b.name)) continue;   // exists, or was destroyed: never recreated
                     var total = Math.Min(b.radiusKm * Plugin.PerKmRadius.Value, Plugin.MaxDeposits.Value);
-                    if (Create(d, b.name, b.a, b.e, b.i, b.mix, total, subTypes)) made++;
+                    if (Create(d, b.name, b.a, b.e, b.i, b.mix, total, subTypes)) made++; else return;
                 }
                 int alive = all.Count(o => o != null && o.idTranslation != null && o.idTranslation.StartsWith(d.prefix) && !o.IsInGameDestroy);
                 int ever = all.Count(o => o != null && o.idTranslation != null && o.idTranslation.StartsWith(d.prefix));
@@ -236,11 +238,23 @@ namespace OuterBelts
                 for (int k = 0; k < need; k++)
                 {
                     string name;
-                    do name = d.prefix + rng.Next(1000, 9999); while (all.Any(o => o != null && o.idTranslation == name));
-                    if (Create(d, name, R(d.aMin, d.aMax), R(d.eMin, d.eMax), R(0, d.iMax), d.mix, R(30000, 150000), subTypes)) made++;
+                    do name = d.prefix + rng.Next(1000, 9999); while (Exists(all, name));
+                    if (Create(d, name, R(d.aMin, d.aMax), R(d.eMin, d.eMax), R(0, d.iMax), d.mix, R(30000, 150000), subTypes)) made++; else return;
                 }
             }
             if (made > 0) Plugin.Log.LogInfo("Created " + made + " asteroids in the Outer Belts groups");
+        }
+
+        static bool Exists(List<ObjectInfo> all, string name)
+        {
+            if (all.Any(o => o != null && o.idTranslation == name)) return true;
+            foreach (var d in defs)
+            {
+                if (d.group == null) continue;
+                var list = Traverse.Create(d.group).Field("objectInGroup").GetValue<List<ObjectInfo>>();
+                if (list != null && list.Any(o => o != null && o.idTranslation == name)) return true;
+            }
+            return false;
         }
 
         static readonly MethodInfo create = AccessTools.Method(typeof(Manager.ObjectInfoManager), "CreateDynamicAsteroid");
@@ -264,20 +278,22 @@ namespace OuterBelts
                 tg.Field("massRandom").SetValue(-9);
                 tg.Field("nameAsteroid").SetValue(name);
                 var args = new object[] { d.group, st, null, given, -1 };
-                var o = create.Invoke(mgr, args) as ObjectInfo;
-                if (o == null) { Plugin.Log.LogWarning("Could not create " + name); return false; }
-                SetDeposits(o, mix, total);
+                pending[name] = (mix, total);   // the deposits are filled in when the game rolls them (NoRerollPatch)
+                ObjectInfo o;
+                try { o = create.Invoke(mgr, args) as ObjectInfo; }
+                finally { pending.Remove(name); }
+                if (o == null) { broken = true; Plugin.Log.LogWarning("Could not create " + name + "; Outer Belts stops creating for this session"); return false; }
                 Plugin.Log.LogInfo(string.Format("Created {0} in {1}: a {2:0.##} AU, e {3:0.##}, i {4:0.#}°, deposits {5:N0} t", name, d.group.ObjectName, a, e, inc, total));
                 return true;
             }
-            catch (Exception ex) { if (warned++ < 3) Plugin.Log.LogWarning("Create " + name + " failed: " + ex); return false; }
+            catch (Exception ex) { broken = true; Plugin.Log.LogWarning("Create " + name + " failed; Outer Belts stops creating for this session: " + ex); return false; }
         }
 
-        static void SetDeposits(ObjectInfo o, Mix mix, double total)
+        internal static List<RowResourcesData> BuildRows(Mix mix, double total)
         {
-            var rows = o.ListRowResourcesData;
-            if (rows != null) foreach (var r in rows.ToList()) removeDeposit.Invoke(o, new object[] { r });
-            var defsByName = Resources.FindObjectsOfTypeAll<ResourceDefinition>().ToDictionary(r => r.name, r => r);
+            var rows = new List<RowResourcesData>();
+            var defsByName = new Dictionary<string, ResourceDefinition>();
+            foreach (var r in Resources.FindObjectsOfTypeAll<ResourceDefinition>()) if (r != null && !defsByName.ContainsKey(r.name)) defsByName[r.name] = r;
             foreach (var p in mix.parts)
             {
                 ResourceDefinition rd;
@@ -288,8 +304,9 @@ namespace OuterBelts
                 row.MiningFactor = (float)R(0.2, 0.5);
                 row.Value = total * p.share * R(0.85, 1.15);
                 var ids = new ResourceDefinitionIDSave(); ids.id = rd.ID; row.resourceTypeIDSave = ids;
-                addDeposit.Invoke(o, new object[] { row, true });
+                rows.Add(row);
             }
+            return rows;
         }
 
         // Saves: file our asteroids under the game's Outer Belt with the same orbit, so the save loads without the mod.
@@ -338,10 +355,26 @@ namespace OuterBelts
     [HarmonyPatch(typeof(ObjectInfo), "ResourcesRandomization")]
     static class NoRerollPatch
     {
+        static readonly AccessTools.FieldRef<ObjectInfo, List<RowResourcesData>> rowsField =
+            AccessTools.FieldRefAccess<ObjectInfo, List<RowResourcesData>>("listRowResourcesData");
         static bool Prefix(ObjectInfo __instance)
         {
-            BeltDef d;
-            return !Belts.IsOurs(__instance, out d);
+            try
+            {
+                BeltDef d;
+                if (!Belts.IsOurs(__instance, out d)) return true;
+                (Mix mix, double total) p;
+                if (Belts.pending.TryGetValue(__instance.idTranslation, out p))
+                {
+                    var rows = Belts.BuildRows(p.mix, p.total);
+                    if (rows.Count == 0) return true;
+                    rowsField(__instance) = rows;   // our composition instead of the sub-type roll
+                    return false;
+                }
+                var cur = rowsField(__instance);
+                return cur == null || cur.Count == 0;   // loaded from a save: keep; empty: let the game fill it
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("deposit setup failed, game rolls instead: " + e.Message); return true; }
         }
     }
 }
