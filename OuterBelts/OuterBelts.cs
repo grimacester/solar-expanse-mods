@@ -28,11 +28,11 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.2.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.3.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
-        internal static ConfigEntry<bool> Populate, RefillSmall;
+        internal static ConfigEntry<bool> Populate, RefillSmall, NamedKnown;
         internal static ConfigEntry<int> SmallOuterMain, SmallCentaurs, SmallKuiper;
         internal static ConfigEntry<double> PerKmRadius, MaxDeposits;
         internal static Plugin Instance;
@@ -43,6 +43,7 @@ namespace OuterBelts
             Log = Logger;
             Populate = Config.Bind("General", "Populate", true, "Create the named bodies and small asteroids of the new groups when a game is loaded or started.");
             RefillSmall = Config.Bind("General", "RefillSmall", true, "When small asteroids of a group are destroyed (impacts), new ones are found to keep the count. Named bodies never come back.");
+            NamedKnown = Config.Bind("General", "NamedBodiesKnown", true, "Named bodies (Orcus, Chiron, Interamnia, ...) are already known to every company, like Ceres. Small ones must be found by observatories, like the game's own new asteroids.");
             SmallOuterMain = Config.Bind("Counts", "OuterMainBelt", 10, "Small random asteroids in the Outer Main Belt.");
             SmallCentaurs = Config.Bind("Counts", "Centaurs", 6, "Small random Centaurs.");
             SmallKuiper = Config.Bind("Counts", "KuiperBelt", 12, "Small random Kuiper Belt objects.");
@@ -193,6 +194,7 @@ namespace OuterBelts
             bool ready = sawLoad ? Time.realtimeSinceStartup >= readyAt : Time.realtimeSinceStartup - firstSeen > 60f;
             if (!ready) return;
             Regroup();
+            if (Plugin.NamedKnown.Value) MarkNamedKnown();
             if (Plugin.Populate.Value && !broken) Fill();
         }
 
@@ -212,6 +214,29 @@ namespace OuterBelts
                 moved++;
             }
             if (moved > 0) Plugin.Log.LogInfo("Moved " + moved + " asteroids into the Outer Belts groups");
+        }
+
+        static readonly HashSet<ObjectInfo> known = new HashSet<ObjectInfo>();
+        // Real named bodies are known objects: discovered for every company, like the game's own Ceres or Hygiea.
+        static void MarkNamedKnown()
+        {
+            int n = 0;
+            foreach (var o in All())
+            {
+                BeltDef d;
+                if (o == null || known.Contains(o) || !IsOurs(o, out d) || !d.named.Any(b => b.name == o.idTranslation)) continue;
+                var datas = o.ObjectsInfoData;
+                if (datas == null) continue;
+                foreach (var data in datas)
+                {
+                    if (data == null) continue;
+                    var p = Traverse.Create(data).Property("IsDiscoveredOrNotAsteroid");
+                    if (!p.PropertyExists()) { if (warned++ < 3) Plugin.Log.LogWarning("IsDiscoveredOrNotAsteroid not found (game updated?)"); return; }
+                    if (!p.GetValue<bool>()) { p.SetValue(true); n++; }
+                }
+                known.Add(o);
+            }
+            if (n > 0) Plugin.Log.LogInfo("Marked named Outer Belts bodies as known (" + n + " company entries)");
         }
 
         static readonly System.Random rng = new System.Random();
