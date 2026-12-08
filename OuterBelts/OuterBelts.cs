@@ -28,7 +28,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.5.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.6.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -44,8 +44,8 @@ namespace OuterBelts
             Populate = Config.Bind("General", "Populate", true, "Create the named bodies and small asteroids of the new groups when a game is loaded or started.");
             RefillSmall = Config.Bind("General", "RefillSmall", true, "When small asteroids of a group are destroyed (impacts), new ones are found to keep the count. Named bodies never come back.");
             NamedKnown = Config.Bind("General", "NamedBodiesKnown", true, "Named bodies (Orcus, Chiron, Interamnia, ...) are already known to every company, like Ceres. Small ones must be found by observatories, like the game's own new asteroids.");
-            SmallOuterMain = Config.Bind("Counts", "OuterMainBelt", 10, "Small random asteroids in the Outer Main Belt.");
-            SmallCentaurs = Config.Bind("Counts", "Centaurs", 6, "Small random Centaurs.");
+            SmallOuterMain = Config.Bind("Counts", "OuterMainBelt", 15, "Small random asteroids in the Outer Main Belt.");
+            SmallCentaurs = Config.Bind("Counts", "Centaurs", 12, "Small random Centaurs.");
             SmallKuiper = Config.Bind("Counts", "KuiperBelt", 12, "Small random Kuiper Belt objects.");
             PerKmRadius = Config.Bind("Scale", "DepositsPerKmRadius", 17900.0, "Total deposits (t) of a named body per km of its real radius. The game's own big bodies use about 17,900 (Ceres 470 km = 8.4 Mt).");
             MaxDeposits = Config.Bind("Scale", "MaxDeposits", 8.4e6, "Cap on a named body's total deposits (t). Default = Ceres.");
@@ -132,7 +132,7 @@ namespace OuterBelts
         static object mgr;
         static Traverse tm;
         internal static bool loading, sawLoad;
-        internal static float readyAt = -1, firstSeen = -1;
+        internal static float readyAt = -1, firstSeen = -1; static bool loggedReady;
 
         internal static object Manager()
         {
@@ -197,23 +197,27 @@ namespace OuterBelts
             finally { inRebuild = false; }
         }
 
-        static float nextRowCheck;
+        static float nextRowCheck; internal static bool rowsDirty = true; static string lastRowState;
         static readonly MethodInfo findRow = AccessTools.Method(typeof(Game.UI.Windows.Windows.SearchObjectWindow), "FindSearchRow", new[] { typeof(ObjectInfoGroups) });
         // The window spawns its rows in a coroutine; if that ran before our groups existed, rebuild it once it is done.
         static void CheckSearchRows()
         {
             if (Time.realtimeSinceStartup < nextRowCheck) return;
-            nextRowCheck = Time.realtimeSinceStartup + 30f;
+            nextRowCheck = Time.realtimeSinceStartup + 10f;
             var w = Resources.FindObjectsOfTypeAll<Game.UI.Windows.Windows.SearchObjectWindow>().FirstOrDefault(x => x != null && x.gameObject.scene.IsValid());
             if (w == null || findRow == null) return;
             var tw = Traverse.Create(w);
-            if (!tw.Field("spawnRowsCorutineFinish").GetValue<bool>()) return;
+            bool finished = tw.Field("spawnRowsCorutineFinish").GetValue<bool>();
             var rows = tw.Field("listSearchRowsCreated").GetValue() as IList;
-            if (rows == null || rows.Count == 0) return;
+            int count = rows == null ? -1 : rows.Count;
             bool missing = defs.Any(d => d.group != null && findRow.Invoke(w, new object[] { d.group }) == null);
-            if (!missing) return;
+            string state = "finished " + finished + ", rows " + count + ", our rows missing " + missing + ", moved since build " + rowsDirty;
+            if (state != lastRowState) { lastRowState = state; Plugin.Log.LogInfo("Search list: " + state); }
+            if (count <= 0 || (!missing && !rowsDirty)) return;
+            rowsDirty = false;
             inRebuild = true;
             try { w.ShowFirstTime(); Plugin.Log.LogInfo("Search list rebuilt to include the Outer Belts groups"); }
+            catch (Exception e) { Plugin.Log.LogWarning("search list rebuild failed: " + e.Message); }
             finally { inRebuild = false; }
         }
 
@@ -228,6 +232,7 @@ namespace OuterBelts
             if (firstSeen < 0) firstSeen = Time.realtimeSinceStartup;
             bool ready = sawLoad ? Time.realtimeSinceStartup >= readyAt : Time.realtimeSinceStartup - firstSeen > 60f;
             if (!ready) return;
+            if (!loggedReady) { loggedReady = true; Plugin.Log.LogInfo("Outer Belts running (" + (sawLoad ? "loaded save" : "new game") + ")"); }
             Regroup();
             if (Plugin.NamedKnown.Value) MarkNamedKnown();
             CheckSearchRows();
@@ -235,7 +240,7 @@ namespace OuterBelts
         }
 
         // Asteroids are saved under the game's Outer Belt; move ours back into their own groups.
-        internal static void Regroup()
+        internal static int Regroup()
         {
             int moved = 0;
             foreach (var o in All())
@@ -249,7 +254,8 @@ namespace OuterBelts
                 if (!list.Contains(o)) list.Add(o);
                 moved++;
             }
-            if (moved > 0) Plugin.Log.LogInfo("Moved " + moved + " asteroids into the Outer Belts groups");
+            if (moved > 0) { Plugin.Log.LogInfo("Moved " + moved + " asteroids into the Outer Belts groups"); rowsDirty = true; }
+            return moved;
         }
 
         static readonly HashSet<ObjectInfo> known = new HashSet<ObjectInfo>();
@@ -424,6 +430,7 @@ namespace OuterBelts
     {
         static void Postfix(Manager.ObjectInfoManager __instance)
         {
+            Belts.loading = false; Belts.sawLoad = true; Belts.readyAt = Time.realtimeSinceStartup + 10f;
             try { Belts.EnsureGroups(__instance); Belts.Regroup(); } catch (Exception e) { Plugin.Log.LogWarning("regroup after load: " + e.Message); }
         }
     }
