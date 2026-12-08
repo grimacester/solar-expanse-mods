@@ -28,13 +28,13 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.6.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.7.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<bool> Populate, RefillSmall, NamedKnown;
         internal static ConfigEntry<int> SmallOuterMain, SmallCentaurs, SmallKuiper;
-        internal static ConfigEntry<double> PerKmRadius, MaxDeposits;
+        internal static ConfigEntry<double> PerKmRadius, MaxDeposits, RoundMinRadius;
         internal static Plugin Instance;
 
         void Awake()
@@ -48,6 +48,7 @@ namespace OuterBelts
             SmallCentaurs = Config.Bind("Counts", "Centaurs", 12, "Small random Centaurs.");
             SmallKuiper = Config.Bind("Counts", "KuiperBelt", 12, "Small random Kuiper Belt objects.");
             PerKmRadius = Config.Bind("Scale", "DepositsPerKmRadius", 17900.0, "Total deposits (t) of a named body per km of its real radius. The game's own big bodies use about 17,900 (Ceres 470 km = 8.4 Mt).");
+RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodies at least this big (real radius, km) use the game's Ceres model instead of a lumpy asteroid. 0 = off.");
             MaxDeposits = Config.Bind("Scale", "MaxDeposits", 8.4e6, "Cap on a named body's total deposits (t). Default = Ceres.");
             new Harmony("com.grimacester.solarexpanse.outerbelts").PatchAll();
             Log.LogInfo("Outer Belts active: populate " + Populate.Value);
@@ -197,6 +198,44 @@ namespace OuterBelts
             finally { inRebuild = false; }
         }
 
+        // Big named bodies are round: give them the Ceres model (mesh + materials of each LOD). Display only, redone after every load.
+        static readonly HashSet<ObjectInfo> rounded = new HashSet<ObjectInfo>();
+        static void ApplyRoundModels()
+        {
+            if (Plugin.RoundMinRadius.Value <= 0) return;
+            var all = All();
+            var ceres = all.FirstOrDefault(o => o != null && o.idTranslation != null && o.idTranslation.EndsWith(".Ceres"))
+                ?? all.FirstOrDefault(o => o != null && o.id == 86 && o.ObjectName != null && o.ObjectName.ToUpper().Contains("CERES"));
+            if (ceres == null && warned++ < 3) Plugin.Log.LogWarning("Ceres not found: no round models");
+            if (ceres == null || ceres.viewRener == null) return;
+            int n = 0;
+            foreach (var o in all)
+            {
+                BeltDef d;
+                if (o == null || rounded.Contains(o) || !IsOurs(o, out d)) continue;
+                var b = d.named.FirstOrDefault(x => x.name == o.idTranslation);
+                if (b == null || b.radiusKm < Plugin.RoundMinRadius.Value) { rounded.Add(o); continue; }
+                try
+                {
+                    Copy(ceres.viewRener, o.viewRener);
+                    Copy(ceres.viewLOD1 ?? ceres.viewRener, o.viewLOD1);
+                    Copy(ceres.viewLOD2 ?? ceres.viewLOD1 ?? ceres.viewRener, o.viewLOD2);
+                    n++;
+                }
+                catch (Exception e) { if (warned++ < 3) Plugin.Log.LogWarning("round model for " + o.idTranslation + ": " + e.Message); }
+                rounded.Add(o);
+            }
+            if (n > 0) Plugin.Log.LogInfo("Gave " + n + " large named bodies the Ceres model");
+        }
+
+        static void Copy(Renderer src, Renderer dst)
+        {
+            if (src == null || dst == null) return;
+            var sf = src.GetComponent<MeshFilter>(); var df = dst.GetComponent<MeshFilter>();
+            if (sf != null && df != null && sf.sharedMesh != null) df.sharedMesh = sf.sharedMesh;
+            dst.sharedMaterials = src.sharedMaterials;
+        }
+
         static float nextRowCheck; internal static bool rowsDirty = true; static string lastRowState;
         static readonly MethodInfo findRow = AccessTools.Method(typeof(Game.UI.Windows.Windows.SearchObjectWindow), "FindSearchRow", new[] { typeof(ObjectInfoGroups) });
         // The window spawns its rows in a coroutine; if that ran before our groups existed, rebuild it once it is done.
@@ -236,6 +275,7 @@ namespace OuterBelts
             Regroup();
             if (Plugin.NamedKnown.Value) MarkNamedKnown();
             CheckSearchRows();
+            ApplyRoundModels();
             if (Plugin.Populate.Value && !broken) Fill();
         }
 
