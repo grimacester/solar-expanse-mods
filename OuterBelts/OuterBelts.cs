@@ -28,11 +28,11 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.9.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.10.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
-        internal static ConfigEntry<bool> Populate, RefillSmall, NamedKnown, ScaleMass, MixModels, Rings;
+        internal static ConfigEntry<bool> Populate, RefillSmall, NamedKnown, ScaleMass, MixModels, Rings, OuterMainOn;
         internal static ConfigEntry<int> SmallOuterMain, SmallCentaurs, SmallKuiper;
         internal static ConfigEntry<double> PerKmRadius, MaxDeposits, RoundMinRadius;
         internal static Plugin Instance;
@@ -44,6 +44,7 @@ namespace OuterBelts
             Populate = Config.Bind("General", "Populate", true, "Create the named bodies and small asteroids of the new groups when a game is loaded or started.");
             RefillSmall = Config.Bind("General", "RefillSmall", true, "When small asteroids of a group are destroyed (impacts), new ones are found to keep the count. Named bodies never come back.");
             NamedKnown = Config.Bind("General", "NamedBodiesKnown", true, "Named bodies (Orcus, Chiron, Interamnia, ...) are already known to every company, like Ceres. Small ones must be found by observatories, like the game's own new asteroids.");
+            OuterMainOn = Config.Bind("General", "OuterMainBelt", false, "Populate the Outer Main Belt (2.8-3.3 AU, dark water/carbon-rich asteroids with a little nitrogen). Off by default: it overlaps the game's Outer Belt and adds little. Bodies already in a save stay in its group.");
             SmallOuterMain = Config.Bind("Counts", "OuterMainBeltTotal", 10, "Objects kept in the Outer Main Belt: named bodies plus small random ones to make up the total.");
             SmallCentaurs = Config.Bind("Counts", "CentaursTotal", 10, "Objects kept among the Centaurs: named bodies plus small random ones to make up the total.");
             SmallKuiper = Config.Bind("Counts", "KuiperBeltTotal", 10, "Objects kept in the Kuiper Belt: named bodies plus small random ones to make up the total.");
@@ -82,7 +83,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
     class BeltDef
     {
         public int id; public string key, prefix; public double au, aMin, aMax, eMin, eMax, iMax; public Mix mix; public Body[] named;
-        public Func<int> smallCount; public Color ringColor;
+        public Func<int> smallCount; public Color ringColor; public Func<bool> enabled = () => true;
         public ObjectInfoGroups group;
     }
 
@@ -104,7 +105,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         // name, real radius km, a AU, e, inclination deg
         static readonly BeltDef[] defs =
         {
-            new BeltDef { id = 100, key = "Outer Main Belt", prefix = "OMB-", ringColor = new Color(0, 0, 0, 0), au = 3.05, aMin = 2.83, aMax = 3.29, eMin = 0, eMax = 0.2, iMax = 20, mix = OuterMain,
+            new BeltDef { id = 100, key = "Outer Main Belt", prefix = "OMB-", ringColor = new Color(0, 0, 0, 0), enabled = () => Plugin.OuterMainOn.Value, au = 3.05, aMin = 2.83, aMax = 3.29, eMin = 0, eMax = 0.2, iMax = 20, mix = OuterMain,
                 smallCount = () => Plugin.SmallOuterMain.Value, named = new[] {
                 new Body("INTERAMNIA", 153, 3.06, 0.15, 17.3, OuterMain),
                 new Body("PATIENTIA", 113, 3.06, 0.07, 15.2, OuterMain),
@@ -374,6 +375,20 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             dst.sharedMaterials = src.sharedMaterials;
         }
 
+        // A switched-off group stays registered (saves that hold its bodies must load) but leaves the search list once it is empty.
+        static void HideEmptyDisabled()
+        {
+            foreach (var d in defs)
+            {
+                if (d.group == null) continue;
+                bool show = d.enabled() || Traverse.Create(d.group).Field("objectInGroup").GetValue<List<ObjectInfo>>().Any(o => o != null && !o.IsInGameDestroy);
+                if (d.group.gameObject.activeSelf == show) continue;
+                d.group.gameObject.SetActive(show);
+                rowsDirty = true;
+                Plugin.Log.LogInfo((show ? "Showing " : "Hiding ") + d.group.ObjectName + " in the search list");
+            }
+        }
+
         static float nextRowCheck; internal static bool rowsDirty = true; static string lastRowState; static int sortIn;
         static readonly MethodInfo sortByAU = AccessTools.Method(typeof(Game.UI.Windows.Windows.SearchObjectWindow), "SortByAU", Type.EmptyTypes);
         static readonly MethodInfo findRow = AccessTools.Method(typeof(Game.UI.Windows.Windows.SearchObjectWindow), "FindSearchRow", new[] { typeof(ObjectInfoGroups) });
@@ -388,7 +403,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             bool finished = tw.Field("spawnRowsCorutineFinish").GetValue<bool>();
             var rows = tw.Field("listSearchRowsCreated").GetValue() as IList;
             int count = rows == null ? -1 : rows.Count;
-            bool missing = defs.Any(d => d.group != null && findRow.Invoke(w, new object[] { d.group }) == null);
+            bool missing = defs.Any(d => d.group != null && d.group.gameObject.activeSelf && findRow.Invoke(w, new object[] { d.group }) == null);
             string state = "finished " + finished + ", rows " + count + ", our rows missing " + missing + ", moved since build " + rowsDirty;
             if (state != lastRowState) { lastRowState = state; Plugin.Log.LogInfo("Search list: " + state); }
             if (sortIn > 0 && finished && count > 0 && --sortIn == 0)
@@ -417,6 +432,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             if (!ready) return;
             if (!loggedReady) { loggedReady = true; Plugin.Log.LogInfo("Outer Belts running (" + (sawLoad ? "loaded save" : "new game") + ")"); }
             Regroup();
+            HideEmptyDisabled();
             if (Plugin.NamedKnown.Value) MarkNamedKnown();
             CheckSearchRows();
             ApplyRoundModels();
@@ -479,7 +495,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             int made = 0;
             foreach (var d in defs)
             {
-                if (d.group == null) continue;
+                if (d.group == null || !d.enabled()) continue;
                 foreach (var b in d.named)
                 {
                     if (Exists(all, b.name)) continue;   // exists, or was destroyed: never recreated
