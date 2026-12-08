@@ -28,7 +28,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.13.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.14.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -232,12 +232,61 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                     Copy(src.viewRener, o.viewRener);
                     Copy(src.viewLOD1 ?? src.viewRener, o.viewLOD1);
                     Copy(src.viewLOD2 ?? src.viewLOD1 ?? src.viewRener, o.viewLOD2);
+                    if (src == ceres && b != null) { Skin(o, b, all, ceres); Size(o, b, ceres); }
                     n++;
                 }
                 catch (Exception e) { if (warned++ < 3) Plugin.Log.LogWarning("round model for " + o.idTranslation + ": " + e.Message); }
                 rounded.Add(o);
             }
             if (n > 0) Plugin.Log.LogInfo("Set the model of " + n + " Outer Belts bodies (Ceres for the big round ones, " + (models == null ? 0 : models.Count) + " game asteroid models for the rest)");
+        }
+
+        // Big named bodies: surface of a cratered grey/brown moon (fixed per body), lightly tinted and shifted so it is not an obvious copy.
+        static readonly Dictionary<string, string> donorFor = new Dictionary<string, string> {
+            { "ORCUS", "Charon" }, { "SALACIA", "Umbriel" }, { "2002 MS4", "Callisto" }, { "VARDA", "Oberon" },
+            { "IXION", "Rhea" }, { "VARUNA", "Titania" }, { "HUYA", "Dione" } };
+        static readonly string[] donors = { "Charon", "Umbriel", "Callisto", "Oberon", "Rhea", "Titania", "Dione", "Tethys", "Ariel", "Mimas", "Moon", "Luna", "Iapetus" };
+        static void Skin(ObjectInfo o, Body b, List<ObjectInfo> all, ObjectInfo ceres)
+        {
+            Func<string, ObjectInfo> find = n => all.FirstOrDefault(x => x != null && x.viewRener != null && ((x.idTranslation != null && x.idTranslation.EndsWith("." + n)) || string.Equals(x.ObjectName, n, StringComparison.OrdinalIgnoreCase)));
+            string want; ObjectInfo donor = donorFor.TryGetValue(b.name, out want) ? find(want) : null;
+            if (donor == null)
+            {
+                var avail = donors.Select(find).Where(x => x != null).ToList();
+                if (avail.Count == 0) { Plugin.Log.LogWarning("No moon surfaces found for " + b.name + "; keeps Ceres's look"); return; }
+                donor = avail[(int)((uint)StableHash(b.name) % (uint)avail.Count)];
+            }
+            var g = new System.Random(StableHash(b.name));
+            // greys and browns only: a slight warm or neutral tint, never saturated
+            float v = 0.75f + (float)g.NextDouble() * 0.25f, warm = (float)g.NextDouble() * 0.12f;
+            var tint = new Color(v, v * (1 - warm * 0.5f), v * (1 - warm), 1);
+            var shift = new Vector2((float)g.NextDouble(), 0);
+            foreach (var pair in new[] { (donor.viewRener, o.viewRener), (donor.viewLOD1 ?? donor.viewRener, o.viewLOD1), (donor.viewLOD2 ?? donor.viewLOD1 ?? donor.viewRener, o.viewLOD2) })
+            {
+                if (pair.Item1 == null || pair.Item2 == null) continue;
+                var mats = pair.Item1.sharedMaterials.Select(m => m == null ? null : new Material(m)).ToArray();
+                foreach (var m in mats)
+                {
+                    if (m == null) continue;
+                    if (m.HasProperty("_Color")) m.color = m.color * tint;
+                    if (m.HasProperty("_MainTex")) m.mainTextureOffset = m.mainTextureOffset + shift;
+                }
+                pair.Item2.sharedMaterials = mats;
+            }
+            Plugin.Log.LogInfo(string.Format("{0}: surface from {1}, tint {2}", b.name, donor.idTranslation, tint));
+        }
+
+        // Draw at real size relative to Ceres (470 km) and report the real radius.
+        static void Size(ObjectInfo o, Body b, ObjectInfo ceres)
+        {
+            if (ceres.viewRener == null || o.viewRener == null) return;
+            var ct = ceres.viewRener.transform; var ot = o.viewRener.transform;
+            float k = (float)(b.radiusKm / 470.0);
+            var want = ct.lossyScale * k;
+            var parent = ot.parent != null ? ot.parent.lossyScale : Vector3.one;
+            ot.localScale = new Vector3(want.x / parent.x, want.y / parent.y, want.z / parent.z);
+            if (o.SolarBody != null) o.SolarBody.radiusKm = (float)b.radiusKm;
+            Plugin.Log.LogInfo(string.Format("{0}: drawn at {1:0.00}x Ceres (scale {2} vs Ceres {3})", b.name, k, ot.lossyScale, ct.lossyScale));
         }
 
         static List<ObjectInfo> models;
