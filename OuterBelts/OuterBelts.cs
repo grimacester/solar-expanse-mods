@@ -28,7 +28,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.10.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.11.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -270,7 +270,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
 
         // Mass decides how many pushers a body needs. The game gives every new asteroid a random mass; scale ours by deposits at Ceres's mass per tonne.
         static readonly HashSet<ObjectInfo> massed = new HashSet<ObjectInfo>();
-        static bool massLogged;
+        static double smallPerT;
         static void ApplyMasses()
         {
             var all = All();
@@ -279,9 +279,8 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             double ceresMass = ceres.Mass, ceresDep = Deposits(ceres);
             if (ceresMass <= 1 && ceresMass > 0.999 || ceresDep <= 0) return;
             double perT = ceresMass / Math.Max(ceresDep, Plugin.MaxDeposits.Value * 0.5);
-            if (!massLogged)
+            if (smallPerT <= 0)
             {
-                massLogged = true;
                 var ratios = new List<double>();
                 foreach (var o in all)
                 {
@@ -291,6 +290,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                     double dep = Deposits(o); if (dep > 0) ratios.Add(o.Mass / dep);
                 }
                 ratios.Sort();
+                smallPerT = ratios.Count > 0 ? ratios[ratios.Count / 2] : perT;
                 Plugin.Log.LogInfo(string.Format("Mass scale: Ceres {0:E3} for {1:N0} t = {2:E3} per t; game asteroids median {3:E3} per t (n {4})",
                     ceresMass, ceresDep, perT, ratios.Count > 0 ? ratios[ratios.Count / 2] : 0, ratios.Count));
             }
@@ -300,7 +300,11 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                 BeltDef d;
                 if (o == null || massed.Contains(o) || !IsOurs(o, out d) || o.NBody == null) continue;
                 double dep = Deposits(o); if (dep <= 0) continue;
-                o.NBody.mass = (float)(perT * dep);
+                // <= 150 kt: like the game's own asteroids; >= Ceres: Ceres's ratio; log-interpolated between.
+                double lo = Math.Log(150000), hi = Math.Log(Math.Max(ceresDep, 200000)), x = Math.Log(dep);
+                double tt = Math.Max(0, Math.Min(1, (x - lo) / (hi - lo)));
+                double k = Math.Exp(Math.Log(smallPerT) + tt * (Math.Log(perT) - Math.Log(smallPerT)));
+                o.NBody.mass = (float)(k * dep);
                 massed.Add(o); n++;
             }
             if (n > 0) Plugin.Log.LogInfo("Set the mass of " + n + " Outer Belts bodies from their deposits");
@@ -325,19 +329,25 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                         rend ? rend.GetType().Name + " " + rend.name : "none", rend ? rend.bounds.extents.ToString() : "-"));
                 }
             }
-            var src = region.FirstOrDefault(m => (int)m.LayerLabel == 128 && Contains(m.transform, "outer"));
+            var src = region.FirstOrDefault(m => (int)m.LayerLabel == 128 && m.name == "Outer_belt");
             if (src == null) { ringsFailed = true; Plugin.Log.LogWarning("No Outer Belt ring found in the Regions view; no rings drawn (see the Region marker lines)"); return; }
             var lm = UnityEngine.Object.FindObjectOfType<Manager.LabelsManager>();
             var layers = lm == null ? null : Traverse.Create(lm).Field("layersObjects").GetValue() as IDictionary;
             foreach (var d in defs)
             {
-                if (d.ringColor.a <= 0) continue;
+                if (d.ringColor.a <= 0 || d.id == 102) continue;   // the game already shades the Kuiper Belt (its "Outer_belt" region)
                 List<GameObject> have;
                 if (rings.TryGetValue(d, out have) && have.All(g => g != null)) continue;
                 var clone = UnityEngine.Object.Instantiate(src.gameObject, src.transform.parent);
                 clone.name = "OuterBelts_ring_" + d.id;
-                float k = (float)(d.au / 3.0);
-                var sc = src.transform.localScale; clone.transform.localScale = new Vector3(sc.x * k, sc.y, sc.z * k);
+                // Map scene units by Neptune (30.1 AU): the Centaurs ring ends just inside the Kuiper Belt's inner line.
+                var nep = All().FirstOrDefault(o => o != null && o.idTranslation != null && o.idTranslation.EndsWith(".Neptune"));
+                var srcRend = src.GetComponentInChildren<Renderer>(true);
+                if (nep == null || srcRend == null) { Plugin.Log.LogWarning("Neptune or ring renderer not found; no Centaurs ring"); ringsFailed = true; return; }
+                float perAU = Vector3.Distance(nep.transform.position, src.transform.position) / 30.1f;
+                float k = (float)d.aMax * perAU / srcRend.bounds.extents.x;
+                Plugin.Log.LogInfo(string.Format("Ring scale: {0:0.0} units per AU from Neptune; source ring extent {1:0} = {2:0.0} AU", perAU, srcRend.bounds.extents.x, srcRend.bounds.extents.x / perAU));
+                var sc = src.transform.localScale; clone.transform.localScale = new Vector3(sc.x * k, sc.y * k, sc.z);   // flat in local XY
                 foreach (var rend in clone.GetComponentsInChildren<Renderer>(true))
                 {
                     var mats = rend.materials;
@@ -365,6 +375,56 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         {
             for (var x = t; x != null; x = x.parent) if (x.name.ToLower().Contains(word)) return true;
             return false;
+        }
+
+        // The game flags its asteroids pushable when the push tech unlocks (and on load); asteroids created later miss it.
+        static void MirrorPushable()
+        {
+            var all = All();
+            bool on = all.Any(o => { BeltDef d0; return o != null && !IsOurs(o, out d0) && Traverse.Create(o).Field("pushAsteroid2").GetValue<bool>(); });
+            if (!on) return;
+            int n = 0;
+            foreach (var o in all)
+            {
+                BeltDef d;
+                if (o == null || !IsOurs(o, out d)) continue;
+                var f = Traverse.Create(o).Field("pushAsteroid2");
+                if (!f.GetValue<bool>()) { f.SetValue(true); n++; }
+            }
+            if (n > 0) Plugin.Log.LogInfo("Made " + n + " Outer Belts bodies pushable (the push tech is unlocked)");
+        }
+
+        // Big round bodies spin like Ceres: copy its RotateObject onto the same place in ours.
+        static readonly HashSet<ObjectInfo> spun = new HashSet<ObjectInfo>();
+        static bool spinLogged;
+        static void ApplySpin()
+        {
+            var all = All();
+            var ceres = all.FirstOrDefault(o => o != null && o.idTranslation != null && o.idTranslation.EndsWith(".Ceres"));
+            if (ceres == null) return;
+            var rot = ceres.GetComponentsInChildren<PlanetsScripts.RotateObject>(true).FirstOrDefault();
+            if (!spinLogged) { spinLogged = true; Plugin.Log.LogInfo("Ceres spin: " + (rot == null ? "none found" : "on '" + rot.name + "' (view '" + (ceres.viewRener ? ceres.viewRener.name : "-") + "'), speed " + rot.planetSpeedRotation + ", axis " + rot.directionRotation)); }
+            if (rot == null) return;
+            bool onView = ceres.viewRener != null && rot.gameObject == ceres.viewRener.gameObject;
+            bool onSelf = rot.gameObject == ceres.gameObject;
+            if (!onView && !onSelf) return;
+            int n = 0;
+            foreach (var o in all)
+            {
+                BeltDef d;
+                if (o == null || spun.Contains(o) || !IsOurs(o, out d)) continue;
+                spun.Add(o);
+                var b = d.named.FirstOrDefault(x => x.name == o.idTranslation);
+                if (b == null || b.radiusKm < Plugin.RoundMinRadius.Value) continue;
+                var host = onView ? (o.viewRener ? o.viewRener.gameObject : null) : o.gameObject;
+                if (host == null || host.GetComponent<PlanetsScripts.RotateObject>() != null) continue;
+                var mine = host.AddComponent<PlanetsScripts.RotateObject>();
+                mine.directionRotation = rot.directionRotation;
+                mine.planetSpeedRotation = rot.planetSpeedRotation * (0.5f + (float)((uint)StableHash(o.idTranslation) % 100) / 100f);
+                Traverse.Create(mine).Field("objectInfo").SetValue(o);
+                n++;
+            }
+            if (n > 0) Plugin.Log.LogInfo("Set " + n + " large Outer Belts bodies spinning like Ceres");
         }
 
         static void Copy(Renderer src, Renderer dst)
@@ -437,6 +497,8 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             CheckSearchRows();
             ApplyRoundModels();
             if (Plugin.ScaleMass.Value) ApplyMasses();
+            MirrorPushable();
+            ApplySpin();
             if (Plugin.Rings.Value) ApplyRings();
             if (Plugin.Populate.Value && !broken) Fill();
         }
