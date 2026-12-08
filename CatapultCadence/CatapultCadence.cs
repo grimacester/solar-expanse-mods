@@ -28,7 +28,7 @@ namespace CatapultCadence
 {
     public enum PodLayerChoice { Missions, Hidden, Cyclic }
 
-    [BepInPlugin("com.grimacester.solarexpanse.catapultcadence", "Catapult Cadence", "2.5.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.catapultcadence", "Catapult Cadence", "2.6.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -118,6 +118,7 @@ namespace CatapultCadence
             {
                 var sc = kv.Key; var d = kv.Value;
                 if (sc == null || d == null || !IsPlayerCatapult(sc)) continue;
+                Unstick(sc, d, now);
                 if (sc.CurrentPhase != Spacecraft.EPhase.Fly) continue;
                 double waited; Waits.TryGetValue(sc, out waited);
                 if ((now - fLaunch(sc)).TotalDays < Math.Max(1, Plugin.CooldownDays.Value - waited)) continue;
@@ -125,6 +126,38 @@ namespace CatapultCadence
                 if (traj == null || (traj.EndDate - now).TotalDays < 2) continue;   // about to land anyway
                 Handoff(mgr, routes, sc, d);
                 Waits.Remove(sc);
+            }
+        }
+
+        // 2.6.0: a route whose launch was cancelled keeps "planned a flight" set on its pod with no flight behind
+        // it, and the game then never plans again (until a reload). After 2 idle days, clear the flag, as the
+        // game's own "try fix Cyclical mission" does for its 10-day case.
+        static readonly Dictionary<Spacecraft, DateTime> idleSince = new Dictionary<Spacecraft, DateTime>();
+        static void Unstick(Spacecraft sc, CycleMissionsData d, DateTime now)
+        {
+            var ctl = sc.CraftCyclicalMissionController;
+            bool stuck = ctl != null && ctl.CycleMissionPlanFlyWas && sc.CurrentPhase == Spacecraft.EPhase.None
+                && sc.IsReadyToPlan() && sc.GetMissionInfo() == null;
+            if (!stuck) { idleSince.Remove(sc); return; }
+            DateTime t0;
+            if (!idleSince.TryGetValue(sc, out t0)) { idleSince[sc] = now; return; }
+            if ((now - t0).TotalDays < 2) return;
+            idleSince.Remove(sc);
+            ctl.CycleMissionPlanFlyWas = false;
+            Plugin.Log.LogInfo("Catapult route " + (d.A != null ? d.A.ObjectName : "?") + " -> " + (d.B != null ? d.B.ObjectName : "?") +
+                ": pod #" + sc.ID + " sat idle after a cancelled launch; route will plan again");
+        }
+
+        // a pool pod (slot >= PoolBase) of this launcher, for the launch check
+        internal static void AddPoolPods(ObjectInfoData data, List<Game.UI.Windows.Elements.ObjectInfoElements.RowRocketData> list)
+        {
+            var fakes = data != null ? fFakes(data) : null;
+            if (fakes == null || list == null) return;
+            foreach (var kv in fakes)
+            {
+                if (kv.Key.i < Plugin.PoolBase || kv.Value == null || !IsPlayerCatapult(kv.Value)) continue;
+                if (list.Exists(r => r != null && r.spacecraft == kv.Value)) continue;
+                list.Add(new Game.UI.Windows.Elements.ObjectInfoElements.RowRocketData { spacecraft = kv.Value });
             }
         }
 
@@ -304,7 +337,13 @@ namespace CatapultCadence
 
         static void Postfix(ObjectInfoData __instance, bool __0, List<Game.UI.Windows.Elements.ObjectInfoElements.RowRocketData> __result)
         {
-            if (__0 || __result == null || !Plugin.Enabled.Value) return;
+            if (__result == null || !Plugin.Enabled.Value) return;
+            if (__0)
+            {
+                // only during a catapult launch: the game cancels a catapult launch whose pod is not in this list
+                if (LaunchCheckPatch.Active) try { Cadence.AddPoolPods(__instance, __result); } catch (Exception e) { Plugin.Log.LogWarning("Launch pod list skipped: " + e.Message); }
+                return;
+            }
             try
             {
                 var co = fCompany(__instance);
@@ -330,6 +369,27 @@ namespace CatapultCadence
             }
             catch (Exception e) { Plugin.Log.LogWarning("Planner pod offer skipped: " + e.Message); }
         }
+    }
+
+    // 2.6.0: at launch, RocketLauncher+LaunchSpaceCraft.OnLaunch cancels a catapult mission unless its pod is in
+    // the launcher's GetListSpacecraftFacility(true), which only covers slots below the facility's Quantity.
+    // Pool pods (slot >= 1000) were therefore cancelled the moment they should fire. While OnLaunch runs, the
+    // list also holds this launcher's pool pods.
+    [HarmonyPatch]
+    static class LaunchCheckPatch
+    {
+        [ThreadStatic] static int depth;
+        internal static bool Active { get { return depth > 0; } }
+        static MethodBase TargetMethod()
+        {
+            var t = AccessTools.Inner(typeof(RocketLauncher), "LaunchSpaceCraft");
+            var m = t != null ? AccessTools.Method(t, "OnLaunch") : null;
+            if (m == null) Plugin.Log.LogWarning("RocketLauncher+LaunchSpaceCraft.OnLaunch not found; pool pods may be cancelled at launch");
+            return m;
+        }
+        static bool Prepare() { return TargetMethod() != null; }
+        static void Prefix() { depth++; }
+        static Exception Finalizer(Exception __exception) { if (depth > 0) depth--; return __exception; }
     }
 
     // 2.1.0: a catapult burns no fuel, so waiting for the cheapest window gains nothing. When the planner

@@ -2,10 +2,12 @@
 // 1. Human resource tooltip: "Population Growth: 35023%" is the expected births per year times 100 (the
 //    yearly tick adds floor(chance) people plus one more at random for the fraction), not a growth rate.
 //    The line now reads "Births per year: ~350 (0.85% of population)".
-// 2. Communication satellite tooltip: "Population Growth Modifier: 106%" now shows the cap, and two rows
-//    are added: how many of the body's people the satellites cover, and how many more satellites would
-//    cover everyone. The modifier is 1 + bonus x (people covered / population), so every satellite adds
-//    the same small amount until everyone is covered.
+// 2. Communication satellite tooltip: "Population Growth Modifier: 106%" now reads as the bonus it is,
+//    "Population Growth Bonus: +6% (max +10%)" (births are multiplied by 1.06). Two rows are added: how
+//    many of the body's people the satellites cover, and how many more satellites would cover everyone.
+//    The modifier is 1 + bonus x (people covered / population), so every satellite adds the same small
+//    amount until everyone is covered.
+// 3. English text only: the comm-sat building/tech description names the bonus the same way.
 using System;
 using System.Collections.Generic;
 using BepInEx;
@@ -20,7 +22,7 @@ using ScriptableObjectScripts;
 
 namespace PopulationReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.populationreadout", "Population Readout", "1.0.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.populationreadout", "Population Readout", "1.1.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -97,7 +99,8 @@ namespace PopulationReadout
                 if (row < 0) return;
 
                 double share = pop > 0 ? Math.Min(1, covered / pop) : 1;
-                __result[row] = (__result[row].Item1, __result[row].Item2 + " (max " + Math.Floor((1 + bonus) * 100) + "%)");
+                double now = cs.NaturalGrowthModifier - 1;
+                __result[row] = (__result[row].Item1, "+" + Math.Floor(now * 100 + 1e-6) + "% (max +" + Math.Round(bonus * 100) + "%)");
                 var extra = new List<ValueTuple<string, string>>();
                 extra.Add(("People covered:", Plugin.Short(covered) + " / " + Plugin.Short(pop) + " (" + (share * 100).ToString("0") + "%)"));
                 if (pop > capacity && perSat > 0)
@@ -108,5 +111,38 @@ namespace PopulationReadout
             }
             catch (Exception e) { if (warned++ < 3) Plugin.Log.LogWarning("Satellite readout skipped: " + e.Message); }
         }
+    }
+
+    // English wording: the comm-sat effect is a bonus on top of normal growth, not a "modifier" of 100%+.
+    static class Wording
+    {
+        static readonly Dictionary<string, KeyValuePair<string, string>> Map = new Dictionary<string, KeyValuePair<string, string>>
+        {
+            { "Game.UI.Windows.Windows.FacilityInfoWindow.NaturalGrowthModifier",
+                new KeyValuePair<string, string>("Population Growth Modifier:", "Population Growth Bonus:") },
+            { "build_commsat_orbit_Description",
+                new KeyValuePair<string, string>("Increases population growth and provides income from assigned population",
+                    "Adds up to +10% population growth when everyone on the body is covered, and earns income from covered population") },
+        };
+
+        // only replaces the exact English original, so other languages stay as they are
+        internal static void Apply(string key, ref string text)
+        {
+            if (key == null || text == null) return;
+            KeyValuePair<string, string> w;
+            if (Map.TryGetValue(key, out w) && text == w.Key) text = w.Value;
+        }
+    }
+
+    [HarmonyPatch(typeof(Language.LEManager), "Get")]
+    static class WordingGetPatch
+    {
+        static void Postfix(string __0, ref string __result) { Wording.Apply(__0, ref __result); }
+    }
+
+    [HarmonyPatch(typeof(Language.LEManager), "GetLocString")]
+    static class WordingLocPatch
+    {
+        static void Postfix(string __0, ref string __1) { Wording.Apply(__0, ref __1); }
     }
 }
