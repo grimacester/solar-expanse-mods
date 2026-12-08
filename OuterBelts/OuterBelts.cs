@@ -28,7 +28,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.13.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.13.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -45,7 +45,7 @@ namespace OuterBelts
             RefillSmall = Config.Bind("General", "RefillSmall", true, "When small asteroids of a group are destroyed (impacts), new ones are found to keep the count. Named bodies never come back.");
             NamedKnown = Config.Bind("General", "NamedBodiesKnown", true, "Named bodies (Orcus, Chiron, Interamnia, ...) are already known to every company, like Ceres. Small ones must be found by observatories, like the game's own new asteroids.");
             OuterMainOn = Config.Bind("General", "OuterMainBelt", false, "Populate the Outer Main Belt (2.8-3.3 AU, dark water/carbon-rich asteroids with a little nitrogen). Off by default: it overlaps the game's Outer Belt and adds little. Bodies already in a save stay in its group.");
-            CentaursOn = Config.Bind("General", "Centaurs", false, "Populate the Centaurs (Chiron, Chariklo, ... between Jupiter and Neptune). Off by default: they are scattered, not a belt. Bodies already in a save stay in their group.");
+            CentaursOn = Config.Bind("General", "Centaurs", true, "Populate the Centaurs (Chiron, Chariklo, ... scattered between Jupiter and Neptune; no Regions ring, they are not a belt).");
             SmallOuterMain = Config.Bind("Counts", "OuterMainBeltTotal", 10, "Objects kept in the Outer Main Belt: named bodies plus small random ones to make up the total.");
             SmallCentaurs = Config.Bind("Counts", "CentaursTotal", 10, "Objects kept among the Centaurs: named bodies plus small random ones to make up the total.");
             SmallKuiper = Config.Bind("Counts", "KuiperBeltTotal", 10, "Objects kept in the Kuiper Belt: named bodies plus small random ones to make up the total.");
@@ -397,7 +397,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             var layers = lm == null ? null : Traverse.Create(lm).Field("layersObjects").GetValue() as IDictionary;
             foreach (var d in defs)
             {
-                if (d.ringColor.a <= 0 || d.id == 102 || !d.enabled()) continue;   // the game already shades the Kuiper Belt (its "Outer_belt" region)
+                if (d.ringColor.a <= 0 || d.id == 102 || d.id == 101 || !d.enabled()) continue;   // Kuiper: the game shades it; Centaurs: not a belt   // the game already shades the Kuiper Belt (its "Outer_belt" region)
                 List<GameObject> have;
                 if (rings.TryGetValue(d, out have) && have.All(g => g != null)) continue;
                 var clone = UnityEngine.Object.Instantiate(src.gameObject, src.transform.parent);
