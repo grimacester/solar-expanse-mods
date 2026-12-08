@@ -28,7 +28,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.13.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.13.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -310,6 +310,20 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         // Heaviest mass that the target number of pushers can still move.
         static double MassFor(ObjectInfo o, int target)
         {
+            // Same formula as ObjectInfo.AsteroidCanBePush: pushable when p1 * n * p2^clamp(n/2, min, max) / mass > p3.
+            var t = Traverse.Create(puller);
+            float p1 = t.Field("asteroidPullingParameter1").GetValue<float>(), p2 = t.Field("asteroidPullingParameter2").GetValue<float>(), p3 = t.Field("asteroidPullingParameter3").GetValue<float>();
+            float mn = t.Field("asteroidPullingParameterMin").GetValue<float>(), mx = t.Field("asteroidPullingParameterMax").GetValue<float>();
+            double thr = p1 * (double)target * Math.Pow(p2, Mathf.Clamp(target / 2f, mn, mx)) / p3;
+            if (!formulaLogged) { formulaLogged = true; Plugin.Log.LogInfo(string.Format("Push formula {0}: p1 {1}, p2 {2}, p3 {3}, clamp {4}-{5}; {6} pushers move up to {7:E3}", puller.name, p1, p2, p3, mn, mx, target, thr)); }
+            if (thr > 0 && !double.IsInfinity(thr)) return thr * 0.98;
+            Plugin.Log.LogWarning("push formula gave " + thr + " for " + o.idTranslation);
+            return -1;
+        }
+        static bool formulaLogged;
+
+        static double MassForOld(ObjectInfo o, int target)
+        {
             var nb = o.NBody; float keep = nb.mass;
             try
             {
@@ -361,7 +375,8 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                 double tt0 = Math.Max(0, Math.Min(1, (Math.Log(dep) - Math.Log(smallDep)) / (Math.Log(ceresDep) - Math.Log(smallDep))));
                 int target = (int)Math.Round(smallCount + tt0 * (bigCount - smallCount));
                 double m = MassFor(o, Math.Max(1, target));
-                if (m > 0) { o.NBody.mass = (float)m; massed.Add(o); n++; Plugin.Log.LogInfo(string.Format("{0}: {1:N0} t -> {2} {3} ({4:E2})", o.idTranslation, dep, target, puller.name, m)); continue; }
+                if (m > 0) { o.NBody.mass = (float)m; massed.Add(o); n++; int got = -1; try { got = (int)howMuch.Invoke(o, new object[] { company, puller }); } catch (Exception e) { Plugin.Log.LogWarning("count check: " + e.InnerException?.Message); } Plugin.Log.LogInfo(string.Format("{0}: {1:N0} t -> target {2} {3}, mass {4:E2} (Mass {5:E2}), game now says {6}", o.idTranslation, dep, target, puller.name, m, o.Mass, got)); continue; }
+                Plugin.Log.LogWarning("No push mass for " + o.idTranslation + "; kept the deposit-based mass");
                 // <= 150 kt: like the game's own asteroids; >= Ceres: Ceres's ratio; log-interpolated between.
                 double lo = Math.Log(150000), hi = Math.Log(Math.Max(ceresDep, 200000)), x = Math.Log(dep);
                 double tt = Math.Max(0, Math.Min(1, (x - lo) / (hi - lo)));
