@@ -28,11 +28,11 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.8.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.9.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
-        internal static ConfigEntry<bool> Populate, RefillSmall, NamedKnown;
+        internal static ConfigEntry<bool> Populate, RefillSmall, NamedKnown, ScaleMass, MixModels, Rings;
         internal static ConfigEntry<int> SmallOuterMain, SmallCentaurs, SmallKuiper;
         internal static ConfigEntry<double> PerKmRadius, MaxDeposits, RoundMinRadius;
         internal static Plugin Instance;
@@ -49,6 +49,9 @@ namespace OuterBelts
             SmallKuiper = Config.Bind("Counts", "KuiperBeltTotal", 10, "Objects kept in the Kuiper Belt: named bodies plus small random ones to make up the total.");
             PerKmRadius = Config.Bind("Scale", "DepositsPerKmRadius", 17900.0, "Total deposits (t) of a named body per km of its real radius. The game's own big bodies use about 17,900 (Ceres 470 km = 8.4 Mt).");
 RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodies at least this big (real radius, km) use the game's Ceres model instead of a lumpy asteroid. 0 = off.");
+            ScaleMass = Config.Bind("Scale", "MassFromDeposits", true, "Mass (and so how many pushers are needed) scales with total deposits at Ceres's ratio: a Ceres-sized body needs what Ceres needs.");
+            MixModels = Config.Bind("Look", "MixAsteroidModels", true, "Smaller bodies borrow the model of a random asteroid of the game's own belts, so they don't all look alike.");
+            Rings = Config.Bind("Look", "RegionRings", true, "Draw a coloured ring for the Centaurs and the Kuiper Belt in the Regions view, like the game's own belts.");
             MaxDeposits = Config.Bind("Scale", "MaxDeposits", 8.4e6, "Cap on a named body's total deposits (t). Default = Ceres.");
             new Harmony("com.grimacester.solarexpanse.outerbelts").PatchAll();
             Log.LogInfo("Outer Belts active: populate " + Populate.Value);
@@ -79,7 +82,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
     class BeltDef
     {
         public int id; public string key, prefix; public double au, aMin, aMax, eMin, eMax, iMax; public Mix mix; public Body[] named;
-        public Func<int> smallCount;
+        public Func<int> smallCount; public Color ringColor;
         public ObjectInfoGroups group;
     }
 
@@ -101,14 +104,14 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         // name, real radius km, a AU, e, inclination deg
         static readonly BeltDef[] defs =
         {
-            new BeltDef { id = 100, key = "Outer Main Belt", prefix = "OMB-", au = 3.05, aMin = 2.83, aMax = 3.29, eMin = 0, eMax = 0.2, iMax = 20, mix = OuterMain,
+            new BeltDef { id = 100, key = "Outer Main Belt", prefix = "OMB-", ringColor = new Color(0, 0, 0, 0), au = 3.05, aMin = 2.83, aMax = 3.29, eMin = 0, eMax = 0.2, iMax = 20, mix = OuterMain,
                 smallCount = () => Plugin.SmallOuterMain.Value, named = new[] {
                 new Body("INTERAMNIA", 153, 3.06, 0.15, 17.3, OuterMain),
                 new Body("PATIENTIA", 113, 3.06, 0.07, 15.2, OuterMain),
                 new Body("DIOTIMA", 104, 3.07, 0.04, 11.2, OuterMain),
                 new Body("HERMIONE", 94, 3.45, 0.13, 7.6, OuterMain),
                 new Body("ALAUDA", 97, 3.19, 0.02, 20.6, OuterMain) } },
-            new BeltDef { id = 101, key = "Centaurs", prefix = "CEN-", au = 15, aMin = 6, aMax = 28, eMin = 0.2, eMax = 0.6, iMax = 30, mix = Centaur,
+            new BeltDef { id = 101, key = "Centaurs", prefix = "CEN-", ringColor = new Color(0.95f, 0.6f, 0.25f, 1), au = 15, aMin = 6, aMax = 28, eMin = 0.2, eMax = 0.6, iMax = 30, mix = Centaur,
                 smallCount = () => Plugin.SmallCentaurs.Value, named = new[] {
                 new Body("CHARIKLO", 125, 15.8, 0.17, 23.4, Centaur),
                 new Body("CHIRON", 105, 13.6, 0.38, 6.9, Centaur),
@@ -118,7 +121,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                 new Body("HYLONOME", 37, 25.2, 0.25, 4.1, Centaur),
                 new Body("ECHECLUS", 32, 10.7, 0.46, 4.3, Centaur),
                 new Body("NESSUS", 30, 24.6, 0.52, 15.6, Centaur) } },
-            new BeltDef { id = 102, key = "CelestialBodiesNames.KuiperBelt", prefix = "KBO-", au = 40, aMin = 31, aMax = 50, eMin = 0, eMax = 0.25, iMax = 30, mix = Kuiper,
+            new BeltDef { id = 102, key = "CelestialBodiesNames.KuiperBelt", prefix = "KBO-", ringColor = new Color(0.45f, 0.75f, 1f, 1), au = 40, aMin = 31, aMax = 50, eMin = 0, eMax = 0.25, iMax = 30, mix = Kuiper,
                 smallCount = () => Plugin.SmallKuiper.Value, named = new[] {
                 new Body("ORCUS", 455, 39.4, 0.22, 20.6, Kuiper),
                 new Body("SALACIA", 423, 42.2, 0.10, 23.9, Kuiper),
@@ -214,18 +217,153 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                 BeltDef d;
                 if (o == null || rounded.Contains(o) || !IsOurs(o, out d)) continue;
                 var b = d.named.FirstOrDefault(x => x.name == o.idTranslation);
-                if (b == null || b.radiusKm < Plugin.RoundMinRadius.Value) { rounded.Add(o); continue; }
+                ObjectInfo src = ceres;
+                if (b == null || b.radiusKm < Plugin.RoundMinRadius.Value)
+                {
+                    if (!Plugin.MixModels.Value) { rounded.Add(o); continue; }
+                    if (models == null) models = SceneModels(all, ceres);
+                    if (models.Count == 0) { rounded.Add(o); continue; }
+                    src = models[(int)((uint)StableHash(o.idTranslation) % (uint)models.Count)];
+                }
                 try
                 {
-                    Copy(ceres.viewRener, o.viewRener);
-                    Copy(ceres.viewLOD1 ?? ceres.viewRener, o.viewLOD1);
-                    Copy(ceres.viewLOD2 ?? ceres.viewLOD1 ?? ceres.viewRener, o.viewLOD2);
+                    Copy(src.viewRener, o.viewRener);
+                    Copy(src.viewLOD1 ?? src.viewRener, o.viewLOD1);
+                    Copy(src.viewLOD2 ?? src.viewLOD1 ?? src.viewRener, o.viewLOD2);
                     n++;
                 }
                 catch (Exception e) { if (warned++ < 3) Plugin.Log.LogWarning("round model for " + o.idTranslation + ": " + e.Message); }
                 rounded.Add(o);
             }
-            if (n > 0) Plugin.Log.LogInfo("Gave " + n + " large named bodies the Ceres model");
+            if (n > 0) Plugin.Log.LogInfo("Set the model of " + n + " Outer Belts bodies (Ceres for the big round ones, " + (models == null ? 0 : models.Count) + " game asteroid models for the rest)");
+        }
+
+        static List<ObjectInfo> models;
+        // One asteroid of the game's own (scene) belts per distinct mesh.
+        static List<ObjectInfo> SceneModels(List<ObjectInfo> all, ObjectInfo ceres)
+        {
+            var seen = new HashSet<Mesh>(); var list = new List<ObjectInfo>();
+            foreach (var o in all)
+            {
+                BeltDef d;
+                if (o == null || o == ceres || IsOurs(o, out d) || o.viewRener == null) continue;
+                var t = Traverse.Create(o);
+                if ((int)t.Field("objectTypes").GetValue<Data.EObjectTypes>() != 2 || t.Field("asteroidDynamicAdd").GetValue<bool>()) continue;
+                var mf = o.viewRener.GetComponent<MeshFilter>();
+                if (mf == null || mf.sharedMesh == null || !seen.Add(mf.sharedMesh)) continue;
+                list.Add(o);
+            }
+            Plugin.Log.LogInfo("Found " + list.Count + " distinct asteroid models in the game's belts");
+            return list;
+        }
+
+        static int StableHash(string s) { unchecked { int h = 23; foreach (char c in s ?? "") h = h * 31 + c; return h; } }
+
+        static double Deposits(ObjectInfo o)
+        {
+            var rows = Traverse.Create(o).Field("listRowResourcesData").GetValue() as IEnumerable;
+            double sum = 0;
+            if (rows != null) foreach (var x in rows) { var row = x as RowResourcesData; if (row != null) sum += row.Value; }
+            return sum;
+        }
+
+        // Mass decides how many pushers a body needs. The game gives every new asteroid a random mass; scale ours by deposits at Ceres's mass per tonne.
+        static readonly HashSet<ObjectInfo> massed = new HashSet<ObjectInfo>();
+        static bool massLogged;
+        static void ApplyMasses()
+        {
+            var all = All();
+            var ceres = all.FirstOrDefault(o => o != null && o.idTranslation != null && o.idTranslation.EndsWith(".Ceres"));
+            if (ceres == null || ceres.NBody == null) return;
+            double ceresMass = ceres.Mass, ceresDep = Deposits(ceres);
+            if (ceresMass <= 1 && ceresMass > 0.999 || ceresDep <= 0) return;
+            double perT = ceresMass / Math.Max(ceresDep, Plugin.MaxDeposits.Value * 0.5);
+            if (!massLogged)
+            {
+                massLogged = true;
+                var ratios = new List<double>();
+                foreach (var o in all)
+                {
+                    BeltDef d0;
+                    if (o == null || IsOurs(o, out d0) || o.NBody == null) continue;
+                    if ((int)Traverse.Create(o).Field("objectTypes").GetValue<Data.EObjectTypes>() != 2) continue;
+                    double dep = Deposits(o); if (dep > 0) ratios.Add(o.Mass / dep);
+                }
+                ratios.Sort();
+                Plugin.Log.LogInfo(string.Format("Mass scale: Ceres {0:E3} for {1:N0} t = {2:E3} per t; game asteroids median {3:E3} per t (n {4})",
+                    ceresMass, ceresDep, perT, ratios.Count > 0 ? ratios[ratios.Count / 2] : 0, ratios.Count));
+            }
+            int n = 0;
+            foreach (var o in all)
+            {
+                BeltDef d;
+                if (o == null || massed.Contains(o) || !IsOurs(o, out d) || o.NBody == null) continue;
+                double dep = Deposits(o); if (dep <= 0) continue;
+                o.NBody.mass = (float)(perT * dep);
+                massed.Add(o); n++;
+            }
+            if (n > 0) Plugin.Log.LogInfo("Set the mass of " + n + " Outer Belts bodies from their deposits");
+        }
+
+        // Regions view: copy the game's Outer Belt colour ring, scaled out to the new belt and tinted.
+        static readonly Dictionary<BeltDef, List<GameObject>> rings = new Dictionary<BeltDef, List<GameObject>>();
+        static bool ringsLogged, ringsFailed;
+        static void ApplyRings()
+        {
+            if (ringsFailed) return;
+            var markers = Resources.FindObjectsOfTypeAll<LayerMarker>().Where(m => m != null && m.gameObject.scene.IsValid()).ToList();
+            var region = markers.Where(m => { int l = (int)m.LayerLabel; return l == 64 || l == 128 || l == 256; }).ToList();
+            if (!ringsLogged)
+            {
+                ringsLogged = true;
+                foreach (var m in region)
+                {
+                    var rend = m.GetComponentInChildren<Renderer>(true);
+                    Plugin.Log.LogInfo(string.Format("Region marker {0} '{1}' under '{2}': scale {3}, pos {4}, renderer {5} extents {6}",
+                        (int)m.LayerLabel, m.name, m.transform.parent ? m.transform.parent.name : "-", m.transform.localScale, m.transform.position,
+                        rend ? rend.GetType().Name + " " + rend.name : "none", rend ? rend.bounds.extents.ToString() : "-"));
+                }
+            }
+            var src = region.FirstOrDefault(m => (int)m.LayerLabel == 128 && Contains(m.transform, "outer"));
+            if (src == null) { ringsFailed = true; Plugin.Log.LogWarning("No Outer Belt ring found in the Regions view; no rings drawn (see the Region marker lines)"); return; }
+            var lm = UnityEngine.Object.FindObjectOfType<Manager.LabelsManager>();
+            var layers = lm == null ? null : Traverse.Create(lm).Field("layersObjects").GetValue() as IDictionary;
+            foreach (var d in defs)
+            {
+                if (d.ringColor.a <= 0) continue;
+                List<GameObject> have;
+                if (rings.TryGetValue(d, out have) && have.All(g => g != null)) continue;
+                var clone = UnityEngine.Object.Instantiate(src.gameObject, src.transform.parent);
+                clone.name = "OuterBelts_ring_" + d.id;
+                float k = (float)(d.au / 3.0);
+                var sc = src.transform.localScale; clone.transform.localScale = new Vector3(sc.x * k, sc.y, sc.z * k);
+                foreach (var rend in clone.GetComponentsInChildren<Renderer>(true))
+                {
+                    var mats = rend.materials;
+                    foreach (var mat in mats)
+                    {
+                        if (mat.HasProperty("_Color")) { var c = mat.color; mat.color = new Color(d.ringColor.r, d.ringColor.g, d.ringColor.b, c.a); }
+                        if (mat.HasProperty("_TintColor")) { var c = mat.GetColor("_TintColor"); mat.SetColor("_TintColor", new Color(d.ringColor.r, d.ringColor.g, d.ringColor.b, c.a)); }
+                    }
+                    rend.materials = mats;
+                }
+                foreach (var lab in clone.GetComponentsInChildren<Game.VisualizationScripts.LabelObject>(true)) UnityEngine.Object.Destroy(lab);
+                if (layers != null)
+                {
+                    var key = (Manager.LabelsManager.ELayerLabel)128;
+                    var list = layers.Contains(key) ? layers[key] as IList : null;
+                    var mk = clone.GetComponent<LayerMarker>();
+                    if (list != null && mk != null) list.Add(mk);
+                }
+                rings[d] = new List<GameObject> { clone };
+                Plugin.Log.LogInfo("Drew the Regions ring for " + d.group.ObjectName + " (x" + k.ToString("0.0") + " the Outer Belt ring)");
+            }
+        }
+
+        static bool Contains(Transform t, string word)
+        {
+            for (var x = t; x != null; x = x.parent) if (x.name.ToLower().Contains(word)) return true;
+            return false;
         }
 
         static void Copy(Renderer src, Renderer dst)
@@ -236,7 +374,8 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             dst.sharedMaterials = src.sharedMaterials;
         }
 
-        static float nextRowCheck; internal static bool rowsDirty = true; static string lastRowState;
+        static float nextRowCheck; internal static bool rowsDirty = true; static string lastRowState; static int sortIn;
+        static readonly MethodInfo sortByAU = AccessTools.Method(typeof(Game.UI.Windows.Windows.SearchObjectWindow), "SortByAU", Type.EmptyTypes);
         static readonly MethodInfo findRow = AccessTools.Method(typeof(Game.UI.Windows.Windows.SearchObjectWindow), "FindSearchRow", new[] { typeof(ObjectInfoGroups) });
         // The window spawns its rows in a coroutine; if that ran before our groups existed, rebuild it once it is done.
         static void CheckSearchRows()
@@ -252,10 +391,15 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             bool missing = defs.Any(d => d.group != null && findRow.Invoke(w, new object[] { d.group }) == null);
             string state = "finished " + finished + ", rows " + count + ", our rows missing " + missing + ", moved since build " + rowsDirty;
             if (state != lastRowState) { lastRowState = state; Plugin.Log.LogInfo("Search list: " + state); }
+            if (sortIn > 0 && finished && count > 0 && --sortIn == 0)
+            {
+                try { sortByAU.Invoke(w, null); Plugin.Log.LogInfo("Search list sorted by distance from the Sun"); }
+                catch (Exception e) { Plugin.Log.LogWarning("search list sort failed: " + e.Message); }
+            }
             if (count <= 0 || (!missing && !rowsDirty)) return;
             rowsDirty = false;
             inRebuild = true;
-            try { w.ShowFirstTime(); Plugin.Log.LogInfo("Search list rebuilt to include the Outer Belts groups"); }
+            try { w.ShowFirstTime(); sortIn = 1; Plugin.Log.LogInfo("Search list rebuilt to include the Outer Belts groups"); }
             catch (Exception e) { Plugin.Log.LogWarning("search list rebuild failed: " + e.Message); }
             finally { inRebuild = false; }
         }
@@ -276,6 +420,8 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             if (Plugin.NamedKnown.Value) MarkNamedKnown();
             CheckSearchRows();
             ApplyRoundModels();
+            if (Plugin.ScaleMass.Value) ApplyMasses();
+            if (Plugin.Rings.Value) ApplyRings();
             if (Plugin.Populate.Value && !broken) Fill();
         }
 
