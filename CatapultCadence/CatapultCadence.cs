@@ -28,7 +28,7 @@ namespace CatapultCadence
 {
     public enum PodLayerChoice { Missions, Hidden, Cyclic }
 
-    [BepInPlugin("com.grimacester.solarexpanse.catapultcadence", "Catapult Cadence", "2.4.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.catapultcadence", "Catapult Cadence", "2.5.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -179,6 +179,53 @@ namespace CatapultCadence
             }
         }
 
+        // an idle pool pod of this launcher, or a new one; null if MaxPodsPerCatapult are already in flight
+        internal static Spacecraft FreePod(ObjectInfoData data, Facility f, SpacecraftType type, Dictionary<Spacecraft, CycleMissionsData> routes, ObjectInfo site)
+        {
+            var fakes = data != null ? fFakes(data) : null;
+            if (fakes == null || f == null || type == null) return null;
+            Spacecraft next = null; int top = Plugin.PoolBase - 1, busy = 0;
+            foreach (var kv in fakes)
+            {
+                if (kv.Key.facility != f || kv.Key.i < Plugin.PoolBase || kv.Value == null) continue;
+                top = Math.Max(top, kv.Key.i);
+                if (routes != null && routes.ContainsKey(kv.Value)) continue;
+                if (next == null && kv.Value.IsReadyToPlan()) next = kv.Value; else busy++;
+            }
+            string where = site != null ? site.ObjectName : "?";
+            if (next == null)
+            {
+                if (busy >= Plugin.MaxPods.Value)
+                {
+                    if (site == null || warnedFull.Add(site.id)) Plugin.Log.LogWarning("Catapult at " + where + ": " + busy + " pods already in flight (MaxPodsPerCatapult), waits");
+                    return null;
+                }
+                next = MintFake(data, f, top + 1, type);
+            }
+            if (next == null || !next.IsReadyToPlan()) { Plugin.Log.LogWarning("Catapult at " + where + ": no free pod, waits"); return null; }
+            if (site != null) warnedFull.Remove(site.id);
+            return next;
+        }
+
+        // the launcher's own slot holds a released pod still in flight (not on any route)
+        internal static bool SlotHeldByReleasedPod(ObjectInfoData data, Facility f, int index)
+        {
+            var fakes = data != null ? fFakes(data) : null;
+            if (fakes == null) return false;
+            Spacecraft sc;
+            if (!fakes.TryGetValue(new ObjectInfoData.FacilityIntTuple { facility = f, i = index }, out sc) || sc == null) return false;
+            if (sc.IsReadyToPlan()) return false;
+            var mgr = MonoBehaviourSingleton<CycleMissionManager>.InstanceIsNull ? null : MonoBehaviourSingleton<CycleMissionManager>.Instance;
+            var routes = mgr != null ? fSC2D(mgr) : null;
+            return routes == null || !routes.ContainsKey(sc);
+        }
+
+        internal static Dictionary<Spacecraft, CycleMissionsData> Routes()
+        {
+            var mgr = MonoBehaviourSingleton<CycleMissionManager>.InstanceIsNull ? null : MonoBehaviourSingleton<CycleMissionManager>.Instance;
+            return mgr != null ? fSC2D(mgr) : null;
+        }
+
         static void Handoff(CycleMissionManager mgr, Dictionary<Spacecraft, CycleMissionsData> routes, Spacecraft old, CycleMissionsData d)
         {
             var site = d.A; var co = old.GetCompany();
@@ -190,24 +237,8 @@ namespace CatapultCadence
             foreach (var kv in fakes) if (kv.Value == old) { f = kv.Key.facility; break; }
             if (f == null) { Plugin.Log.LogWarning("Catapult route at " + site.ObjectName + ": launcher not found, left as is"); return; }
 
-            Spacecraft next = null; int top = Plugin.PoolBase - 1, busy = 0;
-            foreach (var kv in fakes)
-            {
-                if (kv.Key.facility != f || kv.Key.i < Plugin.PoolBase || kv.Value == null) continue;
-                top = Math.Max(top, kv.Key.i);
-                if (routes.ContainsKey(kv.Value)) continue;
-                if (next == null && kv.Value.IsReadyToPlan()) next = kv.Value; else busy++;
-            }
-            if (next == null)
-            {
-                if (busy >= Plugin.MaxPods.Value)
-                {
-                    if (warnedFull.Add(site.id)) Plugin.Log.LogWarning("Catapult at " + site.ObjectName + ": " + busy + " pods already in flight (MaxPodsPerCatapult), route waits");
-                    return;
-                }
-                next = MintFake(data, f, top + 1, old.spacecraftType);
-            }
-            if (next == null || !next.IsReadyToPlan()) { Plugin.Log.LogWarning("Catapult at " + site.ObjectName + ": no free pod, route waits"); return; }
+            var next = FreePod(data, f, old.spacecraftType, routes, site);
+            if (next == null) return;
             warnedFull.Remove(site.id);
 
             // move the route to the new pod
@@ -241,21 +272,63 @@ namespace CatapultCadence
         static readonly AccessTools.FieldRef<ObjectInfoData, List<Facility>> fFacilities = AccessTools.FieldRefAccess<ObjectInfoData, List<Facility>>("listFacility");
         static void Postfix(ObjectInfoData __instance, string __0, int __1, ref Spacecraft __result)
         {
-            if (__result != null || __1 < Plugin.PoolBase || string.IsNullOrEmpty(__0)) return;
+            if (__result != null || string.IsNullOrEmpty(__0) || !Plugin.Enabled.Value) return;
             try
             {
                 var type = SerializedMonoBehaviourSingleton<Manager.AllScriptableObjectManager>.Instance.AllSpacecraftType.GetByID(__0);
-                if (type == null) return;
-                var owner = __instance.ObjectInfo.GetObjectInfoData(fCompany(__instance));
+                if (type == null || !type.MagneticCatapult) return;
+                var co = fCompany(__instance);
+                if (co == null || !co.IsPlayer) return;
+                var owner = __instance.ObjectInfo.GetObjectInfoData(co);
                 foreach (var fac in fFacilities(owner))
                 {
                     var fb = fac as FacilityBonus;
                     if (fb == null || fb.BonusData == null || fb.BonusData.fakeSCId != __0) continue;
+                    if (__1 < Plugin.PoolBase) return;
                     var sc = Cadence.MintFake(__instance, fac, __1, type);
                     if (sc != null && sc.IsReadyToPlan()) { __result = sc; return; }
                 }
             }
             catch (Exception e) { Plugin.Log.LogError("Pod slot lookup failed: " + e); }
+        }
+    }
+
+    // 2.5.0: a released pod still in flight keeps the launcher's own slot busy for years, so the planner
+    // offered no catapult at all. Offer an idle pool pod in its place.
+    [HarmonyPatch(typeof(ObjectInfoData), "GetListSpacecraftFacility")]
+    static class PlannerPodPatch
+    {
+        static readonly AccessTools.FieldRef<ObjectInfoData, Company> fCompany = AccessTools.FieldRefAccess<ObjectInfoData, Company>("company");
+        static readonly AccessTools.FieldRef<ObjectInfoData, List<Facility>> fFacilities = AccessTools.FieldRefAccess<ObjectInfoData, List<Facility>>("listFacility");
+        static int logged;
+
+        static void Postfix(ObjectInfoData __instance, bool __0, List<Game.UI.Windows.Elements.ObjectInfoElements.RowRocketData> __result)
+        {
+            if (__0 || __result == null || !Plugin.Enabled.Value) return;
+            try
+            {
+                var co = fCompany(__instance);
+                if (co == null || !co.IsPlayer) return;
+                var owner = __instance.ObjectInfo.GetObjectInfoData(co);
+                var all = SerializedMonoBehaviourSingleton<Manager.AllScriptableObjectManager>.Instance.AllSpacecraftType;
+                foreach (var fac in fFacilities(owner))
+                {
+                    var fb = fac as FacilityBonus;
+                    if (fb == null || fb.BonusData == null || fac.BuildProgress < 1) continue;
+                    var type = all.GetByID(fb.BonusData.fakeSCId);
+                    if (type == null || !type.MagneticCatapult) continue;
+                    for (int i = 0; i < fac.Quantity && i < fac.Enabled; i++)
+                    {
+                        if (!Cadence.SlotHeldByReleasedPod(__instance, fac, i)) continue;
+                        var sc = Cadence.FreePod(__instance, fac, type, Cadence.Routes(), __instance.ObjectInfo);
+                        if (sc == null || __result.Exists(r => r != null && r.spacecraft == sc)) continue;
+                        __result.Add(new Game.UI.Windows.Elements.ObjectInfoElements.RowRocketData { spacecraft = sc });
+                        if (logged++ < 20) Plugin.Log.LogInfo("Catapult at " + __instance.ObjectInfo.ObjectName + ": slot " + i + " is busy with a released pod, offering pod slot " + sc.FacilityQuantityIndex);
+                        break;   // one idle pod per launcher is enough; the next is found when that one is used
+                    }
+                }
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("Planner pod offer skipped: " + e.Message); }
         }
     }
 
