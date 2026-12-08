@@ -28,7 +28,7 @@ namespace CatapultCadence
 {
     public enum PodLayerChoice { Missions, Hidden, Cyclic }
 
-    [BepInPlugin("com.grimacester.solarexpanse.catapultcadence", "Catapult Cadence", "2.3.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.catapultcadence", "Catapult Cadence", "2.4.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -47,7 +47,7 @@ namespace CatapultCadence
             Enabled = Config.Bind("General", "Enabled", true, "Let cyclic catapult routes fire again after the cooldown, using extra pods.");
             CooldownDays = Config.Bind("General", "CooldownDays", 30f, "Days after a shot before the route may fire again.");
             MaxPods = Config.Bind("General", "MaxPodsPerCatapult", 24, "Most released pods in flight at once from one catapult site.");
-            PodLayer = Config.Bind("General", "PodLayer", PodLayerChoice.Hidden, "Map layer for released pods' paths: Hidden (default), Missions (normal mission layer), or Cyclic (vanilla).");
+            PodLayer = Config.Bind("General", "PodLayer", PodLayerChoice.Hidden, "Catapult pods' path lines: Hidden (default; pods stay visible, lines are not drawn), Missions (released pods move to the mission layer), or Cyclic (vanilla).");
             LaunchSoonest = Config.Bind("General", "LaunchSoonest", true, "Catapults launch on the soonest date instead of waiting for the cheapest window (they burn no fuel). Within the first CooldownDays a later date that arrives sooner wins; the route still fires again CooldownDays after planning.");
             new Harmony("com.grimacester.solarexpanse.catapultcadence").PatchAll();
             Log.LogInfo("Catapult Cadence active");
@@ -137,6 +137,7 @@ namespace CatapultCadence
             var ships = ShipManager.Instance.ListAllSpaceShip;
             if (ships == null) return;
             bool all = Plugin.PodLayer.Value == PodLayerChoice.Hidden;
+            LinesOff.RemoveWhere(t => t == null);
             foreach (var sc in ships)
             {
                 if (!IsPlayerCatapult(sc)) continue;
@@ -147,14 +148,35 @@ namespace CatapultCadence
             }
         }
 
-        // a layer bit no map toggle ever turns on (None would show on every layer)
+        // 2.3.0 moved pods to a layer no toggle shows, which hid the pod itself too; put any such pod back
         static readonly Manager.LabelsManager.ELayerLabel NeverShown = (Manager.LabelsManager.ELayerLabel)(1 << 30);
+        internal static readonly HashSet<TrajectoryObject> LinesOff = new HashSet<TrajectoryObject>();
+        static readonly AccessTools.FieldRef<TrajectoryObject, LineRenderer> fLine = AccessTools.FieldRefAccess<TrajectoryObject, LineRenderer>("lineRender");
+        static readonly FieldInfo fMesh = AccessTools.Field(typeof(TrajectoryObject), "lineMeshOrbitPredictor");
+        static readonly FieldInfo fMeshT = AccessTools.Field(typeof(TrajectoryObject), "lineMeshOrbitPredictorTarget");
 
         static void SetPodLayer(Spacecraft sc)
         {
             var traj = fTraj(sc); if (traj == null) return;
-            var want = Plugin.PodLayer.Value == PodLayerChoice.Hidden ? NeverShown : Manager.LabelsManager.ELayerLabel.TrajectoryMission;
+            if (Plugin.PodLayer.Value == PodLayerChoice.Hidden)
+            {
+                if (traj.LayerLabel == NeverShown) traj.LayerLabel = Manager.LabelsManager.ELayerLabel.CycleMission;
+                if (LinesOff.Add(traj)) HideLines(traj);
+                return;
+            }
+            var want = Manager.LabelsManager.ELayerLabel.TrajectoryMission;
             if (traj.LayerLabel != want) traj.LayerLabel = want;
+        }
+
+        // hide only the path lines; the pod and its label stay on the map
+        internal static void HideLines(TrajectoryObject traj)
+        {
+            var lr = fLine(traj); if (lr) lr.enabled = false;
+            foreach (var f in new[] { fMesh, fMeshT })
+            {
+                var m = f != null ? f.GetValue(traj) as UnityEngine.Object : null;
+                if (m) AccessTools.Method(m.GetType(), "SetVisible")?.Invoke(m, new object[] { false });
+            }
         }
 
         static void Handoff(CycleMissionManager mgr, Dictionary<Spacecraft, CycleMissionsData> routes, Spacecraft old, CycleMissionsData d)
@@ -294,6 +316,18 @@ namespace CatapultCadence
                 __instance.SetPosition(gi, gj);   // nothing usable: keep the game's pick
             }
             catch (Exception e) { Plugin.Log.LogWarning("Soonest catapult launch skipped: " + e.Message); }
+        }
+    }
+
+    // the game turns path lines back on whenever map layers change; keep pod lines off
+    [HarmonyPatch(typeof(TrajectoryObject), "InstanceOnLayersChange")]
+    static class LinesOffPatch
+    {
+        static void Postfix(TrajectoryObject __instance)
+        {
+            if (__instance == null || !Cadence.LinesOff.Contains(__instance)) return;
+            if (Plugin.PodLayer.Value != PodLayerChoice.Hidden) { Cadence.LinesOff.Remove(__instance); return; }
+            try { Cadence.HideLines(__instance); } catch { }
         }
     }
 
