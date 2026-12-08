@@ -28,7 +28,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.4.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.4.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -394,6 +394,16 @@ namespace OuterBelts
 
     [HarmonyPatch(typeof(Manager.ObjectInfoManager), "BeforeLoadState")]
     static class BeforeLoadPatch { static void Prefix(Manager.ObjectInfoManager __instance) { Belts.loading = true; Belts.sawLoad = true; try { Belts.EnsureGroups(__instance); } catch { } } }
+
+    // Saved asteroids are recreated under the game's Outer Belt (save safety); move ours out right away.
+    [HarmonyPatch(typeof(Manager.ObjectInfoManager), "ExtractFromSaveGameData")]
+    static class ExtractPatch
+    {
+        static void Postfix(Manager.ObjectInfoManager __instance)
+        {
+            try { Belts.EnsureGroups(__instance); Belts.Regroup(); } catch (Exception e) { Plugin.Log.LogWarning("regroup after load: " + e.Message); }
+        }
+    }
 
     [HarmonyPatch(typeof(Manager.ObjectInfoManager), "AfterLoadState")]
     static class AfterLoadPatch { static void Postfix() { Belts.loading = false; Belts.readyAt = Time.realtimeSinceStartup + 10f; } }
