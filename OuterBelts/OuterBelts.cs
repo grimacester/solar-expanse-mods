@@ -28,7 +28,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.3.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.4.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -160,7 +160,7 @@ namespace OuterBelts
             mgr = manager; tm = Traverse.Create(manager);
             var groups = Groups();
             if (groups == null) return;
-            ObjectInfoGroups template = null;
+            ObjectInfoGroups template = null; bool added = false;
             foreach (ObjectInfoGroups g in groups) if (g != null && g.GetID() == SaveGroupId) template = g;
             foreach (var d in defs)
             {
@@ -177,9 +177,24 @@ namespace OuterBelts
                 tg.Field("spawnAsteroidIfOtherMoreThan15").SetValue(false);
                 if (template != null) tg.Field("imagePlanetUI").SetValue(Traverse.Create(template).Field("imagePlanetUI").GetValue());
                 d.group = g;
-                groups.Add(g);
+                groups.Add(g); added = true;
                 Plugin.Log.LogInfo("Added group " + d.id + " " + g.ObjectName + " at " + d.au + " AU");
             }
+            if (added && !inRebuild) { try { RebuildSearchRows(); } catch (Exception e) { Plugin.Log.LogWarning("search list rebuild failed: " + e.Message); } }
+        }
+
+        // The search window builds its rows once (SearchObjectWindow.ShowFirstTime, from UIManager.InitWindows).
+        // If our groups came after that, rebuild the rows so they are listed.
+        internal static bool inRebuild;
+        internal static void RebuildSearchRows()
+        {
+            var w = Resources.FindObjectsOfTypeAll<Game.UI.Windows.Windows.SearchObjectWindow>().FirstOrDefault(x => x != null && x.gameObject.scene.IsValid());
+            if (w == null) return;
+            var rows = Traverse.Create(w).Field("listSearchRowsCreated").GetValue() as IList;
+            if (rows == null || rows.Count == 0) return;   // not built yet: ShowFirstTime will include our groups
+            inRebuild = true;
+            try { w.ShowFirstTime(); Plugin.Log.LogInfo("Search list rebuilt with the Outer Belts groups"); }
+            finally { inRebuild = false; }
         }
 
         // Called every 5 s: once the game is loaded (or a new game has run a while), create what is missing.
@@ -363,6 +378,19 @@ namespace OuterBelts
 
     [HarmonyPatch(typeof(Manager.ObjectInfoManager), "Awake")]
     static class AwakePatch { static void Postfix(Manager.ObjectInfoManager __instance) { try { Belts.EnsureGroups(__instance); } catch (Exception e) { Plugin.Log.LogWarning("groups at start: " + e.Message); } } }
+
+    // Make sure the groups exist before the search window lists the groups.
+    [HarmonyPatch(typeof(Game.UI.Windows.Windows.SearchObjectWindow), "ShowFirstTime")]
+    static class SearchListPatch
+    {
+        static void Prefix()
+        {
+            if (Belts.inRebuild) return;
+            Belts.inRebuild = true;
+            try { Belts.EnsureGroups(Belts.Manager()); } catch (Exception e) { Plugin.Log.LogWarning("groups before search list: " + e.Message); }
+            finally { Belts.inRebuild = false; }
+        }
+    }
 
     [HarmonyPatch(typeof(Manager.ObjectInfoManager), "BeforeLoadState")]
     static class BeforeLoadPatch { static void Prefix(Manager.ObjectInfoManager __instance) { Belts.loading = true; Belts.sawLoad = true; try { Belts.EnsureGroups(__instance); } catch { } } }
