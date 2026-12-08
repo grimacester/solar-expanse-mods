@@ -1,0 +1,347 @@
+// Outer Belts
+// The game's asteroid belts all sit between Mars and Jupiter, and almost nothing carries nitrogen or other inert
+// gases, so there is no realistic way to build a breathable buffer gas into a terraformed atmosphere.
+// This adds three new asteroid groups, filled with real named bodies and smaller random ones:
+//  - Outer Main Belt (2.82-3.3 AU): dark, water- and carbon-rich C/P/D-type bodies.
+//  - Centaurs (6-28 AU, eccentric orbits): icy bodies with water, nitrogen, CO2 and noble gas.
+//  - Kuiper Belt (31-50 AU): nitrogen-ice-rich bodies.
+// Named bodies use the same real-to-game scale the game uses for its own big bodies (deposits of about
+// 17,900 t per km of real radius, e.g. Ceres 470 km = 8.4 Mt), capped at Ceres size. Push one home and crash it
+// into a planet; with Impact Materials its volatiles become atmosphere. The game has no methane or carbon
+// monoxide resource, so those ices are counted as carbon.
+// Save safety: the asteroids are saved under the game's own Outer Belt group (same orbit), and moved into the new
+// groups when the save loads. A save made with this mod still loads after the mod is removed: the asteroids stay,
+// listed under Outer Belt.
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using BepInEx;
+using BepInEx.Configuration;
+using BepInEx.Logging;
+using HarmonyLib;
+using UnityEngine;
+using Game.Info;
+using Game.UI.Windows.Elements.ObjectInfoElements;
+using ScriptableObjectScripts;
+
+namespace OuterBelts
+{
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.1.0")]
+    public class Plugin : BaseUnityPlugin
+    {
+        internal static ManualLogSource Log;
+        internal static ConfigEntry<bool> Populate, RefillSmall;
+        internal static ConfigEntry<int> SmallOuterMain, SmallCentaurs, SmallKuiper;
+        internal static ConfigEntry<double> PerKmRadius, MaxDeposits;
+        internal static Plugin Instance;
+
+        void Awake()
+        {
+            Instance = this;
+            Log = Logger;
+            Populate = Config.Bind("General", "Populate", true, "Create the named bodies and small asteroids of the new groups when a game is loaded or started.");
+            RefillSmall = Config.Bind("General", "RefillSmall", true, "When small asteroids of a group are destroyed (impacts), new ones are found to keep the count. Named bodies never come back.");
+            SmallOuterMain = Config.Bind("Counts", "OuterMainBelt", 10, "Small random asteroids in the Outer Main Belt.");
+            SmallCentaurs = Config.Bind("Counts", "Centaurs", 6, "Small random Centaurs.");
+            SmallKuiper = Config.Bind("Counts", "KuiperBelt", 12, "Small random Kuiper Belt objects.");
+            PerKmRadius = Config.Bind("Scale", "DepositsPerKmRadius", 17900.0, "Total deposits (t) of a named body per km of its real radius. The game's own big bodies use about 17,900 (Ceres 470 km = 8.4 Mt).");
+            MaxDeposits = Config.Bind("Scale", "MaxDeposits", 8.4e6, "Cap on a named body's total deposits (t). Default = Ceres.");
+            new Harmony("com.grimacester.solarexpanse.outerbelts").PatchAll();
+            Log.LogInfo("Outer Belts active: populate " + Populate.Value);
+        }
+
+        float nextCheck;
+        void Update()
+        {
+            if (Time.realtimeSinceStartup < nextCheck) return;
+            nextCheck = Time.realtimeSinceStartup + 5f;
+            try { Belts.Tick(); }
+            catch (Exception e) { if (Belts.warned++ < 3) Log.LogWarning("Outer Belts tick failed: " + e); }
+        }
+    }
+
+    class Body
+    {
+        public string name; public double radiusKm, a, e, i; public Mix mix;
+        public Body(string n, double r, double a, double e, double i, Mix m) { name = n; radiusKm = r; this.a = a; this.e = e; this.i = i; mix = m; }
+    }
+
+    class Mix
+    {
+        public string subType; public (string res, double share)[] parts;
+        public Mix(string st, params (string, double)[] p) { subType = st; parts = p; }
+    }
+
+    class BeltDef
+    {
+        public int id; public string key, prefix; public double au, aMin, aMax, eMin, eMax, iMax; public Mix mix; public Body[] named;
+        public Func<int> smallCount;
+        public ObjectInfoGroups group;
+    }
+
+    static class Belts
+    {
+        internal static int warned;
+        const int SaveGroupId = 3;   // the game's Outer Belt: saved asteroids reload there if the mod is gone
+
+        // Shares of total deposits. Methane and CO ices are counted as carbon (the game has neither resource).
+        static readonly Mix OuterMain = new Mix("ObjectSubType.AsteroidDark",
+            ("water", .35), ("volatile", .30), ("silicon", .20), ("metal", .10), ("nitrogen", .04), ("noblegas", .01));
+        static readonly Mix Centaur = new Mix("ObjectSubType.AsteroidDark",
+            ("water", .45), ("volatile", .15), ("nitrogen", .15), ("co2", .10), ("noblegas", .05), ("silicon", .10));
+        static readonly Mix Kuiper = new Mix("ObjectSubType.AsteroidDark",
+            ("water", .40), ("nitrogen", .25), ("co2", .10), ("noblegas", .05), ("volatile", .10), ("silicon", .10));
+
+        // name, real radius km, a AU, e, inclination deg
+        static readonly BeltDef[] defs =
+        {
+            new BeltDef { id = 100, key = "Outer Main Belt", prefix = "OMB-", au = 3.05, aMin = 2.83, aMax = 3.29, eMin = 0, eMax = 0.2, iMax = 20, mix = OuterMain,
+                smallCount = () => Plugin.SmallOuterMain.Value, named = new[] {
+                new Body("INTERAMNIA", 153, 3.06, 0.15, 17.3, OuterMain),
+                new Body("PATIENTIA", 113, 3.06, 0.07, 15.2, OuterMain),
+                new Body("DIOTIMA", 104, 3.07, 0.04, 11.2, OuterMain),
+                new Body("HERMIONE", 94, 3.45, 0.13, 7.6, OuterMain),
+                new Body("ALAUDA", 97, 3.19, 0.02, 20.6, OuterMain) } },
+            new BeltDef { id = 101, key = "Centaurs", prefix = "CEN-", au = 15, aMin = 6, aMax = 28, eMin = 0.2, eMax = 0.6, iMax = 30, mix = Centaur,
+                smallCount = () => Plugin.SmallCentaurs.Value, named = new[] {
+                new Body("CHARIKLO", 125, 15.8, 0.17, 23.4, Centaur),
+                new Body("CHIRON", 105, 13.6, 0.38, 6.9, Centaur),
+                new Body("BIENOR", 100, 16.5, 0.20, 20.8, Centaur),
+                new Body("PHOLUS", 95, 20.4, 0.57, 24.7, Centaur),
+                new Body("ASBOLUS", 42, 18.0, 0.62, 17.6, Centaur),
+                new Body("HYLONOME", 37, 25.2, 0.25, 4.1, Centaur),
+                new Body("ECHECLUS", 32, 10.7, 0.46, 4.3, Centaur),
+                new Body("NESSUS", 30, 24.6, 0.52, 15.6, Centaur) } },
+            new BeltDef { id = 102, key = "CelestialBodiesNames.KuiperBelt", prefix = "KBO-", au = 40, aMin = 31, aMax = 50, eMin = 0, eMax = 0.25, iMax = 30, mix = Kuiper,
+                smallCount = () => Plugin.SmallKuiper.Value, named = new[] {
+                new Body("ORCUS", 455, 39.4, 0.22, 20.6, Kuiper),
+                new Body("SALACIA", 423, 42.2, 0.10, 23.9, Kuiper),
+                new Body("2002 MS4", 400, 41.9, 0.14, 17.7, Kuiper),
+                new Body("VARDA", 370, 45.5, 0.14, 21.5, Kuiper),
+                new Body("IXION", 355, 39.6, 0.24, 19.6, Kuiper),
+                new Body("VARUNA", 340, 42.9, 0.05, 17.2, Kuiper),
+                new Body("HUYA", 203, 39.2, 0.28, 15.5, Kuiper),
+                new Body("ARROKOTH", 18, 44.6, 0.04, 2.4, Kuiper) } },
+        };
+
+        static object mgr;
+        static Traverse tm;
+        internal static bool loading, sawLoad;
+        internal static float readyAt = -1, firstSeen = -1;
+
+        internal static object Manager()
+        {
+            var t = typeof(Manager.ObjectInfoManager);
+            var p = AccessTools.Property(t.BaseType, "Instance");
+            return p == null ? null : p.GetValue(null, null);
+        }
+
+        static List<ObjectInfo> All() { return tm.Field("allObjectInfos").GetValue<List<ObjectInfo>>(); }
+        static IList Groups() { return tm.Field("allObjectInfosGroups").GetValue() as IList; }
+
+        internal static bool IsOurs(ObjectInfo o, out BeltDef def)
+        {
+            def = null;
+            if (o == null || o.idTranslation == null) return false;
+            foreach (var d in defs)
+                if (o.idTranslation.StartsWith(d.prefix) || d.named.Any(b => b.name == o.idTranslation)) { def = d; return true; }
+            return false;
+        }
+
+        // Adds the three groups to the game's group list (needed before a save loads: GetGroupByID, search window).
+        internal static void EnsureGroups(object manager)
+        {
+            if (manager == null) return;
+            mgr = manager; tm = Traverse.Create(manager);
+            var groups = Groups();
+            if (groups == null) return;
+            ObjectInfoGroups template = null;
+            foreach (ObjectInfoGroups g in groups) if (g != null && g.GetID() == SaveGroupId) template = g;
+            foreach (var d in defs)
+            {
+                if (d.group != null && groups.Contains(d.group)) continue;
+                var go = new GameObject("OuterBelts_" + d.id);
+                if (template != null) go.transform.SetParent(template.transform.parent, false);
+                var g = go.AddComponent<ObjectInfoGroups>();
+                var tg = Traverse.Create(g);
+                tg.Field("auValue").SetValue(d.au);
+                tg.Field("objectInGroup").SetValue(new List<ObjectInfo>());
+                tg.Field("translateID").SetValue(d.key);
+                tg.Field("idObjectInfoGroups").SetValue(d.id);
+                tg.Field("isParentSpawnRandomAsteroid").SetValue(false);   // keep the game's own respawns out
+                tg.Field("spawnAsteroidIfOtherMoreThan15").SetValue(false);
+                if (template != null) tg.Field("imagePlanetUI").SetValue(Traverse.Create(template).Field("imagePlanetUI").GetValue());
+                d.group = g;
+                groups.Add(g);
+                Plugin.Log.LogInfo("Added group " + d.id + " " + g.ObjectName + " at " + d.au + " AU");
+            }
+        }
+
+        // Called every 5 s: once the game is loaded (or a new game has run a while), create what is missing.
+        internal static void Tick()
+        {
+            var m = Manager();
+            if (m == null) { firstSeen = -1; return; }
+            EnsureGroups(m);
+            var all = All();
+            if (all == null || all.Count < 50 || loading) return;
+            if (firstSeen < 0) firstSeen = Time.realtimeSinceStartup;
+            bool ready = sawLoad ? Time.realtimeSinceStartup >= readyAt : Time.realtimeSinceStartup - firstSeen > 60f;
+            if (!ready) return;
+            Regroup();
+            if (Plugin.Populate.Value) Fill();
+        }
+
+        // Asteroids are saved under the game's Outer Belt; move ours back into their own groups.
+        internal static void Regroup()
+        {
+            int moved = 0;
+            foreach (var o in All())
+            {
+                BeltDef d;
+                if (!IsOurs(o, out d) || d.group == null || o.parentObjectInfoGropup == d.group) continue;
+                var old = o.parentObjectInfoGropup;
+                if (old != null) Traverse.Create(old).Field("objectInGroup").GetValue<List<ObjectInfo>>().Remove(o);
+                o.parentObjectInfoGropup = d.group;
+                var list = Traverse.Create(d.group).Field("objectInGroup").GetValue<List<ObjectInfo>>();
+                if (!list.Contains(o)) list.Add(o);
+                moved++;
+            }
+            if (moved > 0) Plugin.Log.LogInfo("Moved " + moved + " asteroids into the Outer Belts groups");
+        }
+
+        static readonly System.Random rng = new System.Random();
+        static double R(double a, double b) { return a + rng.NextDouble() * (b - a); }
+
+        static void Fill()
+        {
+            var all = All();
+            var subTypes = (tm.Field("asteroidSubTypeNeedIfNotSpawn").GetValue() as IEnumerable).Cast<ObjectSubType>().ToList();
+            int made = 0;
+            foreach (var d in defs)
+            {
+                if (d.group == null) continue;
+                foreach (var b in d.named)
+                {
+                    if (all.Any(o => o != null && o.idTranslation == b.name)) continue;   // exists, or was destroyed: never recreated
+                    var total = Math.Min(b.radiusKm * Plugin.PerKmRadius.Value, Plugin.MaxDeposits.Value);
+                    if (Create(d, b.name, b.a, b.e, b.i, b.mix, total, subTypes)) made++;
+                }
+                int alive = all.Count(o => o != null && o.idTranslation != null && o.idTranslation.StartsWith(d.prefix) && !o.IsInGameDestroy);
+                int ever = all.Count(o => o != null && o.idTranslation != null && o.idTranslation.StartsWith(d.prefix));
+                int want = d.smallCount();
+                int need = Plugin.RefillSmall.Value ? want - alive : want - ever;
+                for (int k = 0; k < need; k++)
+                {
+                    string name;
+                    do name = d.prefix + rng.Next(1000, 9999); while (all.Any(o => o != null && o.idTranslation == name));
+                    if (Create(d, name, R(d.aMin, d.aMax), R(d.eMin, d.eMax), R(0, d.iMax), d.mix, R(30000, 150000), subTypes)) made++;
+                }
+            }
+            if (made > 0) Plugin.Log.LogInfo("Created " + made + " asteroids in the Outer Belts groups");
+        }
+
+        static readonly MethodInfo create = AccessTools.Method(typeof(Manager.ObjectInfoManager), "CreateDynamicAsteroid");
+        static readonly MethodInfo addDeposit = AccessTools.Method(typeof(ObjectInfo), "AddDeposit");
+        static readonly MethodInfo removeDeposit = AccessTools.Method(typeof(ObjectInfo), "RemoveDeposit");
+
+        static bool Create(BeltDef d, string name, double a, double e, double inc, Mix mix, double total, List<ObjectSubType> subTypes)
+        {
+            try
+            {
+                var st = subTypes.FirstOrDefault(s => s != null && s.ID == mix.subType) ?? subTypes.FirstOrDefault();
+                if (create == null || st == null) { if (warned++ < 3) Plugin.Log.LogWarning("CreateDynamicAsteroid or sub-type not found (game updated?)"); return false; }
+                var given = new Manager.ObjectInfoManager.AsteroidRandomCreateDynamicData();
+                var tg = Traverse.Create(given);
+                tg.Field("aRandom").SetValue((float)(a / d.au));
+                tg.Field("eccRandom").SetValue((float)e);
+                tg.Field("pRandom").SetValue((float)(1 - e));                 // perihelion = a (1 - e)
+                tg.Field("omega_ucRandom").SetValue((float)R(0, 360));
+                tg.Field("omega_lcRandom").SetValue((float)R(0, 360));
+                tg.Field("inclinationRandom").SetValue((float)inc);
+                tg.Field("massRandom").SetValue(-9);
+                tg.Field("nameAsteroid").SetValue(name);
+                var args = new object[] { d.group, st, null, given, -1 };
+                var o = create.Invoke(mgr, args) as ObjectInfo;
+                if (o == null) { Plugin.Log.LogWarning("Could not create " + name); return false; }
+                SetDeposits(o, mix, total);
+                Plugin.Log.LogInfo(string.Format("Created {0} in {1}: a {2:0.##} AU, e {3:0.##}, i {4:0.#}°, deposits {5:N0} t", name, d.group.ObjectName, a, e, inc, total));
+                return true;
+            }
+            catch (Exception ex) { if (warned++ < 3) Plugin.Log.LogWarning("Create " + name + " failed: " + ex); return false; }
+        }
+
+        static void SetDeposits(ObjectInfo o, Mix mix, double total)
+        {
+            var rows = o.ListRowResourcesData;
+            if (rows != null) foreach (var r in rows.ToList()) removeDeposit.Invoke(o, new object[] { r });
+            var defsByName = Resources.FindObjectsOfTypeAll<ResourceDefinition>().ToDictionary(r => r.name, r => r);
+            foreach (var p in mix.parts)
+            {
+                ResourceDefinition rd;
+                if (!defsByName.TryGetValue("id_resource_" + p.res, out rd)) continue;
+                var row = new RowResourcesData();
+                row.ResourcesType = rd;
+                row.ResourceState = RowResourcesData.EResourceState.Solid;
+                row.MiningFactor = (float)R(0.2, 0.5);
+                row.Value = total * p.share * R(0.85, 1.15);
+                var ids = new ResourceDefinitionIDSave(); ids.id = rd.ID; row.resourceTypeIDSave = ids;
+                addDeposit.Invoke(o, new object[] { row, true });
+            }
+        }
+
+        // Saves: file our asteroids under the game's Outer Belt with the same orbit, so the save loads without the mod.
+        internal static void RewriteSaveEntries()
+        {
+            if (tm == null) return;
+            var change = tm.Field("inGameChangeSystemData").GetValue();
+            var list = change == null ? null : Traverse.Create(change).Field("listCreatedObject").GetValue() as IEnumerable;
+            if (list == null) return;
+            int n = 0;
+            foreach (var entry in list)
+            {
+                var te = Traverse.Create(entry);
+                int parent = te.Field("parentID").GetValue<int>();
+                var d = defs.FirstOrDefault(x => x.id == parent);
+                if (d == null) continue;
+                var data = te.Field("asteroidRandomCreateDynamicData").GetValue();
+                if (data != null)
+                {
+                    var td = Traverse.Create(data);
+                    td.Field("aRandom").SetValue((float)(td.Field("aRandom").GetValue<float>() * d.au / 3.0));
+                }
+                te.Field("parentID").SetValue(SaveGroupId);
+                n++;
+            }
+            if (n > 0) Plugin.Log.LogInfo("Filed " + n + " Outer Belts asteroids under Outer Belt for the save");
+        }
+    }
+
+    [HarmonyPatch(typeof(Manager.ObjectInfoManager), "Awake")]
+    static class AwakePatch { static void Postfix(Manager.ObjectInfoManager __instance) { try { Belts.EnsureGroups(__instance); } catch (Exception e) { Plugin.Log.LogWarning("groups at start: " + e.Message); } } }
+
+    [HarmonyPatch(typeof(Manager.ObjectInfoManager), "BeforeLoadState")]
+    static class BeforeLoadPatch { static void Prefix(Manager.ObjectInfoManager __instance) { Belts.loading = true; Belts.sawLoad = true; try { Belts.EnsureGroups(__instance); } catch { } } }
+
+    [HarmonyPatch(typeof(Manager.ObjectInfoManager), "AfterLoadState")]
+    static class AfterLoadPatch { static void Postfix() { Belts.loading = false; Belts.readyAt = Time.realtimeSinceStartup + 10f; } }
+
+    [HarmonyPatch(typeof(Manager.ObjectInfoManager), "InjectIntoSaveGameData")]
+    static class SavePatch
+    {
+        static void Prefix() { try { Belts.RewriteSaveEntries(); } catch (Exception e) { Plugin.Log.LogWarning("save rewrite failed: " + e.Message); } }
+    }
+
+    // Keep our hand-set deposits: the game re-rolls deposits from the sub-type when an asteroid starts up.
+    [HarmonyPatch(typeof(ObjectInfo), "ResourcesRandomization")]
+    static class NoRerollPatch
+    {
+        static bool Prefix(ObjectInfo __instance)
+        {
+            BeltDef d;
+            return !Belts.IsOurs(__instance, out d);
+        }
+    }
+}
