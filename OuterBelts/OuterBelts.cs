@@ -28,7 +28,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.7.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.8.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -44,9 +44,9 @@ namespace OuterBelts
             Populate = Config.Bind("General", "Populate", true, "Create the named bodies and small asteroids of the new groups when a game is loaded or started.");
             RefillSmall = Config.Bind("General", "RefillSmall", true, "When small asteroids of a group are destroyed (impacts), new ones are found to keep the count. Named bodies never come back.");
             NamedKnown = Config.Bind("General", "NamedBodiesKnown", true, "Named bodies (Orcus, Chiron, Interamnia, ...) are already known to every company, like Ceres. Small ones must be found by observatories, like the game's own new asteroids.");
-            SmallOuterMain = Config.Bind("Counts", "OuterMainBelt", 15, "Small random asteroids in the Outer Main Belt.");
-            SmallCentaurs = Config.Bind("Counts", "Centaurs", 12, "Small random Centaurs.");
-            SmallKuiper = Config.Bind("Counts", "KuiperBelt", 12, "Small random Kuiper Belt objects.");
+            SmallOuterMain = Config.Bind("Counts", "OuterMainBeltTotal", 10, "Objects kept in the Outer Main Belt: named bodies plus small random ones to make up the total.");
+            SmallCentaurs = Config.Bind("Counts", "CentaursTotal", 10, "Objects kept among the Centaurs: named bodies plus small random ones to make up the total.");
+            SmallKuiper = Config.Bind("Counts", "KuiperBeltTotal", 10, "Objects kept in the Kuiper Belt: named bodies plus small random ones to make up the total.");
             PerKmRadius = Config.Bind("Scale", "DepositsPerKmRadius", 17900.0, "Total deposits (t) of a named body per km of its real radius. The game's own big bodies use about 17,900 (Ceres 470 km = 8.4 Mt).");
 RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodies at least this big (real radius, km) use the game's Ceres model instead of a lumpy asteroid. 0 = off.");
             MaxDeposits = Config.Bind("Scale", "MaxDeposits", 8.4e6, "Cap on a named body's total deposits (t). Default = Ceres.");
@@ -340,9 +340,9 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                     var total = Math.Min(b.radiusKm * Plugin.PerKmRadius.Value, Plugin.MaxDeposits.Value);
                     if (Create(d, b.name, b.a, b.e, b.i, b.mix, total, subTypes)) made++; else return;
                 }
-                int alive = all.Count(o => o != null && o.idTranslation != null && o.idTranslation.StartsWith(d.prefix) && !o.IsInGameDestroy);
-                int ever = all.Count(o => o != null && o.idTranslation != null && o.idTranslation.StartsWith(d.prefix));
-                int want = d.smallCount();
+                BeltDef dd; int alive = all.Count(o => o != null && !o.IsInGameDestroy && IsOurs(o, out dd) && dd == d);
+                int ever = all.Count(o => o != null && IsOurs(o, out dd) && dd == d);
+                int want = d.smallCount();   // total for the group, named included
                 int need = Plugin.RefillSmall.Value ? want - alive : want - ever;
                 for (int k = 0; k < need; k++)
                 {
