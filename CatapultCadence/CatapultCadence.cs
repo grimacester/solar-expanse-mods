@@ -1,0 +1,291 @@
+﻿// Catapult Cadence
+// A magnetic catapult on a cyclic route fires one pod and then sits idle until that pod lands, which is
+// about once a year on an asteroid -> Mars run. With this mod each catapult route can fire again 30 days
+// (configurable) after its last shot: the pod in flight is released from the route and flies on as an
+// ordinary one-off mission, and the route moves to a fresh pod from the same catapult, which plans its next
+// shot as usual. Each pod is a real ship, drawn on the map and delivered by the game when it lands.
+// Released pods' paths are hidden from every map layer by default (setting PodLayer: Hidden, Missions or
+// Cyclic). Only the player's catapults; at most MaxPodsPerCatapult pods in flight per site.
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using BepInEx;
+using BepInEx.Configuration;
+using BepInEx.Logging;
+using HarmonyLib;
+using UnityEngine;
+using Game;
+using Game.Info;
+using Game.ObjectInfoDataScripts;
+using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
+using Game.VisualizationScripts;
+using Game.UI.Windows.Elements.PlanMissionElements;
+using Data.ScriptableObject;
+using CustomUpdate;
+
+namespace CatapultCadence
+{
+    public enum PodLayerChoice { Missions, Hidden, Cyclic }
+
+    [BepInPlugin("com.grimacester.solarexpanse.catapultcadence", "Catapult Cadence", "2.2.0")]
+    public class Plugin : BaseUnityPlugin
+    {
+        internal static ManualLogSource Log;
+        internal static ConfigEntry<bool> Enabled;
+        internal static ConfigEntry<float> CooldownDays;
+        internal static ConfigEntry<int> MaxPods;
+        internal static ConfigEntry<PodLayerChoice> PodLayer;
+        internal static ConfigEntry<bool> LaunchSoonest;
+        internal const int PoolBase = 1000;   // pod indices from here up never clash with real catapult units
+        DateTime? lastScan;
+
+        void Awake()
+        {
+            Log = Logger;
+            Enabled = Config.Bind("General", "Enabled", true, "Let cyclic catapult routes fire again after the cooldown, using extra pods.");
+            CooldownDays = Config.Bind("General", "CooldownDays", 30f, "Days after a shot before the route may fire again.");
+            MaxPods = Config.Bind("General", "MaxPodsPerCatapult", 24, "Most released pods in flight at once from one catapult site.");
+            PodLayer = Config.Bind("General", "PodLayer", PodLayerChoice.Hidden, "Map layer for released pods' paths: Hidden (default), Missions (normal mission layer), or Cyclic (vanilla).");
+            LaunchSoonest = Config.Bind("General", "LaunchSoonest", true, "Catapults launch on the soonest date instead of waiting for the cheapest window (they burn no fuel). Within the first CooldownDays a later date that arrives sooner wins; the route still fires again CooldownDays after planning.");
+            new Harmony("com.grimacester.solarexpanse.catapultcadence").PatchAll();
+            Log.LogInfo("Catapult Cadence active");
+        }
+
+        internal static DateTime? Now()
+        {
+            try
+            {
+                if (MonoBehaviourSingleton<Manager.TimeController>.InstanceIsNull) return null;
+                return MonoBehaviourSingleton<Manager.TimeController>.Instance.CurrentTime;
+            }
+            catch { return null; }
+        }
+
+        void Update()
+        {
+            if (!Enabled.Value) return;
+            if (MonoBehaviourSingleton<CycleMissionManager>.InstanceIsNull) return;
+            var now = Now(); if (now == null) return;
+            if (lastScan.HasValue && Math.Abs((now.Value - lastScan.Value).TotalHours) < 12) return;
+            lastScan = now;
+            try { Cadence.Scan(now.Value); }
+            catch (Exception e) { Log.LogError("Catapult scan failed: " + e); }
+        }
+    }
+
+    internal static class Cadence
+    {
+        static readonly AccessTools.FieldRef<Spacecraft, DateTime> fLaunch = AccessTools.FieldRefAccess<Spacecraft, DateTime>("launchTime");
+        static readonly AccessTools.FieldRef<Spacecraft, TrajectoryObject> fTraj = AccessTools.FieldRefAccess<Spacecraft, TrajectoryObject>("trajectoryObject");
+        static readonly AccessTools.FieldRef<CycleMissionManager, Dictionary<Spacecraft, CycleMissionsData>> fSC2D =
+            AccessTools.FieldRefAccess<CycleMissionManager, Dictionary<Spacecraft, CycleMissionsData>>("SCtoCycleMissionsData");
+        static readonly AccessTools.FieldRef<CycleMissionManager, Dictionary<Company, List<CycleMissionManager.PMMissionParameterCyclicalDataSave>>> fSaves =
+            AccessTools.FieldRefAccess<CycleMissionManager, Dictionary<Company, List<CycleMissionManager.PMMissionParameterCyclicalDataSave>>>("dictionaryMission");
+        static readonly AccessTools.FieldRef<ObjectInfoData, Dictionary<ObjectInfoData.FacilityIntTuple, Spacecraft>> fFakes =
+            AccessTools.FieldRefAccess<ObjectInfoData, Dictionary<ObjectInfoData.FacilityIntTuple, Spacecraft>>("fakeSCFromFacilityList");
+        static readonly AccessTools.FieldRef<CycleMissionsData, List<ISpacecraftInfo>> fListSC = AccessTools.FieldRefAccess<CycleMissionsData, List<ISpacecraftInfo>>("listSC");
+        internal static readonly MethodInfo mGetFake = AccessTools.Method(typeof(ObjectInfoData), "GetFakeSCFromFacility");
+        static readonly HashSet<int> warnedFull = new HashSet<int>();
+        // days a route's pod waited after planning for a faster trip; the route's next shot comes that much sooner
+        internal static readonly Dictionary<Spacecraft, double> Waits = new Dictionary<Spacecraft, double>();
+
+        internal static bool IsPlayerCatapult(Spacecraft sc)
+        {
+            if (sc == null || sc.spacecraftType == null || !sc.spacecraftType.MagneticCatapult) return false;
+            var co = sc.GetCompany();
+            return co != null && co.IsPlayer;
+        }
+
+        internal static Spacecraft MintFake(ObjectInfoData data, Facility f, int index, SpacecraftType type)
+        {
+            var key = new ObjectInfoData.FacilityIntTuple { facility = f, i = index };
+            return mGetFake.Invoke(data, new object[] { key, type }) as Spacecraft;
+        }
+
+        internal static void Scan(DateTime now)
+        {
+            var mgr = MonoBehaviourSingleton<CycleMissionManager>.Instance;
+            var routes = fSC2D(mgr);
+            if (routes == null) return;
+            foreach (var kv in routes.ToList())
+            {
+                var sc = kv.Key; var d = kv.Value;
+                if (sc == null || d == null || !IsPlayerCatapult(sc)) continue;
+                if (sc.CurrentPhase != Spacecraft.EPhase.Fly) continue;
+                double waited; Waits.TryGetValue(sc, out waited);
+                if ((now - fLaunch(sc)).TotalDays < Math.Max(1, Plugin.CooldownDays.Value - waited)) continue;
+                var traj = fTraj(sc);
+                if (traj == null || (traj.EndDate - now).TotalDays < 2) continue;   // about to land anyway
+                Handoff(mgr, routes, sc, d);
+                Waits.Remove(sc);
+            }
+
+            // keep released pods off the cyclic layer (also after a reload)
+            if (Plugin.PodLayer.Value == PodLayerChoice.Cyclic || ShipManager.Instance == null) return;
+            var ships = ShipManager.Instance.ListAllSpaceShip;
+            if (ships == null) return;
+            foreach (var sc in ships)
+                if (IsPlayerCatapult(sc) && sc.CurrentPhase == Spacecraft.EPhase.Fly && !routes.ContainsKey(sc)) SetPodLayer(sc);
+        }
+
+        // a layer bit no map toggle ever turns on (None would show on every layer)
+        static readonly Manager.LabelsManager.ELayerLabel NeverShown = (Manager.LabelsManager.ELayerLabel)(1 << 30);
+
+        static void SetPodLayer(Spacecraft sc)
+        {
+            var traj = fTraj(sc); if (traj == null) return;
+            var want = Plugin.PodLayer.Value == PodLayerChoice.Hidden ? NeverShown : Manager.LabelsManager.ELayerLabel.TrajectoryMission;
+            if (traj.LayerLabel != want) traj.LayerLabel = want;
+        }
+
+        static void Handoff(CycleMissionManager mgr, Dictionary<Spacecraft, CycleMissionsData> routes, Spacecraft old, CycleMissionsData d)
+        {
+            var site = d.A; var co = old.GetCompany();
+            if (site == null) return;
+            var data = site.GetObjectInfoData(co);
+            var fakes = data != null ? fFakes(data) : null;
+            if (fakes == null) return;
+            Facility f = null;
+            foreach (var kv in fakes) if (kv.Value == old) { f = kv.Key.facility; break; }
+            if (f == null) { Plugin.Log.LogWarning("Catapult route at " + site.ObjectName + ": launcher not found, left as is"); return; }
+
+            Spacecraft next = null; int top = Plugin.PoolBase - 1, busy = 0;
+            foreach (var kv in fakes)
+            {
+                if (kv.Key.facility != f || kv.Key.i < Plugin.PoolBase || kv.Value == null) continue;
+                top = Math.Max(top, kv.Key.i);
+                if (routes.ContainsKey(kv.Value)) continue;
+                if (next == null && kv.Value.IsReadyToPlan()) next = kv.Value; else busy++;
+            }
+            if (next == null)
+            {
+                if (busy >= Plugin.MaxPods.Value)
+                {
+                    if (warnedFull.Add(site.id)) Plugin.Log.LogWarning("Catapult at " + site.ObjectName + ": " + busy + " pods already in flight (MaxPodsPerCatapult), route waits");
+                    return;
+                }
+                next = MintFake(data, f, top + 1, old.spacecraftType);
+            }
+            if (next == null || !next.IsReadyToPlan()) { Plugin.Log.LogWarning("Catapult at " + site.ObjectName + ": no free pod, route waits"); return; }
+            warnedFull.Remove(site.id);
+
+            // move the route to the new pod
+            routes.Remove(old);
+            routes[next] = d;
+            var saves = fSaves(mgr);
+            if (saves != null && co != null && saves.TryGetValue(co, out var list))
+                foreach (var e in list)
+                    if (e != null && (e.cycleMissionsData == d || e.scID == old.ID))
+                    {
+                        e.scID = next.ID;
+                        e.scTypeFacilityQuantityIndex = next.FacilityQuantityIndex;
+                        if (e.scIDList != null) for (int i = 0; i < e.scIDList.Count; i++) if (e.scIDList[i] == old.ID) e.scIDList[i] = next.ID;
+                    }
+            var ls = fListSC(d);
+            if (ls != null) for (int i = 0; i < ls.Count; i++) if (ReferenceEquals(ls[i], old) && next is ISpacecraftInfo ni) ls[i] = ni;
+            if (next.CraftCyclicalMissionController != null) next.CraftCyclicalMissionController.CycleMissionPlanFlyWas = false;
+            if (Plugin.PodLayer.Value != PodLayerChoice.Cyclic) SetPodLayer(old);
+
+            var traj = fTraj(old);
+            Plugin.Log.LogInfo("Catapult " + site.ObjectName + " -> " + (d.B != null ? d.B.ObjectName : "?") + ": pod #" + old.ID + " flies on (arrives " +
+                (traj != null ? traj.EndDate.ToString("yyyy-MM-dd") : "?") + "), route continues with pod #" + next.ID + " (slot " + next.FacilityQuantityIndex + ")");
+        }
+    }
+
+    // a saved route or pod in flight that uses an extra pod slot must find its ship again on load
+    [HarmonyPatch(typeof(ObjectInfoData), "GetSpaceraftFromFacility")]
+    static class PodSlotPatch
+    {
+        static readonly AccessTools.FieldRef<ObjectInfoData, Company> fCompany = AccessTools.FieldRefAccess<ObjectInfoData, Company>("company");
+        static readonly AccessTools.FieldRef<ObjectInfoData, List<Facility>> fFacilities = AccessTools.FieldRefAccess<ObjectInfoData, List<Facility>>("listFacility");
+        static void Postfix(ObjectInfoData __instance, string __0, int __1, ref Spacecraft __result)
+        {
+            if (__result != null || __1 < Plugin.PoolBase || string.IsNullOrEmpty(__0)) return;
+            try
+            {
+                var type = SerializedMonoBehaviourSingleton<Manager.AllScriptableObjectManager>.Instance.AllSpacecraftType.GetByID(__0);
+                if (type == null) return;
+                var owner = __instance.ObjectInfo.GetObjectInfoData(fCompany(__instance));
+                foreach (var fac in fFacilities(owner))
+                {
+                    var fb = fac as FacilityBonus;
+                    if (fb == null || fb.BonusData == null || fb.BonusData.fakeSCId != __0) continue;
+                    var sc = Cadence.MintFake(__instance, fac, __1, type);
+                    if (sc != null && sc.IsReadyToPlan()) { __result = sc; return; }
+                }
+            }
+            catch (Exception e) { Plugin.Log.LogError("Pod slot lookup failed: " + e); }
+        }
+    }
+
+    // 2.1.0: a catapult burns no fuel, so waiting for the cheapest window gains nothing. When the planner
+    // (by hand or in the background for a cyclic route) lays out a catapult launch, pick the soonest
+    // departure on the plot and, for that day, the least-energy path. The game's own pick waited for the
+    // next minimum-energy window (Lutetia -> Mars: about every 3.7 years).
+    [HarmonyPatch(typeof(Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements.DeltaVPicker), "MyInit")]
+    static class SoonestPatch
+    {
+        static readonly AccessTools.FieldRef<Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements.DeltaVPicker, DataGrid> fGrid =
+            AccessTools.FieldRefAccess<Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements.DeltaVPicker, DataGrid>("dataGrid");
+        static int logged;
+
+        // __0 isPlayer, __1 randomBestOption, __4 mission parameter
+        static void Postfix(Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements.DeltaVPicker __instance, bool __0, bool __1, PMMissionParameter __4)
+        {
+            if (!Plugin.Enabled.Value || !Plugin.LaunchSoonest.Value || !__0 || __1 || __4 == null || __instance == null) return;
+            try
+            {
+                var sc = __4.SC; var type = sc != null ? sc.GetTypeSpaceCraft() : null;
+                if (type == null || !type.MagneticCatapult || __4.OrbitCase) return;
+                var grid = fGrid(__instance); if (grid == null) return;
+                int nx = grid.xIntervals + 1, ny = grid.yIntervals + 1;
+                float gi = __instance.MinI, gj = __instance.MinJ;
+                var before = __4.DepartureTimeDate;
+                // earliest departure first, then any departure within the first CooldownDays that arrives sooner
+                DateTime d0 = DateTime.MinValue, bestArr = DateTime.MaxValue, bestDep = DateTime.MinValue;
+                int bi = -1, bj = -1;
+                for (int i = 0; i < nx; i++)
+                {
+                    int cj = -1; double cv = double.MaxValue;
+                    for (int j = 0; j < ny; j++)
+                    {
+                        double v = grid.GetData(i, j);
+                        if (double.IsNaN(v) || double.IsInfinity(v) || v <= 0) continue;
+                        if (v < cv) { cv = v; cj = j; }
+                    }
+                    if (cj < 0) continue;
+                    __instance.SetPosition(i, cj);
+                    var dep = __4.DepartureTimeDate; var arr = __4.Arrival;
+                    if (arr <= dep) continue;
+                    if (bi < 0) d0 = dep;
+                    else if ((dep - d0).TotalDays > Plugin.CooldownDays.Value) break;
+                    if (arr < bestArr) { bestArr = arr; bestDep = dep; bi = i; bj = cj; }
+                }
+                if (bi >= 0)
+                {
+                    __instance.SetPosition(bi, bj);
+                    double wait = Math.Max(0, (bestDep - d0).TotalDays);
+                    var ship = sc as Spacecraft;
+                    if (ship != null) Cadence.Waits[ship] = wait;
+                    if (logged++ < 30) Plugin.Log.LogInfo("Catapult launch " + (__4.Start != null ? __4.Start.ObjectName : "?") + " -> " + (__4.Target != null ? __4.Target.ObjectName : "?") +
+                        ": leaves " + __4.DepartureTimeDate.ToString("yyyy-MM-dd") + (wait >= 1 ? " (waited " + Math.Round(wait) + " days for a faster trip)" : "") +
+                        ", cheapest window was " + before.ToString("yyyy-MM-dd") + ", arrives " + __4.Arrival.ToString("yyyy-MM-dd"));
+                    return;
+                }
+                __instance.SetPosition(gi, gj);   // nothing usable: keep the game's pick
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("Soonest catapult launch skipped: " + e.Message); }
+        }
+    }
+
+    // released pods land quietly (no popup every month); the cargo is delivered as normal
+    [HarmonyPatch(typeof(Spacecraft), "ShowNotificationLand")]
+    static class QuietLandPatch
+    {
+        static bool Prefix(Spacecraft __instance)
+        {
+            return !(Plugin.Enabled.Value && Cadence.IsPlayerCatapult(__instance) && __instance.FacilityQuantityIndex >= Plugin.PoolBase && __instance.CycleMissionsData == null);
+        }
+    }
+}
