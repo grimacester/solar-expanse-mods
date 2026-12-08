@@ -28,7 +28,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.14.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "0.14.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -424,7 +424,8 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                 double tt0 = Math.Max(0, Math.Min(1, (Math.Log(dep) - Math.Log(smallDep)) / (Math.Log(ceresDep) - Math.Log(smallDep))));
                 int target = (int)Math.Round(smallCount + tt0 * (bigCount - smallCount));
                 double m = MassFor(o, Math.Max(1, target));
-                if (m > 0) { o.NBody.mass = (float)m; massed.Add(o); n++; int got = -1; try { got = (int)howMuch.Invoke(o, new object[] { company, puller }); } catch (Exception e) { Plugin.Log.LogWarning("count check: " + e.InnerException?.Message); } Plugin.Log.LogInfo(string.Format("{0}: {1:N0} t -> target {2} {3}, mass {4:E2} (Mass {5:E2}), game now says {6}", o.idTranslation, dep, target, puller.name, m, o.Mass, got)); continue; }
+                if (m > 0) { double unit = o.NBody.mass != 0 ? o.Mass / o.NBody.mass : 1; if (unit <= 0 || double.IsNaN(unit) || double.IsInfinity(unit)) unit = 1; o.NBody.mass = (float)(m / unit);   // Mass = nBody.mass x a fixed unit factor (1e24)
+                     massed.Add(o); n++; int got = -1; try { got = (int)howMuch.Invoke(o, new object[] { company, puller }); } catch (Exception e) { Plugin.Log.LogWarning("count check: " + e.InnerException?.Message); } Plugin.Log.LogInfo(string.Format("{0}: {1:N0} t -> target {2} {3}, mass {4:E2} (Mass {5:E2}), game now says {6}", o.idTranslation, dep, target, puller.name, m, o.Mass, got)); continue; }
                 Plugin.Log.LogWarning("No push mass for " + o.idTranslation + "; kept the deposit-based mass");
                 // <= 150 kt: like the game's own asteroids; >= Ceres: Ceres's ratio; log-interpolated between.
                 double lo = Math.Log(150000), hi = Math.Log(Math.Max(ceresDep, 200000)), x = Math.Log(dep);
