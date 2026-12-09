@@ -28,7 +28,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.2.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.3.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -934,6 +934,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
     {
         static readonly AccessTools.FieldRef<ObjectInfo, List<RowResourcesData>> rowsField =
             AccessTools.FieldRefAccess<ObjectInfo, List<RowResourcesData>>("listRowResourcesData");
+        static readonly AccessTools.FieldRef<ObjectInfo, float?> diameterField = AccessTools.FieldRefAccess<ObjectInfo, float?>("diameter");
         static bool Prefix(ObjectInfo __instance)
         {
             try
@@ -941,7 +942,17 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                 BeltDef d;
                 if (!Belts.IsOurs(__instance, out d)) return true;
                 (Mix mix, double total) p;
-                if (Belts.pending.TryGetValue(__instance.idTranslation, out p))
+                bool isNew = Belts.pending.TryGetValue(__instance.idTranslation, out p);
+                // Set a diameter before deposits, as other mods (Planetary Resources) size deposits from it in their postfix.
+                // Named bodies: real size; small ones: from their deposits at the game's ~17,900 t per km of radius.
+                if (!diameterField(__instance).HasValue)
+                {
+                    var b = d.named.FirstOrDefault(x => x.name == __instance.idTranslation);
+                    double total = isNew ? p.total : (rowsField(__instance) ?? new List<RowResourcesData>()).Sum(x => x.Value);
+                    double rKm = b != null ? b.radiusKm : Math.Max(0.5, total / Plugin.PerKmRadius.Value);
+                    if (rKm > 0) diameterField(__instance) = (float)(2 * rKm);
+                }
+                if (isNew)
                 {
                     var rows = Belts.BuildRows(p.mix, p.total, __instance.idTranslation);
                     if (rows.Count == 0) return true;
