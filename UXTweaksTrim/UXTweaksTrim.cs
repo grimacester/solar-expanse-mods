@@ -1,10 +1,12 @@
-// UXTweaks Trim 1.6.0 - BepInEx 5 plugin for Solar Expanse.
+// UXTweaks Trim 1.6.1 - BepInEx 5 plugin for Solar Expanse.
 // Fixes for problems UXTweaks causes or leaves, in one place (bundled with the compatibility patches).
 // 1.6.0: SPACECRAFT / LAUNCH VEHICLES lists on a planet or station page ran down over the sections
 // below once 4+ ships were queued. UXTweaks lifts the lists' row cap (maxRows 1000), and a queue add
 // only refills the list (UIRocketList.SetData), which never lays the page out again. These two lists
 // now keep the game's own scrolling behaviour: up to ShipListVisibleRows rows, then a scrollbar, and
 // the page is laid out again whenever they change. See class ShipLists.
+// 1.6.1: 1.6.0 hooked only page layout (SetData is overloaded, so the hook threw and took the
+// UXTweaks hook with it), and the late-row resize grew the ship lists back to every row.
 // UXTweaks 1.4.0 has no config. This switches off its planet-page additions (SimpleTweaks'
 // FullCycle covers them) and keeps everything else, notably the "Delivered: ..." cargo line on
 // arrival notifications. It does this by skipping UXTweaks' own helper methods, so it works no
@@ -24,7 +26,7 @@ using Game.UI.Windows.Windows;
 
 namespace UXTweaksTrim
 {
-    [BepInPlugin("com.grimacester.solarexpanse.uxtweakstrim", "UXTweaks Trim", "1.6.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.uxtweakstrim", "UXTweaks Trim", "1.6.1")]
     [BepInDependency("com.mod.solarexpanse.uxtweaks", BepInDependency.DependencyFlags.HardDependency)]
     public class Plugin : BaseUnityPlugin
     {
@@ -76,7 +78,7 @@ namespace UXTweaksTrim
             int shipRows = Config.Bind("PlanetPage", "ShipListVisibleRows", 4, "Rows the SPACECRAFT and LAUNCH VEHICLES lists show before they scroll (3 or more; 0 = UXTweaks behaviour, show every row)").Value;
             bool shipLv = Config.Bind("PlanetPage", "ShipListIncludeLaunchVehicles", true, "Also make the LAUNCH VEHICLES list scroll the same way").Value;
             int shipHooks = shipRows > 0 ? ShipLists.Init(h, Logger, shipRows, shipLv) : 0;
-            Logger.LogInfo("UXTweaks Trim 1.6.0: maxPerRow=" + maxPerRow + ", cyclical=" + cyc + ", oneWay=" + one + ", listExpansion off=" + exp + ", resize on row change=" + resizeOn + ", ship lists " + (shipHooks > 0 ? Math.Max(3, shipRows) + " rows (" + shipHooks + " hooks)" : "off") + ", " + n + " UXTweaks features switched off");
+            Logger.LogInfo("UXTweaks Trim 1.6.1: maxPerRow=" + maxPerRow + ", cyclical=" + cyc + ", oneWay=" + one + ", listExpansion off=" + exp + ", resize on row change=" + resizeOn + ", ship lists " + (shipHooks > 0 ? Math.Max(3, shipRows) + " rows (" + shipHooks + " hooks)" : "off") + ", " + n + " UXTweaks features switched off");
         }
 
         int Off(Harmony h, HarmonyMethod skip, string type, string method)
@@ -191,6 +193,7 @@ namespace UXTweaksTrim
                 if (!scrollField.TryGetValue(mb.GetType(), out f)) { f = AccessTools.Field(mb.GetType(), "scrollView"); scrollField[mb.GetType()] = f; }
                 var sr = f != null ? f.GetValue(mb) as UnityEngine.UI.ScrollRect : null;
                 if (sr == null || sr.vertical || sr.content == null) continue;   // only lists UXTweaks expanded
+                if (ShipLists.IsShipList(mb)) continue;                          // 1.6.1: capped ship lists
                 var srt = sr.transform as RectTransform;
                 var view = sr.viewport != null ? sr.viewport : srt;
                 float content = Math.Max(sr.content.rect.height, UnityEngine.UI.LayoutUtility.GetPreferredHeight(sr.content));
@@ -289,22 +292,43 @@ namespace UXTweaksTrim
             if (fRocketList == null || fMaxRows == null || fRowHeight == null || fScroll == null || fCreatRows == null)
             { Log.LogWarning("Ship lists: game list fields not found (game updated?); left to UXTweaks"); return 0; }
             int n = 0;
+            // Each hook on its own, so one failure doesn't drop the others (1.6.0 lost two that way).
+            // Page laid out: after UXTweaks' own postfix on the same method.
             try
             {
-                // Page laid out: after UXTweaks' own postfix on the same method.
                 var rebuild = AccessTools.Method(typeof(ObjectInfoWindow), "RebuildLayout");
                 if (rebuild != null) { var hm = new HarmonyMethod(typeof(ShipLists).GetMethod("AfterRebuild", BindingFlags.Static | BindingFlags.NonPublic)); hm.after = new[] { "com.mod.solarexpanse.uxtweaks" }; h.Patch(rebuild, postfix: hm); n++; }
-                // List refilled (queue add / reorder / finished ship).
-                var setData = AccessTools.Method(typeof(Game.UI.Windows.Elements.ObjectInfoElements.UIRocketList), "SetData");
+            }
+            catch (Exception e) { Log.LogWarning("Ship lists: RebuildLayout hook failed: " + e.Message); }
+            // List refilled (queue add / reorder / finished ship). SetData is overloaded (UIRocketList's own
+            // List<StackedRowRocketData> version and the base UIList ones), so pick the one UIRocketList declares.
+            try
+            {
+                var rl = typeof(Game.UI.Windows.Elements.ObjectInfoElements.UIRocketList);
+                MethodInfo setData = null;
+                foreach (var m in rl.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                    if (m.Name == "SetData" && m.GetParameters().Length == 1) { setData = m; break; }
                 if (setData != null) { h.Patch(setData, postfix: new HarmonyMethod(typeof(ShipLists).GetMethod("AfterSetData", BindingFlags.Static | BindingFlags.NonPublic))); n++; }
-                // UXTweaks lifts the cap again (also when Plugin.Update re-runs its sizing): put it back.
+                else Log.LogWarning("Ship lists: UIRocketList.SetData not found (game updated?)");
+            }
+            catch (Exception e) { Log.LogWarning("Ship lists: SetData hook failed: " + e.Message); }
+            // UXTweaks lifts the cap again (also when Plugin.Update re-runs its sizing): put it back.
+            try
+            {
                 var t = AccessTools.TypeByName("SolarExpanseUXTweaks.Patches.ObjectInfoListExpansionPatch");
                 var expand = t == null ? null : AccessTools.Method(t, "ExpandList");
                 if (expand != null) { h.Patch(expand, postfix: new HarmonyMethod(typeof(ShipLists).GetMethod("AfterUxExpand", BindingFlags.Static | BindingFlags.NonPublic))); n++; }
                 else Log.LogWarning("Ship lists: UXTweaks ExpandList not found (UXTweaks updated?); using page hooks only");
             }
-            catch (Exception e) { Log.LogWarning("Ship lists: hook failed: " + e.Message); }
+            catch (Exception e) { Log.LogWarning("Ship lists: UXTweaks hook failed: " + e.Message); }
             return n;
+        }
+
+        // Plugin.FitToContent must leave the ship lists alone (it grew them back to every row).
+        internal static bool IsShipList(MonoBehaviour mb)
+        {
+            ObjectInfoWindow w;
+            return fRocketList != null && Ours(mb, out w);
         }
 
         static bool Ours(object list, out ObjectInfoWindow w)
