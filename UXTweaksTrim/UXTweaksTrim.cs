@@ -1,4 +1,10 @@
-// UXTweaks Trim 1.4.0 - BepInEx 5 plugin for Solar Expanse.
+// UXTweaks Trim 1.6.0 - BepInEx 5 plugin for Solar Expanse.
+// Fixes for problems UXTweaks causes or leaves, in one place (bundled with the compatibility patches).
+// 1.6.0: SPACECRAFT / LAUNCH VEHICLES lists on a planet or station page ran down over the sections
+// below once 4+ ships were queued. UXTweaks lifts the lists' row cap (maxRows 1000), and a queue add
+// only refills the list (UIRocketList.SetData), which never lays the page out again. These two lists
+// now keep the game's own scrolling behaviour: up to ShipListVisibleRows rows, then a scrollbar, and
+// the page is laid out again whenever they change. See class ShipLists.
 // UXTweaks 1.4.0 has no config. This switches off its planet-page additions (SimpleTweaks'
 // FullCycle covers them) and keeps everything else, notably the "Delivered: ..." cargo line on
 // arrival notifications. It does this by skipping UXTweaks' own helper methods, so it works no
@@ -18,7 +24,7 @@ using Game.UI.Windows.Windows;
 
 namespace UXTweaksTrim
 {
-    [BepInPlugin("com.grimacester.solarexpanse.uxtweakstrim", "UXTweaks Trim", "1.5.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.uxtweakstrim", "UXTweaks Trim", "1.6.0")]
     [BepInDependency("com.mod.solarexpanse.uxtweaks", BepInDependency.DependencyFlags.HardDependency)]
     public class Plugin : BaseUnityPlugin
     {
@@ -67,7 +73,10 @@ namespace UXTweaksTrim
             var rebuild = AccessTools.Method(typeof(ObjectInfoWindow), "RebuildLayout");
             if (rebuild != null && (resizeOn || maxPerRow > 0))
                 h.Patch(rebuild, postfix: new HarmonyMethod(typeof(Plugin).GetMethod("RebuildPost", BindingFlags.Static | BindingFlags.NonPublic)));
-            Logger.LogInfo("UXTweaks Trim 1.5.1: maxPerRow=" + maxPerRow + ", cyclical=" + cyc + ", oneWay=" + one + ", listExpansion off=" + exp + ", resize on row change=" + resizeOn + ", " + n + " UXTweaks features switched off");
+            int shipRows = Config.Bind("PlanetPage", "ShipListVisibleRows", 4, "Rows the SPACECRAFT and LAUNCH VEHICLES lists show before they scroll (3 or more; 0 = UXTweaks behaviour, show every row)").Value;
+            bool shipLv = Config.Bind("PlanetPage", "ShipListIncludeLaunchVehicles", true, "Also make the LAUNCH VEHICLES list scroll the same way").Value;
+            int shipHooks = shipRows > 0 ? ShipLists.Init(h, Logger, shipRows, shipLv) : 0;
+            Logger.LogInfo("UXTweaks Trim 1.6.0: maxPerRow=" + maxPerRow + ", cyclical=" + cyc + ", oneWay=" + one + ", listExpansion off=" + exp + ", resize on row change=" + resizeOn + ", ship lists " + (shipHooks > 0 ? Math.Max(3, shipRows) + " rows (" + shipHooks + " hooks)" : "off") + ", " + n + " UXTweaks features switched off");
         }
 
         int Off(Harmony h, HarmonyMethod skip, string type, string method)
@@ -246,5 +255,157 @@ namespace UXTweaksTrim
             }
         }
         int capLogs;
+    }
+
+    // 1.6.0: planet/station page SPACECRAFT and LAUNCH VEHICLES lists (ObjectInfoWindow.rocketList /
+    // launchVehicleList, both UIRocketList). Game: UIList.ConformSizeAndScrollbarsToVisibleContent sizes
+    // the list to min(maxRows, rows) x rowHeight; UXTweaks sets maxRows 1000 and scrolling off.
+    // UIRocketList.SetData re-lays out only the mission planner, so on the planet page the sections
+    // below stayed put while the list grew over them. Here: cap back to VisibleRows, scroll beyond,
+    // and lay the page out after every change.
+    static class ShipLists
+    {
+        static BepInEx.Logging.ManualLogSource Log;
+        static int cap;
+        static bool withLv;
+        static FieldInfo fRocketList, fLvList, fMaxRows, fRowHeight, fExpanded, fScroll, fCreatRows;
+        static int warned, applied, dumped;
+
+        internal static int Init(Harmony h, BepInEx.Logging.ManualLogSource log, int rows, bool lv)
+        {
+            Log = log; cap = Math.Max(3, rows); withLv = lv;
+            fRocketList = AccessTools.Field(typeof(ObjectInfoWindow), "rocketList");
+            fLvList = AccessTools.Field(typeof(ObjectInfoWindow), "launchVehicleList");
+            var b = typeof(Game.UI.Windows.Elements.ObjectInfoElements.UIRocketList).BaseType;
+            while (b != null && !(b.IsGenericType && b.GetGenericTypeDefinition().Name.StartsWith("UIList`"))) b = b.BaseType;
+            if (b != null)
+            {
+                fMaxRows = AccessTools.Field(b, "maxRows");
+                fRowHeight = AccessTools.Field(b, "rowHeight");
+                fExpanded = AccessTools.Field(b, "listViewExpanded");
+                fScroll = AccessTools.Field(b, "scrollView");
+                fCreatRows = AccessTools.Field(b, "creatRows");
+            }
+            if (fRocketList == null || fMaxRows == null || fRowHeight == null || fScroll == null || fCreatRows == null)
+            { Log.LogWarning("Ship lists: game list fields not found (game updated?); left to UXTweaks"); return 0; }
+            int n = 0;
+            try
+            {
+                // Page laid out: after UXTweaks' own postfix on the same method.
+                var rebuild = AccessTools.Method(typeof(ObjectInfoWindow), "RebuildLayout");
+                if (rebuild != null) { var hm = new HarmonyMethod(typeof(ShipLists).GetMethod("AfterRebuild", BindingFlags.Static | BindingFlags.NonPublic)); hm.after = new[] { "com.mod.solarexpanse.uxtweaks" }; h.Patch(rebuild, postfix: hm); n++; }
+                // List refilled (queue add / reorder / finished ship).
+                var setData = AccessTools.Method(typeof(Game.UI.Windows.Elements.ObjectInfoElements.UIRocketList), "SetData");
+                if (setData != null) { h.Patch(setData, postfix: new HarmonyMethod(typeof(ShipLists).GetMethod("AfterSetData", BindingFlags.Static | BindingFlags.NonPublic))); n++; }
+                // UXTweaks lifts the cap again (also when Plugin.Update re-runs its sizing): put it back.
+                var t = AccessTools.TypeByName("SolarExpanseUXTweaks.Patches.ObjectInfoListExpansionPatch");
+                var expand = t == null ? null : AccessTools.Method(t, "ExpandList");
+                if (expand != null) { h.Patch(expand, postfix: new HarmonyMethod(typeof(ShipLists).GetMethod("AfterUxExpand", BindingFlags.Static | BindingFlags.NonPublic))); n++; }
+                else Log.LogWarning("Ship lists: UXTweaks ExpandList not found (UXTweaks updated?); using page hooks only");
+            }
+            catch (Exception e) { Log.LogWarning("Ship lists: hook failed: " + e.Message); }
+            return n;
+        }
+
+        static bool Ours(object list, out ObjectInfoWindow w)
+        {
+            w = null;
+            var rl = list as Game.UI.Windows.Elements.ObjectInfoElements.UIRocketList;
+            if (rl == null) return false;
+            for (var p = rl.transform.parent; p != null && w == null; p = p.parent) w = p.GetComponent<ObjectInfoWindow>();
+            if (w == null) return false;   // mission planner lists stay as they are
+            if (ReferenceEquals(fRocketList.GetValue(w), rl)) return true;
+            return withLv && fLvList != null && ReferenceEquals(fLvList.GetValue(w), rl);
+        }
+
+        static void AfterRebuild(ObjectInfoWindow __instance)
+        {
+            try
+            {
+                if (__instance == null) return;
+                bool any = Cap(fRocketList.GetValue(__instance) as MonoBehaviour);
+                if (withLv && fLvList != null) any |= Cap(fLvList.GetValue(__instance) as MonoBehaviour);
+                if (any) Relayout(__instance);
+                if (dumped++ < 1) Dump(fRocketList.GetValue(__instance) as MonoBehaviour);
+            }
+            catch (Exception e) { if (warned++ < 3) Log.LogWarning("Ship lists: page layout skipped: " + e.Message); }
+        }
+
+        static void AfterSetData(MonoBehaviour __instance)
+        {
+            try { ObjectInfoWindow w; if (Ours(__instance, out w)) { Cap(__instance); Relayout(w); } }
+            catch (Exception e) { if (warned++ < 3) Log.LogWarning("Ship lists: list update skipped: " + e.Message); }
+        }
+
+        static void AfterUxExpand(MonoBehaviour __0)
+        {
+            try { ObjectInfoWindow w; if (Ours(__0, out w)) Cap(__0); }
+            catch (Exception e) { if (warned++ < 3) Log.LogWarning("Ship lists: re-cap skipped: " + e.Message); }
+        }
+
+        // The game's own formula: height = min(rows, maxRows) x rowHeight; scrollbar only when there are more.
+        static bool Cap(MonoBehaviour list)
+        {
+            if (list == null) return false;
+            var sr = fScroll.GetValue(list) as UnityEngine.UI.ScrollRect;
+            if (sr == null) return false;
+            int rows = 0;
+            float rowH = (float)fRowHeight.GetValue(list);
+            var created = fCreatRows.GetValue(list) as System.Collections.IEnumerable;
+            if (created != null)
+                foreach (var r in created)
+                {
+                    var c = r as Component;
+                    if (c == null || !c.gameObject.activeSelf) continue;
+                    rows++;
+                    var rt = c.transform as RectTransform;
+                    if (rowH <= 0f && rt != null && rt.rect.height > 0f) rowH = rt.rect.height;
+                }
+            fMaxRows.SetValue(list, cap);
+            if (fExpanded != null) fExpanded.SetValue(list, false);
+            bool scroll = rows > cap;
+            sr.vertical = scroll;
+            sr.horizontal = false;
+            if (sr.verticalScrollbar != null) sr.verticalScrollbar.gameObject.SetActive(scroll);
+            var srt = sr.transform as RectTransform;
+            if (srt == null || rowH <= 0f) return false;
+            float want = Math.Min(rows, cap) * rowH;
+            var le = sr.GetComponent<UnityEngine.UI.LayoutElement>();
+            if (le != null && le.preferredHeight >= 0f) le.preferredHeight = want;
+            if (Math.Abs(srt.rect.height - want) <= 0.5f) return false;
+            srt.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, want);
+            if (!scroll && sr.content != null) sr.content.anchoredPosition = new Vector2(sr.content.anchoredPosition.x, 0f);
+            if (applied++ < 10) Log.LogInfo("Ship list " + list.name + ": " + rows + " rows, showing " + Math.Min(rows, cap) + (scroll ? " (scrolls)" : "") + ", height " + want.ToString("0") + " px");
+            return true;
+        }
+
+        static void Relayout(ObjectInfoWindow w)
+        {
+            if (w != null && w.gameObject.activeInHierarchy)
+                UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)w.transform);
+        }
+
+        // One-time log of how the list sits in the page (for future layout work; see memory game/ui.md).
+        static void Dump(MonoBehaviour list)
+        {
+            if (list == null) return;
+            var sr = fScroll.GetValue(list) as UnityEngine.UI.ScrollRect;
+            var sb = new System.Text.StringBuilder("Ship list layout: maxRows=" + fMaxRows.GetValue(list) + " rowHeight=" + fRowHeight.GetValue(list));
+            Transform t = sr != null ? sr.transform : list.transform;
+            for (int i = 0; t != null && i < 8; i++, t = t.parent)
+            {
+                var rt = t as RectTransform;
+                sb.Append("\n  ").Append(t.name).Append(" h=").Append(rt != null ? rt.rect.height.ToString("0") : "?");
+                var vg = t.GetComponent<UnityEngine.UI.HorizontalOrVerticalLayoutGroup>();
+                if (vg != null) sb.Append(" layout(ctrlH=").Append(vg.childControlHeight).Append(" expandH=").Append(vg.childForceExpandHeight).Append(")");
+                var le = t.GetComponent<UnityEngine.UI.LayoutElement>();
+                if (le != null) sb.Append(" LE(min=").Append(le.minHeight).Append(" pref=").Append(le.preferredHeight).Append(" ignore=").Append(le.ignoreLayout).Append(")");
+                var csf = t.GetComponent<UnityEngine.UI.ContentSizeFitter>();
+                if (csf != null) sb.Append(" fitter(v=").Append(csf.verticalFit).Append(")");
+                if (t.GetComponent<UnityEngine.UI.RectMask2D>() != null || t.GetComponent<UnityEngine.UI.Mask>() != null) sb.Append(" mask");
+                if (t.GetComponent<ObjectInfoWindow>() != null) break;
+            }
+            Log.LogInfo(sb.ToString());
+        }
     }
 }
