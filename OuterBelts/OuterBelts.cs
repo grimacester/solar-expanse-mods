@@ -28,7 +28,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.1.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -78,6 +78,8 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
     class Mix
     {
         public string subType; public (string res, double share)[] parts;
+        public bool layered;          // named body: game-style layered rows, first part is the main resource
+        public string[] seconds;      // small body: main resource (parts[0]) plus one of these
         public Mix(string st, params (string, double)[] p) { subType = st; parts = p; }
     }
 
@@ -98,10 +100,10 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         // Shares of total deposits. Methane and CO ices are counted as carbon (the game has neither resource).
         static readonly Mix OuterMain = new Mix("ObjectSubType.AsteroidDark",
             ("water", .35), ("volatile", .30), ("silicon", .20), ("metal", .10), ("nitrogen", .04), ("noblegas", .01));
-        static readonly Mix Centaur = new Mix("ObjectSubType.AsteroidDark",
-            ("co2", .35), ("nitrogen", .25), ("noblegas", .10), ("water", .20), ("volatile", .10));
-        static readonly Mix Kuiper = new Mix("ObjectSubType.AsteroidDark",
-            ("nitrogen", .45), ("co2", .20), ("noblegas", .10), ("water", .20), ("volatile", .05));
+        static readonly Mix Centaur = new Mix("ObjectSubType.AsteroidDark", ("co2", 1.0)) { seconds = new[] { "nitrogen", "water" } };
+        static readonly Mix Kuiper = new Mix("ObjectSubType.AsteroidDark", ("nitrogen", 1.0)) { seconds = new[] { "co2", "water", "noblegas" } };
+        // Named bodies (Frank 2026-12-09): main / second / third; under 3 Mt only the first two.
+        static Mix L(params (string, double)[] p) { return new Mix("ObjectSubType.AsteroidDark", p) { layered = true }; }
 
         // name, real radius km, a AU, e, inclination deg
         static readonly BeltDef[] defs =
@@ -115,24 +117,24 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                 new Body("ALAUDA", 97, 3.19, 0.02, 20.6, OuterMain) } },
             new BeltDef { id = 101, key = "Centaurs", prefix = "CEN-", ringColor = new Color(0.7f, 0.45f, 1f, 1), enabled = () => Plugin.CentaursOn.Value, au = 15, aMin = 6, aMax = 28, eMin = 0.2, eMax = 0.6, iMax = 30, mix = Centaur,
                 smallCount = () => Plugin.SmallCentaurs.Value, named = new[] {
-                new Body("CHARIKLO", 125, 15.8, 0.17, 23.4, Centaur),
-                new Body("CHIRON", 105, 13.6, 0.38, 6.9, Centaur),
-                new Body("BIENOR", 100, 16.5, 0.20, 20.8, Centaur),
-                new Body("PHOLUS", 95, 20.4, 0.57, 24.7, Centaur),
-                new Body("ASBOLUS", 42, 18.0, 0.62, 17.6, Centaur),
-                new Body("HYLONOME", 37, 25.2, 0.25, 4.1, Centaur),
-                new Body("ECHECLUS", 32, 10.7, 0.46, 4.3, Centaur),
-                new Body("NESSUS", 30, 24.6, 0.52, 15.6, Centaur) } },
+                new Body("CHARIKLO", 125, 15.8, 0.17, 23.4, L(("co2", .45), ("water", .35), ("nitrogen", .20))),
+                new Body("CHIRON", 105, 13.6, 0.38, 6.9, L(("co2", .50), ("nitrogen", .30), ("water", .20))),
+                new Body("BIENOR", 100, 16.5, 0.20, 20.8, L(("co2", .45), ("water", .35), ("noblegas", .20))),
+                new Body("PHOLUS", 95, 20.4, 0.57, 24.7, L(("volatile", .45), ("co2", .35), ("nitrogen", .20))),
+                new Body("ASBOLUS", 42, 18.0, 0.62, 17.6, L(("co2", .50), ("water", .30), ("nitrogen", .20))),
+                new Body("HYLONOME", 37, 25.2, 0.25, 4.1, L(("nitrogen", .45), ("co2", .35), ("water", .20))),
+                new Body("ECHECLUS", 32, 10.7, 0.46, 4.3, L(("co2", .45), ("nitrogen", .35), ("noblegas", .20))),
+                new Body("NESSUS", 30, 24.6, 0.52, 15.6, L(("co2", .50), ("nitrogen", .30), ("volatile", .20))) } },
             new BeltDef { id = 102, key = "CelestialBodiesNames.KuiperBelt", prefix = "KBO-", ringColor = new Color(0.45f, 0.75f, 1f, 1), au = 40, aMin = 31, aMax = 50, eMin = 0, eMax = 0.25, iMax = 30, mix = Kuiper,
                 smallCount = () => Plugin.SmallKuiper.Value, named = new[] {
-                new Body("ORCUS", 455, 39.4, 0.22, 20.6, Kuiper),
-                new Body("SALACIA", 423, 42.2, 0.10, 23.9, Kuiper),
-                new Body("2002 MS4", 400, 41.9, 0.14, 17.7, Kuiper),
-                new Body("VARDA", 370, 45.5, 0.14, 21.5, Kuiper),
-                new Body("IXION", 355, 39.6, 0.24, 19.6, Kuiper),
-                new Body("VARUNA", 340, 42.9, 0.05, 17.2, Kuiper),
-                new Body("HUYA", 203, 39.2, 0.28, 15.5, Kuiper),
-                new Body("ARROKOTH", 18, 44.6, 0.04, 2.4, Kuiper) } },
+                new Body("ORCUS", 455, 39.4, 0.22, 20.6, L(("nitrogen", .50), ("water", .35), ("noblegas", .15))),
+                new Body("SALACIA", 423, 42.2, 0.10, 23.9, L(("co2", .45), ("nitrogen", .35), ("water", .20))),
+                new Body("2002 MS4", 400, 41.9, 0.14, 17.7, L(("nitrogen", .50), ("co2", .30), ("volatile", .20))),
+                new Body("VARDA", 370, 45.5, 0.14, 21.5, L(("nitrogen", .45), ("volatile", .35), ("noblegas", .20))),
+                new Body("IXION", 355, 39.6, 0.24, 19.6, L(("volatile", .40), ("nitrogen", .35), ("co2", .25))),
+                new Body("VARUNA", 340, 42.9, 0.05, 17.2, L(("co2", .40), ("water", .35), ("nitrogen", .25))),
+                new Body("HUYA", 203, 39.2, 0.28, 15.5, L(("nitrogen", .45), ("co2", .35), ("water", .20))),
+                new Body("ARROKOTH", 18, 44.6, 0.04, 2.4, L(("volatile", .50), ("co2", .30), ("nitrogen", .20))) } },
         };
 
         static object mgr;
@@ -779,18 +781,42 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             var rows = new List<RowResourcesData>();
             var defsByName = new Dictionary<string, ResourceDefinition>();
             foreach (var r in Resources.FindObjectsOfTypeAll<ResourceDefinition>()) if (r != null && !defsByName.ContainsKey(r.name)) defsByName[r.name] = r;
-            foreach (var p in mix.parts)
+            Action<string, double, int, double, double> add = (res, value, state, mfLo, mfHi) =>
             {
                 ResourceDefinition rd;
-                if (!defsByName.TryGetValue("id_resource_" + p.res, out rd)) continue;
+                if (value <= 0 || !defsByName.TryGetValue("id_resource_" + res, out rd)) return;
                 var row = new RowResourcesData();
                 row.ResourcesType = rd;
-                row.ResourceState = RowResourcesData.EResourceState.Solid;
-                row.MiningFactor = (float)R(0.2, 0.5);
-                row.Value = total * p.share * R(0.85, 1.15);
+                row.ResourceState = (RowResourcesData.EResourceState)state;
+                row.MiningFactor = (float)R(mfLo, mfHi);
+                row.Value = value;
                 var ids = new ResourceDefinitionIDSave(); ids.id = rd.ID; row.resourceTypeIDSave = ids;
                 rows.Add(row);
+            };
+            if (mix.layered)
+            {
+                // Like the game's special asteroids (Ceres): main resource = small easy surface row + big slow deep row;
+                // second underground and slow; third underground and slowest. Under 3 Mt: two resources only.
+                var parts = total < 3e6 ? mix.parts.Take(2).ToArray() : mix.parts;
+                double sum = parts.Sum(p => p.share);
+                for (int k = 0; k < parts.Length; k++)
+                {
+                    double v = total * parts[k].share / sum * R(0.95, 1.05);
+                    if (k == 0) { add(parts[k].res, v * 0.10, 0, 0.3, 0.5); add(parts[k].res, v * 0.90, 0, 0.03, 0.06); }
+                    else if (k == 1) add(parts[k].res, v, 4, 0.05, 0.10);
+                    else add(parts[k].res, v, 4, 0.01, 0.03);
+                }
+                return rows;
             }
+            if (mix.seconds != null)
+            {
+                // Small bodies: two resources, like the game's random asteroids.
+                double main = R(0.6, 0.8);
+                add(mix.parts[0].res, total * main, 0, 0.2, 0.5);
+                add(mix.seconds[g.Next(mix.seconds.Length)], total * (1 - main), 0, 0.1, 0.3);
+                return rows;
+            }
+            foreach (var p in mix.parts) add(p.res, total * p.share * R(0.85, 1.15), 0, 0.2, 0.5);
             return rows;
         }
 
