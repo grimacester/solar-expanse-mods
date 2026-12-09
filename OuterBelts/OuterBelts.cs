@@ -28,11 +28,11 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.1.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.2.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
-        internal static ConfigEntry<bool> Populate, RefillSmall, NamedKnown, ScaleMass, MixModels, Rings, OuterMainOn, CentaursOn;
+        internal static ConfigEntry<bool> Populate, RefillSmall, NamedKnown, ScaleMass, MixModels, Rings, OuterMainOn, CentaursOn, UpdateOld;
         internal static ConfigEntry<int> SmallOuterMain, SmallCentaurs, SmallKuiper;
         internal static ConfigEntry<double> PerKmRadius, MaxDeposits, RoundMinRadius;
         internal static Plugin Instance;
@@ -46,6 +46,7 @@ namespace OuterBelts
             NamedKnown = Config.Bind("General", "NamedBodiesKnown", true, "Named bodies (Orcus, Chiron, Interamnia, ...) are already known to every company, like Ceres. Small ones must be found by observatories, like the game's own new asteroids.");
             OuterMainOn = Config.Bind("General", "OuterMainBelt", false, "Populate the Outer Main Belt (2.8-3.3 AU, dark water/carbon-rich asteroids with a little nitrogen). Off by default: it overlaps the game's Outer Belt and adds little. Bodies already in a save stay in its group.");
             CentaursOn = Config.Bind("General", "Centaurs", true, "Populate the Centaurs (Chiron, Chariklo, ... scattered between Jupiter and Neptune; no Regions ring, they are not a belt).");
+            UpdateOld = Config.Bind("General", "UpdateOldDeposits", true, "On load, named bodies still carrying the old 1.0 deposits (five easy rows) get the current layered deposits, unless they have been mined.");
             SmallOuterMain = Config.Bind("Counts", "OuterMainBeltTotal", 10, "Objects kept in the Outer Main Belt: named bodies plus small random ones to make up the total.");
             SmallCentaurs = Config.Bind("Counts", "CentaursTotal", 10, "Objects kept among the Centaurs: named bodies plus small random ones to make up the total.");
             SmallKuiper = Config.Bind("Counts", "KuiperBeltTotal", 10, "Objects kept in the Kuiper Belt: named bodies plus small random ones to make up the total.");
@@ -600,6 +601,46 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             }
         }
 
+        // 1.0 gave named bodies 5 easy rows; replace those (if not mined) with the current layered deposits.
+        static readonly HashSet<ObjectInfo> depChecked = new HashSet<ObjectInfo>();
+        static void UpdateOldDeposits()
+        {
+            foreach (var o in All())
+            {
+                BeltDef d;
+                if (o == null || depChecked.Contains(o) || !IsOurs(o, out d) || o.IsInGameDestroy) continue;
+                depChecked.Add(o);
+                var b = d.named.FirstOrDefault(x => x.name == o.idTranslation);
+                if (b == null || !b.mix.layered) continue;
+                var rows = Traverse.Create(o).Field("listRowResourcesData").GetValue<List<RowResourcesData>>();
+                if (rows == null || rows.Count < 5 || rows.Any(x => x == null || (int)x.ResourceState != 0)) continue;   // already layered, or not ours from 1.0
+                double planned = Math.Min(b.radiusKm * Plugin.PerKmRadius.Value, Plugin.MaxDeposits.Value);
+                double have = rows.Sum(x => x.Value);
+                if (have < planned * 0.9) { Plugin.Log.LogInfo(o.idTranslation + ": old deposits look mined (" + have.ToString("N0") + " of " + planned.ToString("N0") + " t); left as is"); continue; }
+                var fresh = BuildRows(b.mix, planned, b.name);
+                if (fresh.Count == 0) continue;
+                Traverse.Create(o).Field("listRowResourcesData").SetValue(fresh);
+                var types = new HashSet<ResourceDefinition>(fresh.Select(x => x.ResourcesType));
+                foreach (var data in o.ObjectsInfoData ?? new List<Game.ObjectInfoDataScripts.ObjectInfoData>())
+                {
+                    if (data == null) continue;
+                    try
+                    {
+                        var ex = Traverse.Create(data).Field("listExploredResourcesRows").GetValue() as IList;
+                        if (ex != null)
+                            for (int i = ex.Count - 1; i >= 0; i--)
+                            {
+                                var rt = Traverse.Create(ex[i]).Property("ResourceType").GetValue() as ResourceDefinition;
+                                if (rt != null && !types.Contains(rt)) ex.RemoveAt(i);
+                            }
+                        Traverse.Create(data).Method("FillOrFixAfterLoadExploredResourcesRows").GetValue();
+                    }
+                    catch (Exception e) { if (warned++ < 3) Plugin.Log.LogWarning("explored rows for " + o.idTranslation + ": " + e.Message); }
+                }
+                Plugin.Log.LogInfo(o.idTranslation + ": replaced the old 1.0 deposits with " + string.Join(", ", fresh.Select(x => x.ResourcesType.name.Replace("id_resource_", "") + " " + x.Value.ToString("N0"))));
+            }
+        }
+
         static float nextRowCheck; internal static bool rowsDirty = true; static string lastRowState; static int sortIn;
         static readonly MethodInfo sortByAU = AccessTools.Method(typeof(Game.UI.Windows.Windows.SearchObjectWindow), "SortByAU", Type.EmptyTypes);
         static readonly MethodInfo findRow = AccessTools.Method(typeof(Game.UI.Windows.Windows.SearchObjectWindow), "FindSearchRow", new[] { typeof(ObjectInfoGroups) });
@@ -645,6 +686,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             Regroup();
             HideEmptyDisabled();
             if (Plugin.NamedKnown.Value) MarkNamedKnown();
+            if (Plugin.UpdateOld.Value) UpdateOldDeposits();
             CheckSearchRows();
             ApplyRoundModels();
             if (Plugin.ScaleMass.Value) ApplyMasses();
