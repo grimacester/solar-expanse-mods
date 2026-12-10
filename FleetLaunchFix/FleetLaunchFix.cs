@@ -10,17 +10,26 @@
 // Between legs the other fleet members have no route, so the planner lists offer them as free ships and
 // they can be sent elsewhere, which breaks the route's next leg. Now a ship in a route's ship list is not
 // offered for planning, except in that route's own edit window (so it can be taken out of the route there).
+// 1.2.0: ships pulled off their route by an old fleet landing. When a fleet leg lands, the game moves every ship in the
+// lead's fleet list to the landing site (Spacecraft::SetCurrentlyOnThisObjectSendingMultiAndClearmultiMission), even a
+// ship that has since been taken out of that route and given another route (seen 2026-12-10: Zeus 314 and 315 left at Mars
+// orbit while leading Titan orbit routes; the game then raised its own "288 cycele mission can start" bug report).
+// Now: (a) a ship flying in another lead's fleet is not offered for planning, not even in the route edit window;
+// (b) at landing, a fleet-list ship that no longer belongs to that flight (different fleet parent, its own route, or
+// its own mission under way) is dropped from the list and left where it is; (c) a route lead that sits idle at neither
+// end of its route (the state that triggers the game's 288 report) is put back at the route's start A, and the route plans again.
 // To remove: delete the plugin folder.
 using System;
 using BepInEx;
 using BepInEx.Logging;
 using HarmonyLib;
 using CustomUpdate;
+using Game.Info;
 using Game.UI.Windows.Elements.PlanMissionElements;
 
 namespace FleetLaunchFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.fleetlaunchfix", "Fleet Launch Fix", "1.1.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.fleetlaunchfix", "Fleet Launch Fix", "1.2.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.fleetlaunchfix";
@@ -60,7 +69,30 @@ namespace FleetLaunchFix
                 else Log.LogWarning("Spacecraft.IsReadyToPlan not found (game updated?)");
             }
             catch (Exception e) { Log.LogWarning("IsReadyToPlan hook failed: " + e.Message); }
-            Log.LogInfo("Fleet Launch Fix 1.1.0 active: " + n + "/3 hooks");
+            try
+            {
+                var land = AccessTools.Method(typeof(Spacecraft), "SetCurrentlyOnThisObjectSendingMultiAndClearmultiMission");
+                if (land != null) { h.Patch(land, prefix: new HarmonyMethod(typeof(Plugin), nameof(LandPre))); n++; }
+                else Log.LogWarning("Spacecraft.SetCurrentlyOnThisObjectSendingMultiAndClearmultiMission not found (game updated?)");
+            }
+            catch (Exception e) { Log.LogWarning("Landing hook failed: " + e.Message); }
+            try
+            {
+                var plan = AccessTools.Method(typeof(SpaceCraftCyclicalMissionController), "TryPlanCycleMission");
+                var err = AccessTools.Method(typeof(UnityEngine.Debug), "LogError", new[] { typeof(object) });
+                var bugType = AccessTools.TypeByName("DevConsoleCommands");
+                var bug = bugType != null ? AccessTools.Method(bugType, "OpenReportBugCode", new[] { typeof(string) }) : null;
+                if (plan != null && err != null)
+                {
+                    h.Patch(plan, prefix: new HarmonyMethod(typeof(Plugin), nameof(PlanPre)), postfix: new HarmonyMethod(typeof(Plugin), nameof(PlanPost)));
+                    h.Patch(err, prefix: new HarmonyMethod(typeof(Plugin), nameof(LogErrorPre)));
+                    n++;
+                }
+                else Log.LogWarning("Off-route repair hooks not found (game updated?)");
+                if (bug != null) h.Patch(bug, prefix: new HarmonyMethod(typeof(Plugin), nameof(BugReportPre)));
+            }
+            catch (Exception e) { Log.LogWarning("Off-route repair hook failed: " + e.Message); }
+            Log.LogInfo("Fleet Launch Fix 1.2.0 active: " + n + "/5 hooks");
         }
 
         static string Name(Spacecraft sc)
@@ -141,6 +173,20 @@ namespace FleetLaunchFix
                 if (__instance.CycleMissionsData != null) return;
                 var m = Manager();
                 if (m == null) return;
+                // 1.2.0: still listed in the fleet of a route lead that is flying a leg: it is on that flight.
+                var dict = fRoutes(m);
+                if (dict != null)
+                    foreach (var kv in dict)
+                    {
+                        var lead = kv.Key;
+                        if (lead == null || ReferenceEquals(lead, __instance) || Convert.ToInt32(lead.CurrentPhase) == 0) continue;
+                        var fl = lead.ListMultiMissionSC;
+                        if (fl == null || !fl.Contains(__instance)) continue;
+                        __result = false;
+                        if (IsPlayer(__instance) && keptIds.Add(__instance.ID) && keptLogs++ < 50)
+                            Log.LogInfo(Name(__instance) + " is flying in the fleet of " + Name(lead) + "; not offered for other missions");
+                        return;
+                    }
                 CycleMissionsData route = null;
                 foreach (var cd in m.GetAllCycleMission())
                 {
@@ -158,6 +204,104 @@ namespace FleetLaunchFix
                         (string.IsNullOrEmpty(route.customNameFromPlanMission) ? "?" : route.customNameFromPlanMission) + "; not offered for other missions");
             }
             catch (Exception e) { if (warned++ < 3) Log.LogWarning("ReadyPost: " + e.Message); }
+        }
+
+        // --- 1.2.0: landing guard and off-route repair ---
+        static readonly AccessTools.FieldRef<CycleMissionManager, System.Collections.Generic.Dictionary<Spacecraft, CycleMissionsData>> fRoutes =
+            AccessTools.FieldRefAccess<CycleMissionManager, System.Collections.Generic.Dictionary<Spacecraft, CycleMissionsData>>("SCtoCycleMissionsData");
+        static readonly AccessTools.FieldRef<SpaceCraftCyclicalMissionController, DateTime?> fLastTry =
+            AccessTools.FieldRefAccess<SpaceCraftCyclicalMissionController, DateTime?>("lastTryCycleMission");
+        static int landLogs, repairLogs;
+        static readonly AccessTools.FieldRef<Spacecraft, System.Collections.Generic.List<Spacecraft>> fFleet =
+            AccessTools.FieldRefAccess<Spacecraft, System.Collections.Generic.List<Spacecraft>>("listMultiMissionSC");
+
+        // Before the game moves the landing lead's fleet list to the landing site, drop ships that are no longer on this flight.
+        static void LandPre(Spacecraft __instance)
+        {
+            try
+            {
+                var list = __instance != null ? fFleet(__instance) : null;
+                if (list == null || list.Count == 0) return;
+                var myRoute = __instance.CycleMissionsData;
+                for (int i = list.Count - 1; i >= 0; i--)
+                {
+                    var s = list[i];
+                    if (s == null) continue;
+                    string why = null;
+                    var p = fParent(s);
+                    if (p != null && !ReferenceEquals(p, __instance)) why = "it flies in the fleet of " + Name(p);
+                    else
+                    {
+                        var ctrl = s.CraftCyclicalMissionController;
+                        CycleMissionsData own = null;
+                        try { var m = Manager(); own = m != null ? m.GetCycleMission(s) : null; } catch { }
+                        if (own != null && !ReferenceEquals(own, myRoute)) why = "it now leads route " + own.customNameFromPlanMission;
+                    }
+                    if (why == null) continue;
+                    list.RemoveAt(i);
+                    if (landLogs++ < 50)
+                        Log.LogInfo(Name(__instance) + " landed; " + Name(s) + " was still in its fleet list but " + why + ": left where it is");
+                }
+            }
+            catch (Exception e) { if (warned++ < 3) Log.LogWarning("LandPre: " + e.Message); }
+        }
+
+        static bool AtEnd(ObjectInfo cur, ObjectInfo end)
+        {
+            if (cur == null || end == null) return false;
+            if (ReferenceEquals(cur, end)) return true;
+            try { var lo = end.LowOrbitCustom; return lo != null && ReferenceEquals(lo.GetObjectInfo(), cur); } catch { return false; }
+        }
+
+        // Repair only what the game itself calls off-route: TryPlanCycleMission logs "288 cycele mission can start" when the
+        // route's ship is at neither end (nor their low orbits). That ship is put back at the route's start A next frame,
+        // and the game's bug-report popup for it is skipped.
+        [ThreadStatic] static Spacecraft planning;
+        static readonly System.Collections.Generic.List<Spacecraft> toRepair = new System.Collections.Generic.List<Spacecraft>();
+        static void PlanPre(Spacecraft __2) { planning = __2; }
+        static void PlanPost() { planning = null; }
+        static void LogErrorPre(object message)
+        {
+            try
+            {
+                var sc = planning;
+                var text = message as string;
+                if (sc == null || text == null || !text.StartsWith("288 cycele mission can start")) return;
+                lock (toRepair) if (!toRepair.Contains(sc)) toRepair.Add(sc);
+            }
+            catch { }
+        }
+        static bool BugReportPre(string title)
+        {
+            try { return !(title != null && title.StartsWith("288 cycele mission can start") && planning != null && IsPlayer(planning)); }
+            catch { return true; }
+        }
+
+        void Update()
+        {
+            if (toRepair.Count == 0) return;
+            Spacecraft[] items;
+            lock (toRepair) { items = toRepair.ToArray(); toRepair.Clear(); }
+            foreach (var lead in items)
+            {
+                try
+                {
+                    if (lead == null || !IsPlayer(lead) || fParent(lead) != null || Convert.ToInt32(lead.CurrentPhase) != 0) continue;
+                    var m = Manager();
+                    var cd = m != null ? m.GetCycleMission(lead) : null;
+                    if (cd == null || cd.A == null || cd.B == null) continue;
+                    var cur = lead.CurrentlyOnThisObject;
+                    if (cur == null || AtEnd(cur, cd.A) || AtEnd(cur, cd.B)) continue;
+                    string was = cur.ObjectName;
+                    lead.SetCurrentlyOnThisObject(cd.A);
+                    var ctrl = lead.CraftCyclicalMissionController;
+                    if (ctrl != null) { ctrl.CycleMissionPlanFlyWas = false; fLastTry(ctrl) = null; }
+                    if (repairLogs++ < 50)
+                        Log.LogInfo("Route " + cd.customNameFromPlanMission + ": lead " + Name(lead) + " sat at " + was +
+                            ", at neither end of the route (left there by an old fleet landing); put back at " + cd.A.ObjectName + " so the route runs again");
+                }
+                catch (Exception e) { if (warned++ < 6) Log.LogWarning("Route repair: " + e.Message); }
+            }
         }
     }
 }
