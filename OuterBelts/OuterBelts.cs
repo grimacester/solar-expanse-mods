@@ -28,7 +28,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.3.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.3.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -699,11 +699,21 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         // Asteroids are saved under the game's Outer Belt; move ours back into their own groups.
         internal static int Regroup()
         {
-            int moved = 0;
+            int moved = 0, pruned = 0;
+            // 1.3.1: a destroyed body must never (re)enter a group list. The game's VirtualDestroy takes it out of its
+            // group but leaves parentObjectInfoGropup, so a destroyed body saved under Outer Belt was moved back in here,
+            // and ordering observation of the group then looped until the game crashed (stack overflow).
+            foreach (var d in defs)
+            {
+                if (d.group == null) continue;
+                var gl = Traverse.Create(d.group).Field("objectInGroup").GetValue<List<ObjectInfo>>();
+                if (gl != null) pruned += gl.RemoveAll(x => x == null || x.IsInGameDestroy);
+            }
+            if (pruned > 0) Plugin.Log.LogInfo("Took " + pruned + " destroyed bodies out of the Outer Belts groups");
             foreach (var o in All())
             {
                 BeltDef d;
-                if (!IsOurs(o, out d) || d.group == null || o.parentObjectInfoGropup == d.group) continue;
+                if (!IsOurs(o, out d) || d.group == null || o.IsInGameDestroy || o.parentObjectInfoGropup == d.group) continue;
                 var old = o.parentObjectInfoGropup;
                 if (old != null) Traverse.Create(old).Field("objectInGroup").GetValue<List<ObjectInfo>>().Remove(o);
                 o.parentObjectInfoGropup = d.group;

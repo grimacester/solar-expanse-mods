@@ -1,4 +1,4 @@
-// Keep Discovering 1.1.0 - BepInEx 5 plugin for Solar Expanse.
+// Keep Discovering 1.2.0 - BepInEx 5 plugin for Solar Expanse.
 // Observatories in asteroid-discovery mode switch themselves off when nothing is left to find, and
 // never come back on when new undiscovered asteroids appear later (e.g. after you delete one).
 // SimpleTweaks' KeepScanning only checks at the moment an asteroid is destroyed, before its
@@ -14,6 +14,12 @@
 // keep running). The same applies the other way when discovery work waits and none is discovering.
 // A target you pick by hand is always finished first; after it the observatory counts as automatic.
 // Observatories on spacecraft are left to the game for observation. Option Observation.Enabled.
+//
+// 1.2.0 crash guard: ordering observation of a group (e.g. Centaurs) could make OrderExploration and
+// ScheduleNextExplorationStep call each other without end (the group pick does not skip destroyed
+// objects, the step does), and the game died of a stack overflow with nothing in the log. Destroyed
+// objects leave the group before the pick, and nested OrderExploration / FindNextTargetRecurrently
+// calls are capped and logged.
 // Delete the folder to undo.
 using System;
 using System.Collections.Generic;
@@ -30,7 +36,7 @@ using Manager;
 
 namespace KeepDiscovering
 {
-    [BepInPlugin("com.grimacester.solarexpanse.keepdiscovering", "Keep Discovering", "1.1.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.keepdiscovering", "Keep Discovering", "1.2.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.keepdiscovering";
@@ -64,8 +70,11 @@ namespace KeepDiscovering
             n += Hook(h, "OrderExploration", "OrderPre", null, ref want);
             n += Hook(h, "ScheduleNextExplorationStep", "ExplStepPre", "StepPost", ref want);
             n += Hook(h, "OnObjectDiscovered", "StepPre", "StepPost", ref want);
+            n += Guard(h, "OrderExploration", "OrderDepthPre", "OrderDepthFin", ref want);
+            n += Guard(h, "FindNextTargetRecurrently", "FindDepthPre", "FindDepthFin", ref want);
+            n += Hook(h, "FindNextObjectForExplorationFromObjectInfoGroups", "PruneGroupPre", null, ref want);
             if (mObservable == null || mTargetData == null) Log.LogWarning("Observation helpers not found (game updated?); observation part off");
-            Log.LogInfo("Keep Discovering 1.1.0: " + n + "/" + want + " hooks, check every " + cfgDays.Value + " days, observation " + (cfgObserve.Value ? "on" : "off"));
+            Log.LogInfo("Keep Discovering 1.2.0: " + n + "/" + want + " hooks, check every " + cfgDays.Value + " days, observation " + (cfgObserve.Value ? "on" : "off"));
         }
 
         static int Hook(Harmony h, string method, string pre, string post, ref int want)
@@ -77,6 +86,107 @@ namespace KeepDiscovering
                 prefix: pre == null ? null : new HarmonyMethod(typeof(Plugin).GetMethod(pre, BindingFlags.Static | BindingFlags.NonPublic)),
                 postfix: post == null ? null : new HarmonyMethod(typeof(Plugin).GetMethod(post, BindingFlags.Static | BindingFlags.NonPublic)));
             return 1;
+        }
+
+        static int Guard(Harmony h, string method, string pre, string fin, ref int want)
+        {
+            want++;
+            try
+            {
+                var m = AccessTools.Method(typeof(ObservatoryFacility), method);
+                if (m == null) { Log.LogWarning("Guard not found (game updated?): " + method); return 0; }
+                h.Patch(m, prefix: new HarmonyMethod(typeof(Plugin).GetMethod(pre, BindingFlags.Static | BindingFlags.NonPublic)) { priority = Priority.First },
+                    finalizer: new HarmonyMethod(typeof(Plugin).GetMethod(fin, BindingFlags.Static | BindingFlags.NonPublic)));
+                return 1;
+            }
+            catch (Exception e) { Log.LogWarning("Guard " + method + " failed: " + e.Message); return 0; }
+        }
+
+        // --- Crash guard (1.2.0) ---
+        const int MaxOrderDepth = 6, MaxFindDepth = 64;
+        static int orderDepth, findDepth, guardLogs;
+        static readonly List<string> orderChain = new List<string>();
+
+        static string NameOf(object o)
+        {
+            try
+            {
+                var oi = o as ObjectInfo; if (oi != null) return oi.ObjectName + (oi.IsInGameDestroy ? " (destroyed)" : "");
+                var g = o as ObjectInfoGroups; if (g != null) return "group " + g.ObjectName;
+            }
+            catch { }
+            return o == null ? "null" : o.GetType().Name;
+        }
+
+        static bool OrderDepthPre(ObservatoryFacility __instance, object __0, ref bool __result, ref bool __state)
+        {
+            __state = false;
+            if (orderDepth >= MaxOrderDepth)
+            {
+                if (guardLogs++ < 20) Log.LogWarning("Stopped an observation loop at " + Where(__instance) + " (it would crash the game): " + string.Join(" -> ", orderChain.ToArray()) + " -> " + NameOf(__0));
+                __result = false;
+                return false;
+            }
+            orderDepth++; __state = true;
+            orderChain.Add(NameOf(__0));
+            return true;
+        }
+        static Exception OrderDepthFin(Exception __exception, bool __state)
+        {
+            if (__state) { orderDepth--; if (orderChain.Count > 0) orderChain.RemoveAt(orderChain.Count - 1); }
+            return __exception;
+        }
+
+        static bool FindDepthPre(object __0, ref bool __result, ref bool __state)
+        {
+            __state = false;
+            if (findDepth >= MaxFindDepth)
+            {
+                if (guardLogs++ < 20) Log.LogWarning("Stopped an endless next-target search at " + NameOf(__0) + " (object tree loops back on itself)");
+                __result = false;
+                return false;
+            }
+            findDepth++; __state = true;
+            return true;
+        }
+        static Exception FindDepthFin(Exception __exception, bool __state)
+        {
+            if (__state) findDepth--;
+            return __exception;
+        }
+
+        static readonly FieldInfo fTargetGroup = AccessTools.Field(typeof(ObservatoryFacility), "targetGroup");
+        static ObjectInfoGroups GroupOf(object wrapped)
+        {
+            if (wrapped == null) return null;
+            var g = wrapped as ObjectInfoGroups;
+            if (g != null) return g;
+            foreach (var m in wrapped.GetType().GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
+                if (m.GetParameters().Length == 0 && typeof(ObjectInfoGroups).IsAssignableFrom(m.ReturnType))
+                    return m.Invoke(wrapped, null) as ObjectInfoGroups;
+            return null;
+        }
+
+        // The game's group pick takes any member with unobserved rows, destroyed or not; the next step then
+        // finds a destroyed target done and asks the group again. Destroyed members leave the group, as VirtualDestroy does.
+        static void PruneGroupPre(ObservatoryFacility __instance)
+        {
+            try
+            {
+                var grp = GroupOf(fTargetGroup == null ? null : fTargetGroup.GetValue(__instance));
+                if (grp == null) return;
+                var list = Traverse.Create(grp).Field("objectInGroup").GetValue<List<ObjectInfo>>();
+                if (list == null) return;
+                for (int i = list.Count - 1; i >= 0; i--)
+                {
+                    var o = list[i];
+                    if (o != null && !o.IsInGameDestroy) continue;
+                    string nm = "(gone)"; try { if ((object)o != null) nm = o.ObjectName; } catch { }
+                    if (guardLogs++ < 20) Log.LogWarning("Took destroyed " + nm + " out of " + grp.ObjectName + " (observation would loop on it)");
+                    list.RemoveAt(i);
+                }
+            }
+            catch (Exception e) { if (guardLogs++ < 20) Log.LogWarning("Group check failed: " + e.Message); }
         }
 
         // StopOperation is the player's Stop button (the game's own "nothing left" path doesn't call it).
