@@ -25,6 +25,7 @@
 // stock, so the route's own cargo setting decides: Wait for cargo waits, Fly with what is available takes what is there
 // (Frank's choice, 2026-12-10).
 // 1.4.0: cargo queue for Wait-for-cargo routes at one body: the longest-waiting route loads first (see CargoQueue).
+// 1.4.1: the 5-day re-check only for routes really sharing stock with another waiting route (lag fix).
 using System;
 using System.Collections.Generic;
 using Game;
@@ -40,7 +41,7 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace CyclicFastestFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.4.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.4.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -56,7 +57,7 @@ namespace CyclicFastestFix
             QueueOn = Config.Bind("CargoQueue", "Enabled", true, "Wait-for-cargo routes at the same body load in the order they started waiting.");
             RecheckDays = Config.Bind("CargoQueue", "RecheckDays", 5, "How often a waiting route re-checks the stock (the game alone waits 30 days).");
             new Harmony("com.grimacester.solarexpanse.cyclicfastestfix").PatchAll();
-            Log.LogInfo("Cyclic Fastest Fix 1.4.0 active (Fastest delta-v, tankless sail fuel, cargo race, cargo queue)");
+            Log.LogInfo("Cyclic Fastest Fix 1.4.1 active (Fastest delta-v, tankless sail fuel, cargo race, cargo queue)");
         }
     }
 
@@ -220,6 +221,20 @@ namespace CyclicFastestFix
 
         internal static bool IsWaiting(CycleMissionsData cd) { lock (waiters) return cd != null && waiters.ContainsKey(cd); }
 
+        // 1.4.1: only a route that shares its start body and a cargo resource with another waiting route is in a real
+        // queue. A route waiting alone keeps the game's 30-day re-check (1.4.0 re-checked ~40 lone routes every 5 days).
+        internal static bool IsContested(CycleMissionsData cd)
+        {
+            lock (waiters)
+            {
+                Waiter me;
+                if (cd == null || !waiters.TryGetValue(cd, out me)) return false;
+                foreach (var kv in waiters)
+                    if (kv.Key != cd && kv.Value.start == me.start && kv.Value.res.Overlaps(me.res)) return true;
+                return false;
+            }
+        }
+
         // CreatedCargoToTakeNormal(cargoStart, cycleMissionsData, start, sc, lv, out allResourceOnPlanet, loadLimit, countSC, ...)
         [HarmonyPatch(typeof(ObjectInfoData), "CreatedCargoToTakeNormal")]
         static class CheckPatch
@@ -288,7 +303,7 @@ namespace CyclicFastestFix
                 {
                     if (!Plugin.QueueOn.Value || __instance == null || __2 == null) return;
                     if (fStatus(__instance) != SpaceCraftCyclicalMissionController.CyclicalMissionStatus.W8ForResource) return;
-                    if (!IsWaiting(__2.CycleMissionsData)) return;
+                    if (!IsContested(__2.CycleMissionsData)) return;
                     var last = fLastTry(__instance);
                     if (!last.HasValue) return;
                     var now = Now();
