@@ -29,7 +29,7 @@ using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
 
 namespace MirrorStationKeeping
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.2.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.2.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -59,7 +59,7 @@ namespace MirrorStationKeeping
             ok += Try(h, "hold", () => h.CreateClassProcessor(typeof(HoldPatch)).Patch());
             ok += Try(h, "extra models", () => h.CreateClassProcessor(typeof(ExtraModelsPatch)).Patch());
             ok += Try(h, "model lookup", () => h.CreateClassProcessor(typeof(LookupPatch)).Patch());
-            Log.LogInfo("Mirror Station Keeping 1.2.1: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
+            Log.LogInfo("Mirror Station Keeping 1.2.2: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
                 + " at " + MirrorAngle.Value + " deg, one model per unit " + OnePerUnit.Value + " (max " + MaxModels.Value + ")"
                 + (TrueSize.Value ? ", true size: shades " + ShadeSizeKm.Value + " km, mirrors " + MirrorSizeKm.Value + " km" : ""));
         }
@@ -214,7 +214,7 @@ namespace MirrorStationKeeping
         static Type tCollider; static PropertyInfo pBounds;
         // The body that owns a model: usually an ancestor; otherwise the ObjectInfo whose dictionaryObjectOnOrbit holds it.
         static readonly Dictionary<int, ObjectInfo> bodyOfParent = new Dictionary<int, ObjectInfo>();
-        static readonly HashSet<int> diagDone = new HashSet<int>();
+        static readonly HashSet<int> diagDone = new HashSet<int>(), diagSizes = new HashSet<int>();
         static readonly Dictionary<int, float> failedAt = new Dictionary<int, float>();
         static readonly AccessTools.FieldRef<ObjectInfo, Dictionary<Company, List<ObjectOnOrbit>>> fModels2 =
             AccessTools.FieldRefAccess<ObjectInfo, Dictionary<Company, List<ObjectOnOrbit>>>("dictionaryObjectOnOrbit");
@@ -254,14 +254,32 @@ namespace MirrorStationKeeping
             var col = tCollider != null ? body.GetComponent(tCollider) : null;
             if (col == null && tCollider != null) col = body.GetComponentInChildren(tCollider);
             double realKm = body.Radius / 1000.0;
-            if (col == null || realKm <= 0) { Diag(parent, body.name + ": collider " + (col != null) + ", radius " + realKm + " km"); return; }
-            if (pBounds == null) pBounds = tCollider.GetProperty("bounds");
-            float visR = ((Bounds)pBounds.GetValue(col, null)).extents.x;
+            if (realKm <= 0) { Diag(parent, body.name + ": radius " + realKm + " km"); return; }
+            // 1.2.0/1.2.1 used only the collider: in game it gave nothing (disabled colliders report empty bounds).
+            float colR = 0f;
+            if (col != null) { if (pBounds == null) pBounds = tCollider.GetProperty("bounds"); colR = ((Bounds)pBounds.GetValue(col, null)).extents.x; }
+            float rendR = 0f; string rendName = "";
+            for (var x = parent; x != null && rendR <= 0f; x = x.parent)
+            {
+                var rr = x.GetComponent<MeshRenderer>();
+                if (rr != null && rr.bounds.extents.x > 0f) { rendR = rr.bounds.extents.x; rendName = x.name; }
+                if (x == body.transform) break;
+            }
+            if (rendR <= 0f)
+                foreach (var rr in body.GetComponentsInChildren<MeshRenderer>(false))
+                {
+                    if (rr.GetComponentInParent<SpawnPoinObjectOnOrbit>() != null) continue;   // our own models
+                    if (rr.bounds.extents.x > rendR) { rendR = rr.bounds.extents.x; rendName = rr.name; }
+                }
+            float visR = rendR > 0f ? rendR : colR;
             float size = 0f;
             foreach (var r in sp.Spawn.GetComponentsInChildren<MeshRenderer>(false)) { var e = r.bounds.extents; size = Mathf.Max(size, 2f * Mathf.Max(e.x, Mathf.Max(e.y, e.z))); }
-            if (visR <= 0f || size <= 0f) return;
             float wantKm = k == Kind.Shade ? Plugin.ShadeSizeKm.Value : Plugin.MirrorSizeKm.Value;
-            float want = (float)(wantKm * visR / realKm);
+            float want = visR > 0f ? (float)(wantKm * visR / realKm) : 0f;
+            if (diagSizes.Add(parent.GetInstanceID()))
+                Plugin.Log.LogInfo(string.Format("True size at {0}: body {1} radius {2:0} km, drawn radius {3:0.####} (renderer '{4}' {5:0.####}, collider {6:0.####}), model {7:0.####} -> {8:0.####}",
+                    parent.parent != null ? parent.parent.name : parent.name, body.name, realKm, visR, rendName, rendR, colR, size, want));
+            if (visR <= 0f || size <= 0f) return;
             float f = want / size;
             if (Mathf.Abs(f - 1f) < 0.05f) return;
             ooo.transform.localScale *= f;
