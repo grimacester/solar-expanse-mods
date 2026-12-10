@@ -12,6 +12,7 @@
 // matches the facility's built quantity (capped by MaxModelsPerBody), and lays them out without overlapping.
 // 1.2.0: true size. Each model is scaled so its largest dimension is ShadeSizeKm / MirrorSizeKm at the scale the
 // body is drawn (body collider radius in world units / body radius in km), rechecked every 2 s.
+// 1.3.0: mirrors in one ring on the terminator, each tilted so its face bisects the Sun and body directions.
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -29,11 +30,11 @@ using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
 
 namespace MirrorStationKeeping
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.2.3")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.3.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
-        internal static ConfigEntry<bool> Shades, Mirrors, OnePerUnit, TrueSize;
+        internal static ConfigEntry<bool> Shades, Mirrors, OnePerUnit, TrueSize, MirrorRing, MirrorFaceSun;
         internal static ConfigEntry<float> MirrorAngle, Spacing, ShadeSizeKm, MirrorSizeKm;
         internal static ConfigEntry<int> MaxModels;
 
@@ -50,6 +51,10 @@ namespace MirrorStationKeeping
                 "Most models drawn per facility type, company and body (37 = a hexagon of 3 rings). More cost frame time.");
             Spacing = Config.Bind("Formation", "Spacing", 1.3f,
                 "Gap between models in the array, as a multiple of one model's size (1 = touching).");
+            MirrorRing = Config.Bind("Station keeping", "MirrorRing", true,
+                "Mirrors sit evenly spaced in one ring on the terminator (the circle between the lit and dark halves of the body). Off = two hexagonal arrays at MirrorAngle.");
+            MirrorFaceSun = Config.Bind("Station keeping", "MirrorFaceSun", true,
+                "Tilt each mirror so its face is halfway between the Sun and the body, the angle that bounces sunlight onto it.");
             TrueSize = Config.Bind("Size", "TrueSize", true,
                 "Draw each shade and mirror at its real size next to its body (the game draws them at a fixed share of the body, so they look huge at small moons).");
             ShadeSizeKm = Config.Bind("Size", "ShadeSizeKm", 780f, "Width of one shade, km (Mirror Readout's realistic shades: 780 km).");
@@ -59,9 +64,9 @@ namespace MirrorStationKeeping
             ok += Try(h, "hold", () => h.CreateClassProcessor(typeof(HoldPatch)).Patch());
             ok += Try(h, "extra models", () => h.CreateClassProcessor(typeof(ExtraModelsPatch)).Patch());
             ok += Try(h, "model lookup", () => h.CreateClassProcessor(typeof(LookupPatch)).Patch());
-            Log.LogInfo("Mirror Station Keeping 1.2.3: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
+            Log.LogInfo("Mirror Station Keeping 1.3.0: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
                 + " at " + MirrorAngle.Value + " deg, one model per unit " + OnePerUnit.Value + " (max " + MaxModels.Value + ")"
-                + (TrueSize.Value ? ", true size: shades " + ShadeSizeKm.Value + " km, mirrors " + MirrorSizeKm.Value + " km" : ""));
+                + (MirrorRing.Value ? ", mirrors in a terminator ring" : "") + (MirrorFaceSun.Value ? ", tilted to the Sun" : "") + (TrueSize.Value ? ", true size: shades " + ShadeSizeKm.Value + " km, mirrors " + MirrorSizeKm.Value + " km" : ""));
         }
 
         static int Try(Harmony h, string what, Action a)
@@ -290,6 +295,40 @@ namespace MirrorStationKeeping
             lastFactor[id] = f;
         }
 
+        // The mirror face's normal in the model's local space = the thinnest axis of its biggest mesh (found once).
+        static readonly Dictionary<int, Vector3> faceAxis = new Dictionary<int, Vector3>();
+        static void Aim(SpawnPoinObjectOnOrbit sp, Transform spawn, Vector3 center, Vector3 toSun)
+        {
+            var ooo = sp.GetComponentInChildren<ObjectOnOrbit>(true);
+            if (ooo == null) return;
+            var t = ooo.transform;
+            int id = sp.GetInstanceID();
+            Vector3 local;
+            if (!faceAxis.TryGetValue(id, out local))
+            {
+                MeshFilter best = null; float bestSize = 0f;
+                foreach (var mf in t.GetComponentsInChildren<MeshFilter>(false))
+                {
+                    if (mf.sharedMesh == null) continue;
+                    var e = mf.sharedMesh.bounds.extents; float s = e.x * e.y + e.y * e.z + e.x * e.z;
+                    if (s > bestSize) { bestSize = s; best = mf; }
+                }
+                if (best == null) return;
+                var ex = best.sharedMesh.bounds.extents;
+                Vector3 thin = ex.x <= ex.y && ex.x <= ex.z ? Vector3.right : ex.y <= ex.z ? Vector3.up : Vector3.forward;
+                local = t.InverseTransformDirection(best.transform.TransformDirection(thin)).normalized;
+                faceAxis[id] = local;
+                Plugin.Log.LogInfo("Mirror face axis at " + (sp.transform.parent != null && sp.transform.parent.parent != null ? sp.transform.parent.parent.name : "?") +
+                    ": mesh '" + best.name + "' extents " + ex + ", normal (local) " + local);
+            }
+            Vector3 toBody = (center - t.position).normalized;
+            Vector3 n = (toSun + toBody).normalized;
+            if (n.sqrMagnitude < 1e-6f) return;
+            Vector3 cur = t.TransformDirection(local);
+            if (Vector3.Dot(cur, n) < 0f) n = -n;   // either side of the mirror will do
+            t.rotation = Quaternion.FromToRotation(cur, n) * t.rotation;
+        }
+
         static void Postfix(SpawnPoinObjectOnOrbit __instance)
         {
             try
@@ -337,10 +376,21 @@ namespace MirrorStationKeeping
                 Vector3 v = Vector3.Cross(u, c).normalized;
                 Vector2 h = Hex(slot) * g.step;
                 Vector3 want = (c + u * Mathf.Tan(h.x) + v * Mathf.Tan(h.y)).normalized;
+                bool ring = k == Kind.Mirror && Plugin.MirrorRing.Value;
+                if (ring)
+                {
+                    // 1.3.0: mirrors evenly spaced on the terminator (the circle between the lit and dark halves)
+                    Vector3 r2 = Vector3.Cross(toSun, inPlane).normalized;
+                    float ang = 2f * Mathf.PI * index / Mathf.Max(1, g.members.Count);
+                    want = (inPlane * Mathf.Cos(ang) + r2 * Mathf.Sin(ang)).normalized;
+                }
 
                 // Turn the whole spawn rig so the model lands there, keeping its orientation relative to the body.
                 var q = Quaternion.FromToRotation(radial.normalized, want);
                 pivot.rotation = q * pivot.rotation;
+
+                // 1.3.0: tilt each mirror so its face bisects the Sun and the body (it bounces sunlight down onto it)
+                if (k == Kind.Mirror && Plugin.MirrorFaceSun.Value) Aim(__instance, spawn, center, toSun);
 
                 if (g.members.Count > g.logged)
                 {
