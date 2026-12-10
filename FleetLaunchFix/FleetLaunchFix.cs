@@ -1,4 +1,4 @@
-// Fleet Launch Fix 1.1.0 - BepInEx 5 plugin for Solar Expanse.
+// Fleet Launch Fix 1.3.0 - BepInEx 5 plugin for Solar Expanse.
 // A mission sometimes never departs: it launches, then sits at the start forever while its progress climbs
 // past 100% and its planned intercept drifts into the past. It happens to a ship that once flew as an
 // extra member of a multi-ship mission (one beyond the formation slots the game draws): the game switches
@@ -18,6 +18,8 @@
 // (b) at landing, a fleet-list ship that no longer belongs to that flight (different fleet parent, its own route, or
 // its own mission under way) is dropped from the list and left where it is; (c) a route lead that sits idle at neither
 // end of its route (the state that triggers the game's 288 report) is put back at the route's start A, and the route plans again.
+// 1.3.0: routes are no longer deleted on load when a route ship sits away from both ends (the game's loader drops such a
+// route without a word); they load with their ships wherever they are, and the off-route repair takes over from there.
 // To remove: delete the plugin folder.
 using System;
 using BepInEx;
@@ -29,7 +31,7 @@ using Game.UI.Windows.Elements.PlanMissionElements;
 
 namespace FleetLaunchFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.fleetlaunchfix", "Fleet Launch Fix", "1.2.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.fleetlaunchfix", "Fleet Launch Fix", "1.3.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.fleetlaunchfix";
@@ -92,7 +94,20 @@ namespace FleetLaunchFix
                 if (bug != null) h.Patch(bug, prefix: new HarmonyMethod(typeof(Plugin), nameof(BugReportPre)));
             }
             catch (Exception e) { Log.LogWarning("Off-route repair hook failed: " + e.Message); }
-            Log.LogInfo("Fleet Launch Fix 1.2.0 active: " + n + "/5 hooks");
+            try
+            {
+                var load = AccessTools.Method(typeof(Game.Company), "LoadCyclicalMission");
+                tData = AccessTools.Inner(typeof(CycleMissionManager), "PMMissionParameterCyclicalDataSave");
+                if (load != null && tData != null)
+                {
+                    h.Patch(load, prefix: new HarmonyMethod(typeof(Plugin), nameof(LoadPre)), postfix: new HarmonyMethod(typeof(Plugin), nameof(LoadPost)),
+                        finalizer: new HarmonyMethod(typeof(Plugin), nameof(LoadFin)));
+                    n++;
+                }
+                else Log.LogWarning("Route load hook not found (game updated?)");
+            }
+            catch (Exception e) { Log.LogWarning("Route load hook failed: " + e.Message); }
+            Log.LogInfo("Fleet Launch Fix 1.3.0 active: " + n + "/6 hooks");
         }
 
         static string Name(Spacecraft sc)
@@ -273,8 +288,88 @@ namespace FleetLaunchFix
         }
         static bool BugReportPre(string title)
         {
-            try { return !(title != null && title.StartsWith("288 cycele mission can start") && planning != null && IsPlayer(planning)); }
+            try
+            {
+                if (title != null && title.StartsWith("88b addCycleMissionArgumentNullException") && loadingPlayer) return false;   // handled by LoadPost
+                return !(title != null && title.StartsWith("288 cycele mission can start") && planning != null && IsPlayer(planning));
+            }
             catch { return true; }
+        }
+
+        // --- 1.3.0: routes silently deleted on load ---
+        // Company.LoadCyclicalMission matches each saved route ship only if it sits at end A or B (or an orbit whose parent is
+        // A or B). A ship anywhere else is not found: a missing fleet member leaves a hole in the route's ship list, and a
+        // missing LEAD makes the game call AddCycleMission(null), which quietly drops the whole route (and once raises its
+        // "88b" bug report). Seen 2026-12-10: CYC TITAN ORBIT-VENUS H2O and CYC TITAN ORBIT-LUNA H2O vanished at the load
+        // after an old fleet landing had dragged their Zeus 314/315 to Mars orbit. Now, after the game's load, every saved
+        // route whose ships exist is loaded with its ships wherever they are; the off-route repair above then puts an idle
+        // lead back at the route's start when the route next plans.
+        static Type tData;
+        static bool loadingPlayer;
+        static int loadLogs;
+
+        static void LoadPre(Game.Company __instance)
+        {
+            try { loadingPlayer = __instance != null && __instance.IsPlayer; } catch { loadingPlayer = false; }
+        }
+
+        static Exception LoadFin(Exception __exception) { loadingPlayer = false; return __exception; }
+
+        static void LoadPost(Game.Company __instance, Game.CompanyDataSave __0, System.Collections.Generic.List<Spacecraft> __2)
+        {
+            try
+            {
+                if (__instance == null || !__instance.IsPlayer || __0 == null || __2 == null || tData == null) return;
+                var saved = Traverse.Create(__0).Field("listMissionCyclical").GetValue() as System.Collections.IEnumerable;
+                var m = Manager();
+                var dict = m != null ? fRoutes(m) : null;
+                if (saved == null || dict == null) return;
+                var byId = new System.Collections.Generic.Dictionary<int, Spacecraft>();
+                foreach (var s in __2) if (s != null && !byId.ContainsKey(s.ID)) byId[s.ID] = s;
+                var ctor = AccessTools.Constructor(typeof(CycleMissionsData), new[] { tData });
+                foreach (var d in saved)
+                {
+                    if (d == null) continue;
+                    var tr = Traverse.Create(d);
+                    int scID = tr.Field("scID").GetValue<int>();
+                    var ids = tr.Field("scIDList").GetValue() as System.Collections.Generic.List<int>;
+                    string name = tr.Field("customNameFromPlanMission").GetValue<string>();
+                    if (scID < 0 || scID == 253 || ids == null || ids.Count == 0) continue;           // facility / orbital container routes: game's own path
+                    bool special = false;
+                    foreach (var id in ids) if (id < 0 || id == 253) special = true;
+                    if (special) continue;
+                    Spacecraft lead;
+                    if (!byId.TryGetValue(scID, out lead)) continue;                                   // ship really gone: nothing to restore
+                    var ships = new System.Collections.Generic.List<ISpacecraftInfo>();
+                    bool all = true;
+                    foreach (var id in ids) { Spacecraft s; if (byId.TryGetValue(id, out s)) ships.Add(s); else { all = false; break; } }
+                    if (!all) continue;
+                    CycleMissionsData cd;
+                    if (dict.TryGetValue(lead, out cd) && cd != null)
+                    {
+                        if (cd.customNameFromPlanMission != name) continue;                            // the ship now leads another route
+                        if (cd.A == null || cd.A.id != tr.Field("A").GetValue<int>() || cd.B == null || cd.B.id != tr.Field("B").GetValue<int>()) continue;
+                        // Route loaded; fill holes left by members that sat elsewhere.
+                        var list = cd.ListSC;
+                        if (list == null) continue;
+                        int filled = 0;
+                        for (int i = 0; i < list.Count && i < ships.Count; i++) if (list[i] == null) { list[i] = ships[i]; filled++; }
+                        if (filled > 0 && loadLogs++ < 50)
+                            Log.LogInfo("Route " + name + ": " + filled + " fleet ship(s) sat away from both ends at load; kept in the route (the game would leave them out)");
+                        continue;
+                    }
+                    if (ctor == null) continue;
+                    cd = ctor.Invoke(new[] { d }) as CycleMissionsData;
+                    if (cd == null) continue;
+                    cd.ListSC = ships;
+                    m.AddCycleMission(lead, cd, cd.ListSC);
+                    if (loadLogs++ < 50)
+                        Log.LogInfo("Route " + name + ": lead " + Name(lead) + " sat at " + (lead.CurrentlyOnThisObject != null ? lead.CurrentlyOnThisObject.ObjectName : "?") +
+                            ", at neither end; the game dropped the route on load, restored it");
+                }
+            }
+            catch (Exception e) { if (warned++ < 6) Log.LogWarning("Route load guard: " + e.Message); }
+            finally { loadingPlayer = false; }
         }
 
         void Update()
