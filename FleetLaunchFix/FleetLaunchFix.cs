@@ -1,4 +1,4 @@
-// Fleet Launch Fix 1.3.0 - BepInEx 5 plugin for Solar Expanse.
+// Fleet Launch Fix 1.3.1 - BepInEx 5 plugin for Solar Expanse.
 // A mission sometimes never departs: it launches, then sits at the start forever while its progress climbs
 // past 100% and its planned intercept drifts into the past. It happens to a ship that once flew as an
 // extra member of a multi-ship mission (one beyond the formation slots the game draws): the game switches
@@ -20,6 +20,7 @@
 // end of its route (the state that triggers the game's 288 report) is put back at the route's start A, and the route plans again.
 // 1.3.0: routes are no longer deleted on load when a route ship sits away from both ends (the game's loader drops such a
 // route without a word); they load with their ships wherever they are, and the off-route repair takes over from there.
+// 1.3.1: the off-route repair now finds the route's ship (the game's tick passes none; it was never firing).
 // To remove: delete the plugin folder.
 using System;
 using BepInEx;
@@ -31,7 +32,7 @@ using Game.UI.Windows.Elements.PlanMissionElements;
 
 namespace FleetLaunchFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.fleetlaunchfix", "Fleet Launch Fix", "1.3.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.fleetlaunchfix", "Fleet Launch Fix", "1.3.1")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.fleetlaunchfix";
@@ -107,7 +108,7 @@ namespace FleetLaunchFix
                 else Log.LogWarning("Route load hook not found (game updated?)");
             }
             catch (Exception e) { Log.LogWarning("Route load hook failed: " + e.Message); }
-            Log.LogInfo("Fleet Launch Fix 1.3.0 active: " + n + "/6 hooks");
+            Log.LogInfo("Fleet Launch Fix 1.3.1 active: " + n + "/6 hooks");
         }
 
         static string Name(Spacecraft sc)
@@ -273,7 +274,15 @@ namespace FleetLaunchFix
         // and the game's bug-report popup for it is skipped.
         [ThreadStatic] static Spacecraft planning;
         static readonly System.Collections.Generic.List<Spacecraft> toRepair = new System.Collections.Generic.List<Spacecraft>();
-        static void PlanPre(Spacecraft __2) { planning = __2; }
+        // 1.3.1: the cyclic tick calls TryPlanCycleMission with sc = null and the method falls back to its own "sc" field,
+        // so in 1.2.0-1.3.0 "planning" stayed null and neither the repair nor the popup guard ever fired (seen 2026-12-10).
+        static readonly AccessTools.FieldRef<SpaceCraftCyclicalMissionController, Spacecraft> fCtrlSc =
+            AccessTools.FieldRefAccess<SpaceCraftCyclicalMissionController, Spacecraft>("sc");
+        static void PlanPre(SpaceCraftCyclicalMissionController __instance, Spacecraft __2)
+        {
+            planning = __2;
+            try { if (planning == null && __instance != null) planning = fCtrlSc(__instance); } catch { }
+        }
         static void PlanPost() { planning = null; }
         static void LogErrorPre(object message)
         {
