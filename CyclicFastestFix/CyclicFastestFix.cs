@@ -26,6 +26,8 @@
 // (Frank's choice, 2026-12-10).
 // 1.4.0: cargo queue for Wait-for-cargo routes at one body: the longest-waiting route loads first (see CargoQueue).
 // 1.4.1: the 5-day re-check only for routes really sharing stock with another waiting route (lag fix).
+// 1.5.0: background Fastest is limited to the delta-v the start's stored propellant can give each ship (fleet shares it),
+// so a leg is not planned to burn more fuel than the start holds (seen: MARS -> LUNA, WrongRemoveFuel with 1.07 kt in orbit).
 using System;
 using System.Collections.Generic;
 using Game;
@@ -41,7 +43,7 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace CyclicFastestFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.4.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.5.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -57,7 +59,7 @@ namespace CyclicFastestFix
             QueueOn = Config.Bind("CargoQueue", "Enabled", true, "Wait-for-cargo routes at the same body load in the order they started waiting.");
             RecheckDays = Config.Bind("CargoQueue", "RecheckDays", 5, "How often a waiting route re-checks the stock (the game alone waits 30 days).");
             new Harmony("com.grimacester.solarexpanse.cyclicfastestfix").PatchAll();
-            Log.LogInfo("Cyclic Fastest Fix 1.4.1 active (Fastest delta-v, tankless sail fuel, cargo race, cargo queue)");
+            Log.LogInfo("Cyclic Fastest Fix 1.5.0 active (Fastest delta-v within fuel on hand, tankless sail fuel, cargo race, cargo queue)");
         }
     }
 
@@ -65,7 +67,28 @@ namespace CyclicFastestFix
     static class FastestPatch
     {
         static readonly AccessTools.FieldRef<PMTabSchedule, PMPorkchop> fPork = AccessTools.FieldRefAccess<PMTabSchedule, PMPorkchop>("porkchop");
-        static int logged;
+        static int logged, capLogged;
+        static readonly System.Reflection.MethodInfo mHermes = AccessTools.PropertyGetter(typeof(PMMissionParameter), "StartHermesCase");
+        static readonly System.Reflection.MethodInfo mFuelType = AccessTools.PropertyGetter(typeof(PMMissionParameter), "FuelNeedToStart");
+
+        // Propellant of the ship's fuel type in the storage the game takes it from (the same place CheckCanRemoveFuel looks).
+        // -1 = unknown or unlimited (the company's home body can buy fuel).
+        internal static double FuelOnHand(PMMissionParameter par)
+        {
+            try
+            {
+                var company = par.FlyCompany;
+                var at = mHermes != null ? mHermes.Invoke(par, null) as ObjectInfo : null;
+                if (at == null) at = par.Start;
+                var fuel = mFuelType != null ? mFuelType.Invoke(par, null) as ScriptableObjectScripts.ResourceDefinition : null;
+                if (company == null || at == null || fuel == null) return -1;
+                if (ReferenceEquals(par.Start, company.mainObjectInfo) || ReferenceEquals(at, company.mainObjectInfo)) return -1;
+                var data = at.GetObjectInfoData(company);
+                if (data == null) return -1;
+                return Convert.ToDouble(data.CheckResources(fuel));
+            }
+            catch { return -1; }
+        }
 
         static void Prefix(PMTabSchedule __instance)
         {
@@ -84,11 +107,32 @@ namespace CyclicFastestFix
                 if (!(ve > 0) || !(dry > 0) || !(tank > 0)) return;
                 int eff = (int)(ve * Math.Log((dry + tank) / dry));   // same formula as the planner window
                 float old = pork.EffectiveDeltaVOld;
+                // 1.5.0: a cyclic leg takes its propellant from the start's storage. Fastest with a full tank can need far more
+                // than the storage holds (seen: MARS -> LUNA, 2 Zeus, Mars orbit 1.07 kt: WrongRemoveFuel every try). Limit the
+                // delta-v to what the stored propellant can give each ship, so Fastest means "fastest the fuel on hand allows".
+                double stock = -1; int ships = 1;
+                if (par.ForCyclicalMission) { stock = FuelOnHand(par); try { ships = Math.Max(1, par.SCCount); } catch { } }
+                string why = "full tank " + tank.ToString("N0") + " t";
+                if (stock >= 0 && stock / ships < tank)
+                {
+                    double per = stock / ships;
+                    int capEff = per > 0 ? (int)(ve * Math.Log((dry + per) / dry)) : 0;
+                    if (capEff < eff)
+                    {
+                        eff = capEff;
+                        why = "fuel on hand " + stock.ToString("N0") + " t for " + ships + " ship(s), full tank " + tank.ToString("N0") + " t";
+                        pork.SetEffectiveDeltaV(eff);
+                        if (Plugin.LogPicks.Value && capLogged++ < 50)
+                            Plugin.Log.LogInfo(string.Format("Background Fastest {0} -> {1}: delta-v limit {2:N0} -> {3:N0} ({4})",
+                                par.Start == null ? "?" : par.Start.ObjectName, par.Target == null ? "?" : par.Target.ObjectName, old, eff, why));
+                        return;
+                    }
+                }
                 if (eff <= old) return;
                 pork.SetEffectiveDeltaV(eff);
                 if (Plugin.LogPicks.Value && logged++ < 30)
-                    Plugin.Log.LogInfo(string.Format("Background Fastest {0} -> {1}: delta-v limit {2:N0} -> {3:N0} (full tank {4:N0} t)",
-                        par.Start == null ? "?" : par.Start.ObjectName, par.Target == null ? "?" : par.Target.ObjectName, old, eff, tank));
+                    Plugin.Log.LogInfo(string.Format("Background Fastest {0} -> {1}: delta-v limit {2:N0} -> {3:N0} ({4})",
+                        par.Start == null ? "?" : par.Start.ObjectName, par.Target == null ? "?" : par.Target.ObjectName, old, eff, why));
             }
             catch (Exception e) { if (logged++ < 30) Plugin.Log.LogWarning("Cyclic Fastest Fix skipped: " + e.Message); }
         }

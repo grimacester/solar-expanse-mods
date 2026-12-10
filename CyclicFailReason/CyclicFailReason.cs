@@ -5,6 +5,7 @@
 // plain words, under the notification text, and writes the same line to the BepInEx log.
 // The game itself keeps the route and tries the leg again later; it shows this notification at most once
 // per ship per 365 game days (reset after a leg plans fine). Nothing about that is changed.
+// 1.1.0: for a fuel-storage failure, says how much propellant the leg wants and how much the start's storage holds.
 // To remove: delete the plugin folder.
 using System;
 using System.Collections.Generic;
@@ -17,7 +18,7 @@ using ScriptableObjectScripts;
 
 namespace CyclicFailReason
 {
-    [BepInPlugin("com.grimacester.solarexpanse.cyclicfailreason", "Cyclic Fail Reason", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.cyclicfailreason", "Cyclic Fail Reason", "1.1.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.cyclicfailreason";
@@ -27,6 +28,9 @@ namespace CyclicFailReason
         static int logs;
         static readonly AccessTools.FieldRef<SpaceCraftCyclicalMissionController, CustomUpdate.Spacecraft> fSc =
             AccessTools.FieldRefAccess<SpaceCraftCyclicalMissionController, CustomUpdate.Spacecraft>("sc");
+        static readonly AccessTools.FieldRef<PMMissionParameter, double> fNeed = AccessTools.FieldRefAccess<PMMissionParameter, double>("fuelNeed");
+        static readonly System.Reflection.MethodInfo mHermes = AccessTools.PropertyGetter(typeof(PMMissionParameter), "StartHermesCase");
+        static readonly System.Reflection.MethodInfo mFuelType = AccessTools.PropertyGetter(typeof(PMMissionParameter), "FuelNeedToStart");
 
         void Awake()
         {
@@ -39,7 +43,7 @@ namespace CyclicFailReason
             var show2 = AccessTools.Method(typeof(Manager.NotificationManager), "ShowNotification2");
             if (show != null) { h.Patch(show, prefix: new HarmonyMethod(typeof(Plugin), "ShowPre"), finalizer: new HarmonyMethod(typeof(Plugin), "ShowFin")); n++; }
             if (show2 != null) { h.Patch(show2, prefix: new HarmonyMethod(typeof(Plugin), "Show2Pre")); n++; }
-            Log.LogInfo("Cyclic Fail Reason 1.0.0 active: " + n + "/2 hooks");
+            Log.LogInfo("Cyclic Fail Reason 1.1.0 active: " + n + "/2 hooks");
         }
 
         static readonly KeyValuePair<PMMissionParameter.EPlanMissionResult, string>[] Words =
@@ -86,6 +90,16 @@ namespace CyclicFailReason
                 {
                     if ((flags & (PMMissionParameter.EPlanMissionResult.WrongMaxCapacityFuelOk | PMMissionParameter.EPlanMissionResult.WrongScNoLVFuelOk)) != 0 && sc != null)
                         fuel = " (needs " + res.allFuelNeed.ToString("0") + ", tanks hold " + (sc.GetTypeSpaceCraft().GetFuelCapacity(__1.FlyCompany) * __1.SCCount).ToString("0") + ")";
+                    else if ((flags & (PMMissionParameter.EPlanMissionResult.WrongRemoveFuel | PMMissionParameter.EPlanMissionResult.NoFuelCantBuy)) != 0)
+                    {
+                        var at = mHermes != null ? mHermes.Invoke(__1, null) as ObjectInfo : null;
+                        if (at == null) at = __1.Start;
+                        var ft = mFuelType != null ? mFuelType.Invoke(__1, null) as ResourceDefinition : null;
+                        var data = at != null ? at.GetObjectInfoData(__1.FlyCompany) : null;
+                        double need = fNeed(__1);
+                        if (data != null && ft != null)
+                            fuel = " (the leg wants " + need.ToString("N0") + " t of " + ft.name + " for " + __1.SCCount + " ship(s); " + Name(at) + " holds " + Convert.ToDouble(data.CheckResources(ft)).ToString("N0") + " t)";
+                    }
                 }
                 catch { }
                 pending = "Route " + route + ", leg " + leg + ": " + string.Join("; ", why.ToArray()) + fuel + ". The game will try again later.";
