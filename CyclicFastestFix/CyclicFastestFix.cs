@@ -20,6 +20,10 @@
 // first pick and launches anyway (seen: CYC TITAN ORBIT-MARS H2O, 1,799 days instead of ~1 year). The search now
 // runs with the game's own DontCheckRemoveResources switch on, so the trajectory is chosen on fuel, thrust and
 // life support only; the switch is put back right after. A leg that hits this is logged.
+// 1.3.0: such a leg is no longer launched with cargo that was never taken from storage (the game's
+// "RemoveResource not remove resource"). Its creation is skipped and the route re-plans the next day from the real
+// stock, so the route's own cargo setting decides: Wait for cargo waits, Fly with what is available takes what is there
+// (Frank's choice, 2026-12-10).
 using System;
 using BepInEx;
 using BepInEx.Configuration;
@@ -30,18 +34,20 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace CyclicFastestFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.2.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.3.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<bool> LogPicks;
+
+        void Update() { HoldShortLegPatch.Tick(); }
 
         void Awake()
         {
             Log = Logger;
             LogPicks = Config.Bind("Debug", "LogPicks", true, "Log the delta-v used for the first background Fastest picks.");
             new Harmony("com.grimacester.solarexpanse.cyclicfastestfix").PatchAll();
-            Log.LogInfo("Cyclic Fastest Fix 1.2.0 active (Fastest delta-v, tankless sail fuel, cargo race)");
+            Log.LogInfo("Cyclic Fastest Fix 1.3.0 active (Fastest delta-v, tankless sail fuel, cargo race)");
         }
     }
 
@@ -99,7 +105,7 @@ namespace CyclicFastestFix
                 par.DontCheckRemoveResources = true;
                 __state = par;
                 if (!cargoThere && logged++ < 30)
-                    Plugin.Log.LogWarning(string.Format("Background Fastest {0} -> {1}: the cargo is no longer all in the start's storage (another leg took it); trajectory picked without that check, as the game launches this leg anyway",
+                    Plugin.Log.LogWarning(string.Format("Background Fastest {0} -> {1}: the cargo is no longer all in the start's storage (another leg took it); trajectory picked without that check",
                         par.Start == null ? "?" : par.Start.ObjectName, par.Target == null ? "?" : par.Target.ObjectName));
             }
             catch (Exception e) { if (logged++ < 30) Plugin.Log.LogWarning("Cargo race fix skipped: " + e.Message); }
@@ -117,6 +123,65 @@ namespace CyclicFastestFix
                         (__state.Arrival - __state.DepartureTimeDate).TotalDays));
             }
             catch { }
+        }
+    }
+
+    // 1.3.0: a background cyclic leg whose cargo is no longer in the start's storage is not created; the route
+    // re-plans from the real stock the next day (Wait for cargo waits, Fly with what is available takes what is there).
+    [HarmonyPatch(typeof(PMTabSchedule), "OnClickScheduleButtonForCode")]
+    static class HoldShortLegPatch
+    {
+        static int logged;
+        static readonly System.Reflection.MethodInfo mCargo = AccessTools.Method(typeof(PMMissionParameter), "CheckCanRemoveResourcesCargo");
+        static readonly AccessTools.FieldRef<SpaceCraftCyclicalMissionController, DateTime?> fLastTry =
+            AccessTools.FieldRefAccess<SpaceCraftCyclicalMissionController, DateTime?>("lastTryCycleMission");
+        static readonly System.Collections.Generic.List<KeyValuePair> pending = new System.Collections.Generic.List<KeyValuePair>();
+        internal class KeyValuePair { public SpaceCraftCyclicalMissionController ctrl; public CycleMissionsData cd; }
+
+        static bool Prefix(PMTabSchedule __instance, ref Game.Info.MissionInfo __result)
+        {
+            try
+            {
+                var w = __instance.PlanMissionWindow;
+                if (w == null || !w.ForCode) return true;
+                var par = w.PMMissionParameter;
+                if (par == null || !par.ForCyclicalMission || par.LoadingFromSave || par.DontCheckRemoveResources || mCargo == null) return true;
+                var gm = Manager.GameManager.Instance;
+                if (gm == null || par.FlyCompany == null || par.FlyCompany != gm.Player) return true;
+                if ((bool)mCargo.Invoke(par, null)) return true;
+                var sp = par.SC as CustomUpdate.Spacecraft;
+                var ctrl = sp != null ? sp.CraftCyclicalMissionController : null;
+                var cd = sp != null ? sp.CycleMissionsData : null;
+                if (ctrl == null || cd == null) return true;   // can't hand it back to the route: leave it to the game
+                bool fromA = par.Start == cd.A;
+                var setting = fromA ? cd.CargoStart : cd.CargoEnd;
+                lock (pending) pending.Add(new KeyValuePair { ctrl = ctrl, cd = cd });
+                __result = null;
+                if (logged++ < 40)
+                    Plugin.Log.LogWarning(string.Format("Cyclic leg {0} -> {1} ({2}) held back: its cargo was taken by another leg before launch. The route re-plans from the real stock ({3}).",
+                        par.Start == null ? "?" : par.Start.ObjectName, par.Target == null ? "?" : par.Target.ObjectName,
+                        cd.customNameFromPlanMission, setting == ECargoStart.WaitForCargoToFill ? "waits for cargo" : "flies with what is there"));
+                return false;
+            }
+            catch (Exception e) { if (logged++ < 40) Plugin.Log.LogWarning("Short-cargo hold skipped: " + e.Message); return true; }
+        }
+
+        // Next frame, after the game has marked the route as "plan made": clear that so the route plans again.
+        internal static void Tick()
+        {
+            if (pending.Count == 0) return;
+            KeyValuePair[] items;
+            lock (pending) { items = pending.ToArray(); pending.Clear(); }
+            foreach (var it in items)
+            {
+                try
+                {
+                    it.ctrl.CycleMissionPlanFlyWas = false;
+                    fLastTry(it.ctrl) = null;
+                    it.cd.wasSetPMParameterForCodeJobSystem = false;
+                }
+                catch (Exception e) { Plugin.Log.LogWarning("Route re-plan reset failed: " + e.Message); }
+            }
         }
     }
 
