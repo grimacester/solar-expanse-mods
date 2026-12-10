@@ -13,6 +13,13 @@
 // CheckMaxCapacityFuelOk) has no sail exemption: the background leg fails every time with WrongScNoLVFuelOk.
 // For a ship with no fuel tank at all, the fuel need, leftover and fuel load are set to 0 after the game works
 // them out, so the leg plans and no propellant is taken from the start's storage.
+// 1.2.0: the background Fastest search tests every plot cell with the full launch check, which includes
+// "is the cargo still in the start's storage". When two routes leave the same body on the same day, both pass
+// the cargo check when they are queued, the first one launches and takes the stock, and every cell of the second
+// then fails on cargo alone. The game finds no cell ("fail to find" in Player.log), falls back to its slow
+// first pick and launches anyway (seen: CYC TITAN ORBIT-MARS H2O, 1,799 days instead of ~1 year). The search now
+// runs with the game's own DontCheckRemoveResources switch on, so the trajectory is chosen on fuel, thrust and
+// life support only; the switch is put back right after. A leg that hits this is logged.
 using System;
 using BepInEx;
 using BepInEx.Configuration;
@@ -23,7 +30,7 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace CyclicFastestFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.1.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.2.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -34,7 +41,7 @@ namespace CyclicFastestFix
             Log = Logger;
             LogPicks = Config.Bind("Debug", "LogPicks", true, "Log the delta-v used for the first background Fastest picks.");
             new Harmony("com.grimacester.solarexpanse.cyclicfastestfix").PatchAll();
-            Log.LogInfo("Cyclic Fastest Fix 1.1.0 active (Fastest delta-v, tankless sail fuel)");
+            Log.LogInfo("Cyclic Fastest Fix 1.2.0 active (Fastest delta-v, tankless sail fuel, cargo race)");
         }
     }
 
@@ -68,6 +75,48 @@ namespace CyclicFastestFix
                         par.Start == null ? "?" : par.Start.ObjectName, par.Target == null ? "?" : par.Target.ObjectName, old, eff, tank));
             }
             catch (Exception e) { if (logged++ < 30) Plugin.Log.LogWarning("Cyclic Fastest Fix skipped: " + e.Message); }
+        }
+    }
+
+    // 1.2.0: background Fastest search picks the trajectory without the cargo-in-storage test (see header).
+    [HarmonyPatch(typeof(PMTabSchedule), "ButtonFastestClickButton")]
+    static class CargoRacePatch
+    {
+        static int logged;
+        static readonly System.Reflection.MethodInfo mCargo = AccessTools.Method(typeof(PMMissionParameter), "CheckCanRemoveResourcesCargo");
+
+        static void Prefix(PMTabSchedule __instance, out PMMissionParameter __state)
+        {
+            __state = null;
+            try
+            {
+                var w = __instance.PlanMissionWindow;
+                if (w == null || !w.ForCode) return;
+                var par = w.PMMissionParameter;
+                if (par == null || !par.ForCyclicalMission || par.DontCheckRemoveResources) return;
+                bool cargoThere = true;
+                try { if (mCargo != null) cargoThere = (bool)mCargo.Invoke(par, null); } catch { }
+                par.DontCheckRemoveResources = true;
+                __state = par;
+                if (!cargoThere && logged++ < 30)
+                    Plugin.Log.LogWarning(string.Format("Background Fastest {0} -> {1}: the cargo is no longer all in the start's storage (another leg took it); trajectory picked without that check, as the game launches this leg anyway",
+                        par.Start == null ? "?" : par.Start.ObjectName, par.Target == null ? "?" : par.Target.ObjectName));
+            }
+            catch (Exception e) { if (logged++ < 30) Plugin.Log.LogWarning("Cargo race fix skipped: " + e.Message); }
+        }
+
+        static void Finalizer(PMMissionParameter __state)
+        {
+            try
+            {
+                if (__state == null) return;
+                __state.DontCheckRemoveResources = false;
+                if (Plugin.LogPicks.Value && logged++ < 30)
+                    Plugin.Log.LogInfo(string.Format("Background Fastest {0} -> {1}: {2:N0} days",
+                        __state.Start == null ? "?" : __state.Start.ObjectName, __state.Target == null ? "?" : __state.Target.ObjectName,
+                        (__state.Arrival - __state.DepartureTimeDate).TotalDays));
+            }
+            catch { }
         }
     }
 
