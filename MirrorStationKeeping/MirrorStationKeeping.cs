@@ -29,7 +29,7 @@ using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
 
 namespace MirrorStationKeeping
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.2.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.2.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -59,7 +59,7 @@ namespace MirrorStationKeeping
             ok += Try(h, "hold", () => h.CreateClassProcessor(typeof(HoldPatch)).Patch());
             ok += Try(h, "extra models", () => h.CreateClassProcessor(typeof(ExtraModelsPatch)).Patch());
             ok += Try(h, "model lookup", () => h.CreateClassProcessor(typeof(LookupPatch)).Patch());
-            Log.LogInfo("Mirror Station Keeping 1.2.0: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
+            Log.LogInfo("Mirror Station Keeping 1.2.1: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
                 + " at " + MirrorAngle.Value + " deg, one model per unit " + OnePerUnit.Value + " (max " + MaxModels.Value + ")"
                 + (TrueSize.Value ? ", true size: shades " + ShadeSizeKm.Value + " km, mirrors " + MirrorSizeKm.Value + " km" : ""));
         }
@@ -212,15 +212,49 @@ namespace MirrorStationKeeping
         // Scale the model so its largest dimension is the configured km at the body's drawing scale.
         static readonly Dictionary<int, float> lastFactor = new Dictionary<int, float>();
         static Type tCollider; static PropertyInfo pBounds;
+        // The body that owns a model: usually an ancestor; otherwise the ObjectInfo whose dictionaryObjectOnOrbit holds it.
+        static readonly Dictionary<int, ObjectInfo> bodyOfParent = new Dictionary<int, ObjectInfo>();
+        static readonly HashSet<int> diagDone = new HashSet<int>();
+        static readonly Dictionary<int, float> failedAt = new Dictionary<int, float>();
+        static readonly AccessTools.FieldRef<ObjectInfo, Dictionary<Company, List<ObjectOnOrbit>>> fModels2 =
+            AccessTools.FieldRefAccess<ObjectInfo, Dictionary<Company, List<ObjectOnOrbit>>>("dictionaryObjectOnOrbit");
+        static ObjectInfo BodyOf(Transform parent, ObjectOnOrbit ooo)
+        {
+            int key = parent.GetInstanceID();
+            ObjectInfo b;
+            if (bodyOfParent.TryGetValue(key, out b) && b != null) return b;
+            float failed;
+            if (failedAt.TryGetValue(key, out failed) && Time.unscaledTime - failed < 30f) return null;   // full scan is slow: retry at most every 30 s
+            b = parent.GetComponentInParent<ObjectInfo>();
+            if (b == null)
+                foreach (var oi in UnityEngine.Object.FindObjectsOfType<ObjectInfo>())
+                {
+                    var d = fModels2(oi);
+                    if (d == null) continue;
+                    foreach (var kv in d) if (kv.Value != null && kv.Value.Contains(ooo)) { b = oi; break; }
+                    if (b != null) break;
+                }
+            if (b != null) bodyOfParent[key] = b; else failedAt[key] = Time.unscaledTime;
+            return b;
+        }
+        static void Diag(Transform parent, string why)
+        {
+            if (!diagDone.Add(parent.GetInstanceID())) return;
+            string chain = ""; for (var x = parent; x != null; x = x.parent) chain = x.name + (chain.Length > 0 ? "/" + chain : "");
+            Plugin.Log.LogWarning("True size skipped at " + chain + ": " + why);
+        }
+
         static void Resize(SpawnPoinObjectOnOrbit sp, Transform parent, Kind k)
         {
             var ooo = sp.GetComponentInChildren<ObjectOnOrbit>(true);
-            var body = parent.GetComponentInParent<ObjectInfo>();
-            if (ooo == null || body == null) return;
+            if (ooo == null) return;
+            var body = BodyOf(parent, ooo);
+            if (body == null) { Diag(parent, "no ObjectInfo owns this model"); return; }
             if (tCollider == null) tCollider = Type.GetType("UnityEngine.Collider, UnityEngine.PhysicsModule");
             var col = tCollider != null ? body.GetComponent(tCollider) : null;
+            if (col == null && tCollider != null) col = body.GetComponentInChildren(tCollider);
             double realKm = body.Radius / 1000.0;
-            if (col == null || realKm <= 0) return;
+            if (col == null || realKm <= 0) { Diag(parent, body.name + ": collider " + (col != null) + ", radius " + realKm + " km"); return; }
             if (pBounds == null) pBounds = tCollider.GetProperty("bounds");
             float visR = ((Bounds)pBounds.GetValue(col, null)).extents.x;
             float size = 0f;
