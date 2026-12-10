@@ -27,7 +27,9 @@
 // 1.4.0: cargo queue for Wait-for-cargo routes at one body: the longest-waiting route loads first (see CargoQueue).
 // 1.4.1: the 5-day re-check only for routes really sharing stock with another waiting route (lag fix).
 // 1.5.0: background Fastest is limited to the delta-v the start's stored propellant can give each ship (fleet shares it),
-// so a leg is not planned to burn more fuel than the start holds (seen: MARS -> LUNA, WrongRemoveFuel with 1.07 kt in orbit).
+// so a leg is not planned to burn more fuel than the start holds.
+// 1.5.1: the real MARS -> LUNA cause: the leg asked to LOAD 1,224 t (burn ~51 t + leftover) from 1,072 t in storage. A cyclic
+// leg now loads what the storage holds when that covers the burn (see TrimToStock).
 using System;
 using System.Collections.Generic;
 using Game;
@@ -43,7 +45,7 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace CyclicFastestFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.5.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.5.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -59,7 +61,7 @@ namespace CyclicFastestFix
             QueueOn = Config.Bind("CargoQueue", "Enabled", true, "Wait-for-cargo routes at the same body load in the order they started waiting.");
             RecheckDays = Config.Bind("CargoQueue", "RecheckDays", 5, "How often a waiting route re-checks the stock (the game alone waits 30 days).");
             new Harmony("com.grimacester.solarexpanse.cyclicfastestfix").PatchAll();
-            Log.LogInfo("Cyclic Fastest Fix 1.5.0 active (Fastest delta-v within fuel on hand, tankless sail fuel, cargo race, cargo queue)");
+            Log.LogInfo("Cyclic Fastest Fix 1.5.1 active (Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
         }
     }
 
@@ -368,8 +370,34 @@ namespace CyclicFastestFix
         static readonly AccessTools.FieldRef<PMMissionParameter, double> fLeft = AccessTools.FieldRefAccess<PMMissionParameter, double>("leftOverFuel");
         static int logged;
 
+        static readonly AccessTools.FieldRef<PMMissionParameter, double> fCost = AccessTools.FieldRefAccess<PMMissionParameter, double>("flightCost");
+        static int trimLogged;
+
+        // 1.5.1: a cyclic leg asks to load burn + leftover propellant (the planner's slider sits at max). When the start's
+        // storage can't cover that load but easily covers the burn itself, the game refused the leg (WrongRemoveFuel) instead of
+        // loading what is there. Seen: MARS -> LUNA, 2 Zeus, burn 2 x ~25 t, load asked 1,224 t, Mars orbit 1,072 t.
+        // Now the load is cut to the stock; the burn is unchanged and only the leftover shrinks.
+        static void TrimToStock(PMMissionParameter par)
+        {
+            if (!par.ForCyclicalMission) return;
+            double need = fNeed(par), cost = fCost(par);
+            if (need <= 0 || cost <= 0) return;
+            double stock = FastestPatch.FuelOnHand(par);
+            if (stock < 0 || need <= stock || cost > stock) return;
+            double cut = need - stock;
+            fNeed(par) = stock;
+            fLeft(par) = Math.Max(0, fLeft(par) - cut);
+            if (par.CargoAll != null && par.CargoAll.cargoFuel != null && need > 0)
+                par.CargoAll.cargoFuel.cargoMassPotencjal = par.CargoAll.cargoFuel.cargoMassPotencjal * (float)(stock / need);
+            if (trimLogged++ < 50)
+                Plugin.Log.LogInfo(string.Format("Cyclic {0} -> {1}: propellant load {2:N0} t > {3:N0} t in storage; burn is {4:N0} t, so loading {3:N0} t (less leftover)",
+                    par.Start == null ? "?" : par.Start.ObjectName, par.Target == null ? "?" : par.Target.ObjectName, need, stock, cost));
+        }
+
         static void Postfix(PMMissionParameter __instance)
         {
+            try { TrimToStock(__instance); }
+            catch (Exception e) { if (trimLogged++ < 50) Plugin.Log.LogWarning("Propellant trim skipped: " + e.Message); }
             try
             {
                 var par = __instance;
