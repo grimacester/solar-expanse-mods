@@ -24,7 +24,13 @@
 // "RemoveResource not remove resource"). Its creation is skipped and the route re-plans the next day from the real
 // stock, so the route's own cargo setting decides: Wait for cargo waits, Fly with what is available takes what is there
 // (Frank's choice, 2026-12-10).
+// 1.4.0: cargo queue for Wait-for-cargo routes at one body: the longest-waiting route loads first (see CargoQueue).
 using System;
+using System.Collections.Generic;
+using Game;
+using Game.Info;
+using Manager;
+using Game.ObjectInfoDataScripts;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
@@ -34,11 +40,12 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace CyclicFastestFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.3.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.4.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
-        internal static ConfigEntry<bool> LogPicks;
+        internal static ConfigEntry<bool> LogPicks, QueueOn;
+        internal static ConfigEntry<int> RecheckDays;
 
         void Update() { HoldShortLegPatch.Tick(); }
 
@@ -46,8 +53,10 @@ namespace CyclicFastestFix
         {
             Log = Logger;
             LogPicks = Config.Bind("Debug", "LogPicks", true, "Log the delta-v used for the first background Fastest picks.");
+            QueueOn = Config.Bind("CargoQueue", "Enabled", true, "Wait-for-cargo routes at the same body load in the order they started waiting.");
+            RecheckDays = Config.Bind("CargoQueue", "RecheckDays", 5, "How often a waiting route re-checks the stock (the game alone waits 30 days).");
             new Harmony("com.grimacester.solarexpanse.cyclicfastestfix").PatchAll();
-            Log.LogInfo("Cyclic Fastest Fix 1.3.0 active (Fastest delta-v, tankless sail fuel, cargo race)");
+            Log.LogInfo("Cyclic Fastest Fix 1.4.0 active (Fastest delta-v, tankless sail fuel, cargo race, cargo queue)");
         }
     }
 
@@ -181,6 +190,112 @@ namespace CyclicFastestFix
                     it.cd.wasSetPMParameterForCodeJobSystem = false;
                 }
                 catch (Exception e) { Plugin.Log.LogWarning("Route re-plan reset failed: " + e.Message); }
+            }
+        }
+    }
+
+    // 1.4.0: cargo queue. Vanilla has none: each "Wait for cargo" route checks the stock on its own about every 30 days
+    // and loads only when the stock covers its whole fleet, so small routes keep taking the stock and big fleets starve.
+    // Now, at one start body, a Wait-for-cargo route that shares a cargo resource with a route that has waited longer
+    // is told "not all there" and waits too, so the longest-waiting route loads first. Waiting routes re-check every
+    // RecheckDays instead of 30. Fly-with-what-is-available routes are not queued. The queue lives in memory and is
+    // rebuilt after a load as routes find the stock short again.
+    static class CargoQueue
+    {
+        internal class Waiter { public ObjectInfo start; public HashSet<string> res; public DateTime since, lastSeen; }
+        static readonly Dictionary<CycleMissionsData, Waiter> waiters = new Dictionary<CycleMissionsData, Waiter>();
+        static int logged;
+        static readonly AccessTools.FieldRef<CycleMissionsData, InfoCargoCyclicalMission> fAllStart = AccessTools.FieldRefAccess<CycleMissionsData, InfoCargoCyclicalMission>("cargoAllStart");
+        static readonly AccessTools.FieldRef<CycleMissionsData, InfoCargoCyclicalMission> fAllEnd = AccessTools.FieldRefAccess<CycleMissionsData, InfoCargoCyclicalMission>("cargoAllEnd");
+
+        static DateTime Now() { var tc = MonoBehaviourSingleton<TimeController>.Instance; return tc != null ? tc.CurrentTime : DateTime.MinValue; }
+
+        static HashSet<string> Resources(CycleMissionsData cd, ObjectInfo start)
+        {
+            var set = new HashSet<string>();
+            var info = start == cd.A ? fAllStart(cd) : fAllEnd(cd);
+            if (info != null && info.Tab != null) foreach (var r in info.Tab) if (r != null && r.ID != null) set.Add(r.ID);
+            return set;
+        }
+
+        internal static bool IsWaiting(CycleMissionsData cd) { lock (waiters) return cd != null && waiters.ContainsKey(cd); }
+
+        // CreatedCargoToTakeNormal(cargoStart, cycleMissionsData, start, sc, lv, out allResourceOnPlanet, loadLimit, countSC, ...)
+        [HarmonyPatch(typeof(ObjectInfoData), "CreatedCargoToTakeNormal")]
+        static class CheckPatch
+        {
+            static void Postfix(ECargoStart __0, CycleMissionsData __1, ObjectInfo __2, ref bool __5)
+            {
+                try
+                {
+                    if (!Plugin.QueueOn.Value || __1 == null || __2 == null || __1.Company == null || !__1.Company.IsPlayer) return;
+                    if (__0 != ECargoStart.WaitForCargoToFill) return;
+                    var now = Now();
+                    var res = Resources(__1, __2);
+                    if (res.Count == 0) return;
+                    lock (waiters)
+                    {
+                        Waiter me; waiters.TryGetValue(__1, out me);
+                        if (me != null && me.start != __2) { waiters.Remove(__1); me = null; }   // other end of the route now
+                        if (__5)
+                        {
+                            DateTime mySince = me != null ? me.since : now;
+                            CycleMissionsData ahead = null; Waiter aw = null;
+                            var stale = new List<CycleMissionsData>();
+                            foreach (var kv in waiters)
+                            {
+                                if (kv.Key == __1) continue;
+                                if ((now - kv.Value.lastSeen).TotalDays > Plugin.RecheckDays.Value * 3 + 5) { stale.Add(kv.Key); continue; }
+                                if (kv.Value.start != __2 || !kv.Value.res.Overlaps(res)) continue;
+                                if (kv.Value.since < mySince && (aw == null || kv.Value.since < aw.since)) { ahead = kv.Key; aw = kv.Value; }
+                            }
+                            foreach (var s in stale) waiters.Remove(s);
+                            if (ahead == null) { waiters.Remove(__1); return; }   // my turn: load
+                            __5 = false;
+                            if (me == null) waiters[__1] = me = new Waiter { start = __2, res = res, since = now };
+                            me.lastSeen = now;
+                            if (logged++ < 40)
+                                Plugin.Log.LogInfo(string.Format("Cargo queue at {0}: {1} waits behind {2} (waiting since {3:yyyy-MM-dd})",
+                                    __2.ObjectName, __1.customNameFromPlanMission, ahead.customNameFromPlanMission, aw.since));
+                        }
+                        else
+                        {
+                            if (me == null)
+                            {
+                                waiters[__1] = me = new Waiter { start = __2, res = res, since = now };
+                                if (logged++ < 40) Plugin.Log.LogInfo(string.Format("Cargo queue at {0}: {1} joins the queue (stock short)", __2.ObjectName, __1.customNameFromPlanMission));
+                            }
+                            me.lastSeen = now;
+                        }
+                    }
+                }
+                catch (Exception e) { if (logged++ < 40) Plugin.Log.LogWarning("Cargo queue skipped: " + e.Message); }
+            }
+        }
+
+        // A waiting route re-checks every RecheckDays (the game waits 30 days after a failed check).
+        [HarmonyPatch(typeof(SpaceCraftCyclicalMissionController), "TryPlanCycleMission")]
+        static class RecheckPatch
+        {
+            static readonly AccessTools.FieldRef<SpaceCraftCyclicalMissionController, DateTime?> fLastTry =
+                AccessTools.FieldRefAccess<SpaceCraftCyclicalMissionController, DateTime?>("lastTryCycleMission");
+            static readonly AccessTools.FieldRef<SpaceCraftCyclicalMissionController, SpaceCraftCyclicalMissionController.CyclicalMissionStatus> fStatus =
+                AccessTools.FieldRefAccess<SpaceCraftCyclicalMissionController, SpaceCraftCyclicalMissionController.CyclicalMissionStatus>("cyclicalMissionStatus");
+
+            static void Postfix(SpaceCraftCyclicalMissionController __instance, CustomUpdate.Spacecraft __2)
+            {
+                try
+                {
+                    if (!Plugin.QueueOn.Value || __instance == null || __2 == null) return;
+                    if (fStatus(__instance) != SpaceCraftCyclicalMissionController.CyclicalMissionStatus.W8ForResource) return;
+                    if (!IsWaiting(__2.CycleMissionsData)) return;
+                    var last = fLastTry(__instance);
+                    if (!last.HasValue) return;
+                    var now = Now();
+                    if ((now - last.Value).TotalDays > 1) return;   // only right after a failed check
+                    fLastTry(__instance) = now.AddDays(-30 + Math.Max(1, Plugin.RecheckDays.Value));
+                }
+                catch { }
             }
         }
     }
