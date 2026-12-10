@@ -1,0 +1,269 @@
+// Mirror Station Keeping
+// Space shades and mirrors are drawn as models that circle the body they were built at, like any other orbital
+// facility. A shade belongs between the body and the sun and a mirror off to the side, so this holds them there:
+//  - shades sit on the sunward side of the body, as a hexagonal array facing the sun;
+//  - mirrors sit off to the side, MirrorAngle degrees from the sun line, in two arrays (one each side).
+// The models keep their distance from the body and their orientation relative to it; only where they are on the
+// circle changes. Display only: the game's terraforming effect of shades and mirrors is untouched.
+//
+// 1.1.0: one model per shade or mirror. The game draws one model per body, company and facility type
+// (ObjectInfo.CreateObjectOnOrbit returns early when GetObjectOnOrbit already finds a model of that descriptor),
+// so a stack of 40 shades at Venus showed as one. After the game makes its model, this adds more until the count
+// matches the facility's built quantity (capped by MaxModelsPerBody), and lays them out without overlapping.
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using BepInEx;
+using BepInEx.Configuration;
+using BepInEx.Logging;
+using HarmonyLib;
+using UnityEngine;
+using Data.ScriptableObject;
+using Game;
+using Game.Info;
+using Game.VisualizationScripts;
+using Game.ObjectInfoDataScripts;
+using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
+
+namespace MirrorStationKeeping
+{
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.1.0")]
+    public class Plugin : BaseUnityPlugin
+    {
+        internal static ManualLogSource Log;
+        internal static ConfigEntry<bool> Shades, Mirrors, OnePerUnit;
+        internal static ConfigEntry<float> MirrorAngle, Spacing;
+        internal static ConfigEntry<int> MaxModels;
+
+        void Awake()
+        {
+            Log = Logger;
+            Shades = Config.Bind("Station keeping", "HoldShades", true, "Keep space shades on the sunward side of their body.");
+            Mirrors = Config.Bind("Station keeping", "HoldMirrors", true, "Keep space mirrors off to the side of their body.");
+            MirrorAngle = Config.Bind("Station keeping", "MirrorAngle", 70f,
+                "Where mirrors sit, in degrees from the body-to-sun line (0 = sunward like a shade, 90 = straight to the side, 180 = night side).");
+            OnePerUnit = Config.Bind("Formation", "OneModelPerUnit", true,
+                "Draw one model for every shade or mirror built (the game draws one per body, company and type).");
+            MaxModels = Config.Bind("Formation", "MaxModelsPerBody", 37,
+                "Most models drawn per facility type, company and body (37 = a hexagon of 3 rings). More cost frame time.");
+            Spacing = Config.Bind("Formation", "Spacing", 1.3f,
+                "Gap between models in the array, as a multiple of one model's size (1 = touching).");
+            var h = new Harmony("com.grimacester.solarexpanse.mirrorstationkeeping");
+            int ok = 0;
+            ok += Try(h, "hold", () => h.CreateClassProcessor(typeof(HoldPatch)).Patch());
+            ok += Try(h, "extra models", () => h.CreateClassProcessor(typeof(ExtraModelsPatch)).Patch());
+            ok += Try(h, "model lookup", () => h.CreateClassProcessor(typeof(LookupPatch)).Patch());
+            Log.LogInfo("Mirror Station Keeping 1.1.0: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
+                + " at " + MirrorAngle.Value + " deg, one model per unit " + OnePerUnit.Value + " (max " + MaxModels.Value + ")");
+        }
+
+        static int Try(Harmony h, string what, Action a)
+        {
+            try { a(); return 1; }
+            catch (Exception e) { Log.LogWarning("Hook '" + what + "' failed: " + e.Message); return 0; }
+        }
+
+        internal static bool IsShadeOrMirror(FacilityBaseDescriptor d)
+        {
+            return d != null && d.FacilityItemClass == typeof(SpaceMirrorOrShadeFacility);
+        }
+    }
+
+    // While ExtraModelsPatch asks the game for another model, the game must not find the one it already made.
+    [HarmonyPatch(typeof(ObjectInfo), "GetObjectOnOrbit")]
+    static class LookupPatch
+    {
+        internal static bool ForceNew;
+        static bool Prefix(ref ObjectOnOrbit __result)
+        {
+            if (!ForceNew) return true;
+            __result = null;
+            return false;
+        }
+    }
+
+    [HarmonyPatch]
+    static class ExtraModelsPatch
+    {
+        static readonly AccessTools.FieldRef<ObjectInfoData, ObjectInfo> fObjectInfo = AccessTools.FieldRefAccess<ObjectInfoData, ObjectInfo>("objectInfo");
+        static readonly AccessTools.FieldRef<ObjectInfoData, Company> fCompany = AccessTools.FieldRefAccess<ObjectInfoData, Company>("company");
+        static readonly AccessTools.FieldRef<ObjectInfo, ObjectInfo> fParent = AccessTools.FieldRefAccess<ObjectInfo, ObjectInfo>("parentObjectInfo");
+        static readonly AccessTools.FieldRef<ObjectInfo, Dictionary<Company, List<ObjectOnOrbit>>> fModels =
+            AccessTools.FieldRefAccess<ObjectInfo, Dictionary<Company, List<ObjectOnOrbit>>>("dictionaryObjectOnOrbit");
+        static readonly AccessTools.FieldRef<Facility, FacilityBaseDescriptor> fFacDesc = AccessTools.FieldRefAccess<Facility, FacilityBaseDescriptor>("facilityDescriptor");
+        static readonly MethodInfo mCreate = AccessTools.Method(typeof(ObjectInfo), "CreateObjectOnOrbit");
+        static bool busy, warned;
+
+        static MethodBase TargetMethod()
+        {
+            foreach (var m in typeof(ObjectInfoData).GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                if (m.Name == "Create3dModelIfNeed" && m.GetParameters().Length == 4) return m;
+            throw new Exception("ObjectInfoData.Create3dModelIfNeed(4 args) not found");
+        }
+
+        static void Postfix(ObjectInfoData __instance, object __0)
+        {
+            if (busy || !Plugin.OnePerUnit.Value) return;
+            var desc = __0 as FacilityBaseDescriptor;
+            if (!Plugin.IsShadeOrMirror(desc)) return;
+            try
+            {
+                var oi = fObjectInfo(__instance); var company = fCompany(__instance);
+                if (oi == null || company == null) return;
+                var body = fParent(oi);
+                if (body == null) return;
+                var dict = fModels(body);
+                List<ObjectOnOrbit> list;
+                if (dict == null || !dict.TryGetValue(company, out list) || list == null) return;
+                int have = 0;
+                foreach (var m in list) if (m != null && ReferenceEquals(m.IObjectOnOrbit, desc)) have++;
+                if (have == 0) return;   // the game made no model this time (deferred on load, hidden type): leave it
+
+                long built = 0;
+                var facs = __instance.ListFacility;
+                if (facs != null) foreach (var f in facs) if (f != null && ReferenceEquals(fFacDesc(f), desc)) built += f.Quantity;
+                int want = (int)Math.Min(built, (long)Math.Max(1, Plugin.MaxModels.Value));
+                if (want <= have) return;
+
+                busy = true; LookupPatch.ForceNew = true;
+                try { for (int i = have; i < want; i++) mCreate.Invoke(body, new object[] { desc, company }); }
+                finally { LookupPatch.ForceNew = false; busy = false; }
+                Plugin.Log.LogInfo(string.Format("{0} x{1} at {2}: drawing {3} models (was {4})",
+                    desc.name, built, body.name, want, have));
+            }
+            catch (Exception e)
+            {
+                LookupPatch.ForceNew = false; busy = false;
+                if (!warned) { warned = true; Plugin.Log.LogWarning("Extra shade/mirror models skipped: " + e); }
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(SpawnPoinObjectOnOrbit), "Update")]
+    static class HoldPatch
+    {
+        enum Kind { Unknown, None, Shade, Mirror }
+        static readonly Dictionary<int, Kind> kinds = new Dictionary<int, Kind>();
+        static readonly AccessTools.FieldRef<ObjectOnOrbit, FacilityBaseDescriptor> fDesc =
+            AccessTools.FieldRefAccess<ObjectOnOrbit, FacilityBaseDescriptor>("facilityBaseDescriptor");
+
+        // One array per body and kind: every company's and type's shades at Venus share one hexagon.
+        class Group { public readonly List<SpawnPoinObjectOnOrbit> members = new List<SpawnPoinObjectOnOrbit>(); public float step; public float stepAt = -99f; public int logged; }
+        static readonly Dictionary<long, Group> groups = new Dictionary<long, Group>();
+        static bool warned;
+
+        static Kind KindOf(SpawnPoinObjectOnOrbit sp)
+        {
+            int id = sp.GetInstanceID();
+            Kind k;
+            if (kinds.TryGetValue(id, out k)) return k;
+            var ooo = sp.GetComponentInChildren<ObjectOnOrbit>(true);
+            if (ooo == null) return Kind.Unknown;   // model not spawned yet: look again next frame
+            var d = fDesc(ooo);
+            k = Plugin.IsShadeOrMirror(d) ? (d.specialAbilityParameter < 0 ? Kind.Shade : Kind.Mirror) : Kind.None;
+            kinds[id] = k;
+            return k;
+        }
+
+        static Group GroupOf(SpawnPoinObjectOnOrbit sp, Transform parent, Kind k, out int index)
+        {
+            long key = ((long)parent.GetInstanceID() << 2) | (long)k;
+            Group g;
+            if (!groups.TryGetValue(key, out g)) groups[key] = g = new Group();
+            g.members.RemoveAll(m => m == null);   // Unity null: model destroyed
+            index = g.members.IndexOf(sp);
+            if (index < 0) { g.members.Add(sp); index = g.members.Count - 1; }
+            return g;
+        }
+
+        // n-th point of a hexagonal spiral (0 = centre, 1-6 first ring, 7-18 second ...), unit spacing.
+        static Vector2 Hex(int n)
+        {
+            if (n <= 0) return Vector2.zero;
+            int ring = 1, start = 1;
+            while (n >= start + 6 * ring) { start += 6 * ring; ring++; }
+            int off = n - start, side = off / ring, step = off % ring;
+            Vector2[] dirs = { new Vector2(1, 0), new Vector2(0.5f, 0.8660254f), new Vector2(-0.5f, 0.8660254f),
+                               new Vector2(-1, 0), new Vector2(-0.5f, -0.8660254f), new Vector2(0.5f, -0.8660254f) };
+            Vector2 corner = dirs[side] * ring;
+            Vector2 along = dirs[(side + 2) % 6];
+            return corner + along * step;
+        }
+
+        // Angular size of one model seen from the body's centre, in radians.
+        static float ModelAngle(SpawnPoinObjectOnOrbit sp, float dist)
+        {
+            float size = 0f;
+            foreach (var r in sp.Spawn.GetComponentsInChildren<MeshRenderer>(false))
+            {
+                var e = r.bounds.extents;
+                size = Mathf.Max(size, 2f * Mathf.Max(e.x, Mathf.Max(e.y, e.z)));
+            }
+            return dist > 1e-6f ? size / dist : 0f;
+        }
+
+        static void Postfix(SpawnPoinObjectOnOrbit __instance)
+        {
+            try
+            {
+                var k = KindOf(__instance);
+                if (k == Kind.Shade ? !Plugin.Shades.Value : k == Kind.Mirror ? !Plugin.Mirrors.Value : true) return;
+                var spawn = __instance.Spawn; var pivot = __instance.transform; var parent = pivot.parent;
+                if (spawn == null || parent == null) return;
+                var sun = MonoBehaviourSingleton<Manager.ObjectInfoManager>.Instance.mainObjectInfoSun;
+                if (sun == null) return;
+                Vector3 sunPos = sun.NBody != null ? sun.NBody.transform.position : sun.transform.position;
+                Vector3 center = parent.position;
+                Vector3 radial = spawn.position - center, toSun = sunPos - center;
+                if (radial.sqrMagnitude < 1e-12f || toSun.sqrMagnitude < 1e-12f) return;
+                toSun.Normalize();
+
+                __instance.TurnOnOffRotation(false);   // stop the orbiting spin
+
+                int index;
+                var g = GroupOf(__instance, parent, k, out index);
+
+                // Spacing from the model's own size, refreshed every 2 s (zoom swaps LODs); 0.5-15 deg.
+                if (Time.unscaledTime - g.stepAt > 2f || g.step <= 0f)
+                {
+                    float a0 = ModelAngle(__instance, radial.magnitude);
+                    if (a0 > 0f) { g.step = Mathf.Clamp(a0 * Mathf.Max(0.5f, Plugin.Spacing.Value), 0.5f * Mathf.Deg2Rad, 15f * Mathf.Deg2Rad); g.stepAt = Time.unscaledTime; }
+                    else if (g.step <= 0f) g.step = 3f * Mathf.Deg2Rad;
+                }
+
+                // Centre of this model's array, then its slot in the hexagon.
+                Vector3 inPlane = Vector3.Cross(toSun, Vector3.up);
+                if (inPlane.sqrMagnitude < 1e-8f) inPlane = Vector3.Cross(toSun, Vector3.forward);
+                inPlane.Normalize();
+                int slot = index; Vector3 c = toSun;
+                if (k == Kind.Mirror)
+                {
+                    int side = (index & 1) == 0 ? 1 : -1; slot = index >> 1;
+                    float a = Plugin.MirrorAngle.Value * Mathf.Deg2Rad;
+                    c = (toSun * Mathf.Cos(a) + inPlane * side * Mathf.Sin(a)).normalized;
+                }
+                Vector3 u = Vector3.Cross(c, Vector3.up);
+                if (u.sqrMagnitude < 1e-8f) u = inPlane;
+                u.Normalize();
+                Vector3 v = Vector3.Cross(u, c).normalized;
+                Vector2 h = Hex(slot) * g.step;
+                Vector3 want = (c + u * Mathf.Tan(h.x) + v * Mathf.Tan(h.y)).normalized;
+
+                // Turn the whole spawn rig so the model lands there, keeping its orientation relative to the body.
+                var q = Quaternion.FromToRotation(radial.normalized, want);
+                pivot.rotation = q * pivot.rotation;
+
+                if (g.members.Count > g.logged)
+                {
+                    g.logged = g.members.Count;
+                    Plugin.Log.LogInfo(string.Format("{0} array at {1}: {2} models, {3:0.0} deg apart",
+                        k == Kind.Shade ? "Shade" : "Mirror", parent.parent != null ? parent.parent.name : parent.name, g.members.Count, g.step * Mathf.Rad2Deg));
+                }
+            }
+            catch (Exception e)
+            {
+                if (!warned) { warned = true; Plugin.Log.LogWarning("Mirror Station Keeping skipped: " + e); }
+            }
+        }
+    }
+}
