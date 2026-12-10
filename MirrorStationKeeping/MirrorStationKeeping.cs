@@ -10,6 +10,8 @@
 // (ObjectInfo.CreateObjectOnOrbit returns early when GetObjectOnOrbit already finds a model of that descriptor),
 // so a stack of 40 shades at Venus showed as one. After the game makes its model, this adds more until the count
 // matches the facility's built quantity (capped by MaxModelsPerBody), and lays them out without overlapping.
+// 1.2.0: true size. Each model is scaled so its largest dimension is ShadeSizeKm / MirrorSizeKm at the scale the
+// body is drawn (body collider radius in world units / body radius in km), rechecked every 2 s.
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -27,12 +29,12 @@ using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
 
 namespace MirrorStationKeeping
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.1.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.2.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
-        internal static ConfigEntry<bool> Shades, Mirrors, OnePerUnit;
-        internal static ConfigEntry<float> MirrorAngle, Spacing;
+        internal static ConfigEntry<bool> Shades, Mirrors, OnePerUnit, TrueSize;
+        internal static ConfigEntry<float> MirrorAngle, Spacing, ShadeSizeKm, MirrorSizeKm;
         internal static ConfigEntry<int> MaxModels;
 
         void Awake()
@@ -48,13 +50,18 @@ namespace MirrorStationKeeping
                 "Most models drawn per facility type, company and body (37 = a hexagon of 3 rings). More cost frame time.");
             Spacing = Config.Bind("Formation", "Spacing", 1.3f,
                 "Gap between models in the array, as a multiple of one model's size (1 = touching).");
+            TrueSize = Config.Bind("Size", "TrueSize", true,
+                "Draw each shade and mirror at its real size next to its body (the game draws them at a fixed share of the body, so they look huge at small moons).");
+            ShadeSizeKm = Config.Bind("Size", "ShadeSizeKm", 780f, "Width of one shade, km (Mirror Readout's realistic shades: 780 km).");
+            MirrorSizeKm = Config.Bind("Size", "MirrorSizeKm", 780f, "Width of one mirror, km (Mirror Readout's realistic mirrors: ~780 km).");
             var h = new Harmony("com.grimacester.solarexpanse.mirrorstationkeeping");
             int ok = 0;
             ok += Try(h, "hold", () => h.CreateClassProcessor(typeof(HoldPatch)).Patch());
             ok += Try(h, "extra models", () => h.CreateClassProcessor(typeof(ExtraModelsPatch)).Patch());
             ok += Try(h, "model lookup", () => h.CreateClassProcessor(typeof(LookupPatch)).Patch());
-            Log.LogInfo("Mirror Station Keeping 1.1.0: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
-                + " at " + MirrorAngle.Value + " deg, one model per unit " + OnePerUnit.Value + " (max " + MaxModels.Value + ")");
+            Log.LogInfo("Mirror Station Keeping 1.2.0: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
+                + " at " + MirrorAngle.Value + " deg, one model per unit " + OnePerUnit.Value + " (max " + MaxModels.Value + ")"
+                + (TrueSize.Value ? ", true size: shades " + ShadeSizeKm.Value + " km, mirrors " + MirrorSizeKm.Value + " km" : ""));
         }
 
         static int Try(Harmony h, string what, Action a)
@@ -200,6 +207,34 @@ namespace MirrorStationKeeping
                 size = Mathf.Max(size, 2f * Mathf.Max(e.x, Mathf.Max(e.y, e.z)));
             }
             return dist > 1e-6f ? size / dist : 0f;
+        }
+
+        // Scale the model so its largest dimension is the configured km at the body's drawing scale.
+        static readonly Dictionary<int, float> lastFactor = new Dictionary<int, float>();
+        static Type tCollider; static PropertyInfo pBounds;
+        static void Resize(SpawnPoinObjectOnOrbit sp, Transform parent, Kind k)
+        {
+            var ooo = sp.GetComponentInChildren<ObjectOnOrbit>(true);
+            var body = parent.GetComponentInParent<ObjectInfo>();
+            if (ooo == null || body == null) return;
+            if (tCollider == null) tCollider = Type.GetType("UnityEngine.Collider, UnityEngine.PhysicsModule");
+            var col = tCollider != null ? body.GetComponent(tCollider) : null;
+            double realKm = body.Radius / 1000.0;
+            if (col == null || realKm <= 0) return;
+            if (pBounds == null) pBounds = tCollider.GetProperty("bounds");
+            float visR = ((Bounds)pBounds.GetValue(col, null)).extents.x;
+            float size = 0f;
+            foreach (var r in sp.Spawn.GetComponentsInChildren<MeshRenderer>(false)) { var e = r.bounds.extents; size = Mathf.Max(size, 2f * Mathf.Max(e.x, Mathf.Max(e.y, e.z))); }
+            if (visR <= 0f || size <= 0f) return;
+            float wantKm = k == Kind.Shade ? Plugin.ShadeSizeKm.Value : Plugin.MirrorSizeKm.Value;
+            float want = (float)(wantKm * visR / realKm);
+            float f = want / size;
+            if (Mathf.Abs(f - 1f) < 0.05f) return;
+            ooo.transform.localScale *= f;
+            int id = sp.GetInstanceID();
+            if (!lastFactor.ContainsKey(id)) Plugin.Log.LogInfo(string.Format("{0} at {1}: model {2:0.###} -> {3:0.###} units ({4} km; body radius {5:0} km = {6:0.###} units)",
+                k, body.name, size, want, wantKm, realKm, visR));
+            lastFactor[id] = f;
         }
 
         static void Postfix(SpawnPoinObjectOnOrbit __instance)
