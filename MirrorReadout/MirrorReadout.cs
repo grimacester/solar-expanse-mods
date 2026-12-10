@@ -8,7 +8,7 @@
 // HabitabilityClass::mirrorsAndShadesInfluenceEstimationIterationsCount passes of
 // HabitabilityParametersNew::UpdateTemperature on a copy of the target's parameters. "Without" is done by
 // setting this target's allocatedCount to 0 for the calculation, then putting it back.
-// 1.1.0: optional realistic mirror physics (cfg Physics.Model = Realistic, default Game): see class Physics.
+// 1.2.0: realistic shades (fixed area out of the body's disc). 1.1.0: optional realistic mirror physics (cfg Physics.Model = Realistic, default Game): see class Physics.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -26,12 +26,12 @@ using UnityEngine;
 
 namespace MirrorReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Mirror Readout", "1.1.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Mirror Readout", "1.2.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<string> Model;
-        internal static ConfigEntry<double> AreaKm2;
+        internal static ConfigEntry<double> AreaKm2, ShadeAreaKm2;
         void Awake()
         {
             Log = Logger;
@@ -44,6 +44,9 @@ namespace MirrorReadout
             AreaKm2 = Config.Bind("Physics", "MirrorAreaKm2", 475000.0,
                 "Realistic model: reflecting area of one mirror, km2. 475000 (~780 km across) makes one mirror orbiting " +
                 "Europa give +6.2% sunlight, what one Mercury mirror gives Europa in the game's model.");
+            ShadeAreaKm2 = Config.Bind("Physics", "ShadeAreaKm2", 478000.0,
+                "Realistic model: blocking area of one shade, km2 (478000 = 780 km across). Each working shade blocks this " +
+                "area out of its body's sunlit disc (pi R^2), so small bodies need fewer shades. Game rule: a flat 0.6% each.");
             var h = new Harmony("com.grimacester.solarexpanse.mirrorreadout");
             int ok = 0;
             try
@@ -60,8 +63,8 @@ namespace MirrorReadout
                 ok++;
             }
             catch (Exception e) { Log.LogError("GetFinalStrengthForObject hook failed: " + e.Message); }
-            Log.LogInfo("Mirror Readout 1.1.0: " + ok + "/2 hooks; mirror model " + Model.Value +
-                (Physics.Realistic ? ", " + AreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per mirror" : ""));
+            Log.LogInfo("Mirror Readout 1.2.0: " + ok + "/2 hooks; mirror model " + Model.Value +
+                (Physics.Realistic ? ", " + AreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per mirror, " + ShadeAreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per shade" : ""));
         }
     }
 
@@ -82,7 +85,15 @@ namespace MirrorReadout
             if (!Realistic || __0 == null) return true;
             try
             {
-                if (__instance.facilityDescriptor == null || __instance.facilityDescriptor.specialAbilityParameter <= 0) return true; // shades: game rule
+                if (__instance.facilityDescriptor == null) return true;
+                if (__instance.facilityDescriptor.specialAbilityParameter < 0)
+                {
+                    // shade: blocks its area out of the body's sunlit disc (it sits between the body and the Sun)
+                    double rKm = __0.Radius / 1000.0;
+                    if (rKm <= 0) return true;
+                    __result = Math.Min(0.99, __instance.Enabled * Plugin.ShadeAreaKm2.Value / (Math.PI * rKm * rKm));
+                    return false;
+                }
                 SpaceMirrorOrShadeFacility.MirrorTargetInfo t = null;
                 foreach (var x in __instance.Targets) { if (x != null && (ObjectInfo)x.target == __0) { t = x; break; } }
                 if (t == null) return true; // let the game log its own error
