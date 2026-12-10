@@ -8,10 +8,12 @@
 // HabitabilityClass::mirrorsAndShadesInfluenceEstimationIterationsCount passes of
 // HabitabilityParametersNew::UpdateTemperature on a copy of the target's parameters. "Without" is done by
 // setting this target's allocatedCount to 0 for the calculation, then putting it back.
+// 1.1.0: optional realistic mirror physics (cfg Physics.Model = Realistic, default Game): see class Physics.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using BepInEx;
+using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
 using Game.Info;
@@ -24,13 +26,24 @@ using UnityEngine;
 
 namespace MirrorReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Mirror Readout", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Mirror Readout", "1.1.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
+        internal static ConfigEntry<string> Model;
+        internal static ConfigEntry<double> AreaKm2;
         void Awake()
         {
             Log = Logger;
+            Model = Config.Bind("Physics", "Model", "Game",
+                "How strongly a mirror heats its target. Game = the game's own rule (a share of the target's sunlight, " +
+                "stronger the closer the mirror is to the Sun). Realistic = each mirror has a fixed area; the power it " +
+                "reflects spreads at the Sun's apparent width, the part that hits the target is shared over the target's " +
+                "disc. Mirrors near their target deliver all their power (small bodies warm more); far mirrors (Mercury " +
+                "aimed at Jupiter's moons) deliver almost nothing.");
+            AreaKm2 = Config.Bind("Physics", "MirrorAreaKm2", 475000.0,
+                "Realistic model: reflecting area of one mirror, km2. 475000 (~780 km across) makes one mirror orbiting " +
+                "Europa give +6.2% sunlight, what one Mercury mirror gives Europa in the game's model.");
             var h = new Harmony("com.grimacester.solarexpanse.mirrorreadout");
             int ok = 0;
             try
@@ -40,7 +53,74 @@ namespace MirrorReadout
                 ok++;
             }
             catch (Exception e) { Log.LogError("GetFacilityStats hook failed: " + e.Message); }
-            Log.LogInfo("Mirror Readout 1.0.0: " + ok + "/1 hooks");
+            try
+            {
+                var m = AccessTools.Method(typeof(SpaceMirrorOrShadeFacility), "GetFinalStrengthForObject");
+                h.Patch(m, prefix: new HarmonyMethod(typeof(Physics), "Prefix"));
+                ok++;
+            }
+            catch (Exception e) { Log.LogError("GetFinalStrengthForObject hook failed: " + e.Message); }
+            Log.LogInfo("Mirror Readout 1.1.0: " + ok + "/2 hooks; mirror model " + Model.Value +
+                (Physics.Realistic ? ", " + AreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per mirror" : ""));
+        }
+    }
+
+    // Realistic mirror strength. The game multiplies the target's sunlight by (1 + strength), so strength =
+    // extra average flux / target's own flux = captured power / (pi R^2 x S_target).
+    // Captured power = A x S_mirror x capture; the beam's half-angle is the Sun's angular radius at the mirror
+    // (R_sun / dM), so at separation s its spot radius is R_sun x s / dM and capture = min(1, (R / spot)^2).
+    // Separation: mirror and target in the same planet system (orbiting the target, its planet or a sibling
+    // moon) count as near (capture 1). Otherwise s = |dT - dM| (closest approach of the two orbits, best case).
+    static class Physics
+    {
+        const double SunRadiusKm = 696000, AuKm = 1.495978707e8;
+        internal static bool Realistic { get { return string.Equals(Plugin.Model.Value, "Realistic", StringComparison.OrdinalIgnoreCase); } }
+        static int warned;
+
+        internal static bool Prefix(SpaceMirrorOrShadeFacility __instance, ObjectInfo __0, ref double? __result)
+        {
+            if (!Realistic || __0 == null) return true;
+            try
+            {
+                if (__instance.facilityDescriptor == null || __instance.facilityDescriptor.specialAbilityParameter <= 0) return true; // shades: game rule
+                SpaceMirrorOrShadeFacility.MirrorTargetInfo t = null;
+                foreach (var x in __instance.Targets) { if (x != null && (ObjectInfo)x.target == __0) { t = x; break; } }
+                if (t == null) return true; // let the game log its own error
+                ObjectInfo at = __instance.ObjectInfoData != null ? __instance.ObjectInfoData.ObjectInfo : null;
+                if (at == null) return true;
+                __result = Strength(at, __0, t.allocatedCount);
+                return false;
+            }
+            catch (Exception e) { if (warned++ < 3) Plugin.Log.LogWarning("Realistic mirror strength skipped: " + e.Message); return true; }
+        }
+
+        internal static double Strength(ObjectInfo mirrorAt, ObjectInfo target, long mirrors)
+        {
+            if (mirrors <= 0) return 0;
+            double dM = mirrorAt.DistanceToSunInAU, dT = target.DistanceToSunInAU;
+            double rKm = target.Radius / 1000.0;
+            if (dM <= 0 || dT <= 0 || rKm <= 0) return 0;
+            double capture = 1;
+            if (Root(mirrorAt) != Root(target))
+            {
+                double sKm = Math.Max(Math.Abs(dT - dM), 0.001) * AuKm;
+                double spotKm = SunRadiusKm * sKm / (dM * AuKm);
+                if (spotKm > rKm) capture = (rKm / spotKm) * (rKm / spotKm);
+            }
+            return mirrors * Plugin.AreaKm2.Value * (dT / dM) * (dT / dM) * capture / (Math.PI * rKm * rKm);
+        }
+
+        // the planet (or dwarf planet, asteroid...) whose system an object belongs to: skip orbits and moons
+        internal static ObjectInfo Root(ObjectInfo o)
+        {
+            for (int i = 0; i < 10 && o != null; i++)
+            {
+                int type = (int)o.objectTypes;
+                if (type != 4 && type != 1) return o; // 4 Orbit, 1 Moons
+                if (o.ParentObjectInfo == null) return o;
+                o = o.ParentObjectInfo;
+            }
+            return o;
         }
     }
 
@@ -139,13 +219,13 @@ namespace MirrorReadout
                 var tc = SerializedMonoBehaviourSingleton<AllScriptableObjectManager>.Instance.TerraformationConfig;
                 ObjectInfo parent = oi.ParentObjectInfo;
                 Plugin.Log.LogInfo(string.Format(CultureInfo.InvariantCulture,
-                    "Mirror at {0} ({1:0.###} AU) -> {2} ({3:0.###} AU{4}): {5} mirrors, +{6:0.##}% sunlight, {7:+0.##;-0.##;0} C; p={8}, k={9}, iterations={10}",
+                    "Mirror at {0} ({1:0.###} AU) -> {2} ({3:0.###} AU{4}): {5} mirrors, +{6:0.##}% sunlight, {7:+0.##;-0.##;0} C; p={8}, k={9}, iterations={10}, model {11}, target radius {12:0} km",
                     at != null ? at.ObjectName : "?", at != null ? at.DistanceToSunInAU : 0f,
                     oi.ObjectName, oi.DistanceToSunInAU,
                     parent != null ? ", parent " + parent.ObjectName + " " + parent.DistanceToSunInAU.ToString("0.###", CultureInfo.InvariantCulture) + " AU" : "",
                     mirrors, strength * 100, delta, f.facilityDescriptor.specialAbilityParameter,
                     tc.Habitability.temperature.strengthParameterFromDistanceToTarget,
-                    tc.Habitability.mirrorsAndShadesInfluenceEstimationIterationsCount));
+                    tc.Habitability.mirrorsAndShadesInfluenceEstimationIterationsCount, Plugin.Model.Value, oi.Radius / 1000.0));
             }
             catch (Exception e) { if (warned++ < 3) Plugin.Log.LogWarning("Mirror report skipped: " + e.Message); }
         }
