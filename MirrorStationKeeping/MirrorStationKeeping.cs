@@ -29,7 +29,7 @@ using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
 
 namespace MirrorStationKeeping
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.2.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.2.3")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -59,7 +59,7 @@ namespace MirrorStationKeeping
             ok += Try(h, "hold", () => h.CreateClassProcessor(typeof(HoldPatch)).Patch());
             ok += Try(h, "extra models", () => h.CreateClassProcessor(typeof(ExtraModelsPatch)).Patch());
             ok += Try(h, "model lookup", () => h.CreateClassProcessor(typeof(LookupPatch)).Patch());
-            Log.LogInfo("Mirror Station Keeping 1.2.2: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
+            Log.LogInfo("Mirror Station Keeping 1.2.3: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
                 + " at " + MirrorAngle.Value + " deg, one model per unit " + OnePerUnit.Value + " (max " + MaxModels.Value + ")"
                 + (TrueSize.Value ? ", true size: shades " + ShadeSizeKm.Value + " km, mirrors " + MirrorSizeKm.Value + " km" : ""));
         }
@@ -212,6 +212,7 @@ namespace MirrorStationKeeping
         // Scale the model so its largest dimension is the configured km at the body's drawing scale.
         static readonly Dictionary<int, float> lastFactor = new Dictionary<int, float>();
         static Type tCollider; static PropertyInfo pBounds;
+        static readonly Dictionary<int, float> sizeCheckAt = new Dictionary<int, float>();
         // The body that owns a model: usually an ancestor; otherwise the ObjectInfo whose dictionaryObjectOnOrbit holds it.
         static readonly Dictionary<int, ObjectInfo> bodyOfParent = new Dictionary<int, ObjectInfo>();
         static readonly HashSet<int> diagDone = new HashSet<int>(), diagSizes = new HashSet<int>();
@@ -310,6 +311,7 @@ namespace MirrorStationKeeping
                 int index;
                 var g = GroupOf(__instance, parent, k, out index);
 
+                if (Plugin.TrueSize.Value) { float last; int sid = __instance.GetInstanceID(); if (!sizeCheckAt.TryGetValue(sid, out last) || Time.unscaledTime - last > 2f) { sizeCheckAt[sid] = Time.unscaledTime; Resize(__instance, parent, k); } }
                 // Spacing from the model's own size, refreshed every 2 s (zoom swaps LODs); 0.5-15 deg.
                 if (Time.unscaledTime - g.stepAt > 2f || g.step <= 0f)
                 {
