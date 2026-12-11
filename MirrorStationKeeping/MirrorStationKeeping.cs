@@ -30,11 +30,11 @@ using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
 
 namespace MirrorStationKeeping
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.3.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.3.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
-        internal static ConfigEntry<bool> Shades, Mirrors, OnePerUnit, TrueSize, MirrorRing, MirrorFaceSun;
+        internal static ConfigEntry<bool> Shades, Mirrors, OnePerUnit, TrueSize, MirrorRing, MirrorFaceSun, ShadeFaceSun, FlipFace;
         internal static ConfigEntry<float> MirrorAngle, Spacing, ShadeSizeKm, MirrorSizeKm;
         internal static ConfigEntry<int> MaxModels;
 
@@ -55,6 +55,10 @@ namespace MirrorStationKeeping
                 "Mirrors sit evenly spaced in one ring on the terminator (the circle between the lit and dark halves of the body). Off = two hexagonal arrays at MirrorAngle.");
             MirrorFaceSun = Config.Bind("Station keeping", "MirrorFaceSun", true,
                 "Tilt each mirror so its face is halfway between the Sun and the body, the angle that bounces sunlight onto it.");
+            ShadeFaceSun = Config.Bind("Station keeping", "ShadeFaceSun", true,
+                "Turn every shade square to the Sun and line them up the same way (off = the game's random tilt and spin).");
+            FlipFace = Config.Bind("Station keeping", "FlipFace", false,
+                "Show the other side of every shade and mirror (all models always show the same side).");
             TrueSize = Config.Bind("Size", "TrueSize", true,
                 "Draw each shade and mirror at its real size next to its body (the game draws them at a fixed share of the body, so they look huge at small moons).");
             ShadeSizeKm = Config.Bind("Size", "ShadeSizeKm", 780f, "Width of one shade, km (Mirror Readout's realistic shades: 780 km).");
@@ -64,9 +68,9 @@ namespace MirrorStationKeeping
             ok += Try(h, "hold", () => h.CreateClassProcessor(typeof(HoldPatch)).Patch());
             ok += Try(h, "extra models", () => h.CreateClassProcessor(typeof(ExtraModelsPatch)).Patch());
             ok += Try(h, "model lookup", () => h.CreateClassProcessor(typeof(LookupPatch)).Patch());
-            Log.LogInfo("Mirror Station Keeping 1.3.0: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
+            Log.LogInfo("Mirror Station Keeping 1.3.1: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
                 + " at " + MirrorAngle.Value + " deg, one model per unit " + OnePerUnit.Value + " (max " + MaxModels.Value + ")"
-                + (MirrorRing.Value ? ", mirrors in a terminator ring" : "") + (MirrorFaceSun.Value ? ", tilted to the Sun" : "") + (TrueSize.Value ? ", true size: shades " + ShadeSizeKm.Value + " km, mirrors " + MirrorSizeKm.Value + " km" : ""));
+                + (MirrorRing.Value ? ", mirrors in a terminator ring" : "") + (MirrorFaceSun.Value ? ", tilted to the Sun" : "") + (ShadeFaceSun.Value ? ", shades square to the Sun" : "") + (TrueSize.Value ? ", true size: shades " + ShadeSizeKm.Value + " km, mirrors " + MirrorSizeKm.Value + " km" : ""));
         }
 
         static int Try(Harmony h, string what, Action a)
@@ -205,13 +209,24 @@ namespace MirrorStationKeeping
         // Angular size of one model seen from the body's centre, in radians.
         static float ModelAngle(SpawnPoinObjectOnOrbit sp, float dist)
         {
-            float size = 0f;
-            foreach (var r in sp.Spawn.GetComponentsInChildren<MeshRenderer>(false))
-            {
-                var e = r.bounds.extents;
-                size = Mathf.Max(size, 2f * Mathf.Max(e.x, Mathf.Max(e.y, e.z)));
-            }
+            float size = LocalSize(sp.Spawn);
             return dist > 1e-6f ? size / dist : 0f;
+        }
+
+        // 1.3.1: largest dimension of the model from its meshes' own bounds x scale. Rotation does not change it
+        // (1.3.0 used world bounding boxes, which grow when a flat model is turned, so tilted shades came out smaller).
+        static float LocalSize(Transform root)
+        {
+            float size = 0f;
+            foreach (var mf in root.GetComponentsInChildren<MeshFilter>(false))
+            {
+                if (mf.sharedMesh == null) continue;
+                var mr = mf.GetComponent<MeshRenderer>();
+                if (mr == null || !mr.enabled) continue;
+                var e = mf.sharedMesh.bounds.extents; var s = mf.transform.lossyScale;
+                size = Mathf.Max(size, 2f * Mathf.Max(Mathf.Abs(e.x * s.x), Mathf.Max(Mathf.Abs(e.y * s.y), Mathf.Abs(e.z * s.z))));
+            }
+            return size;
         }
 
         // Scale the model so its largest dimension is the configured km at the body's drawing scale.
@@ -278,8 +293,7 @@ namespace MirrorStationKeeping
                     if (rr.bounds.extents.x > rendR) { rendR = rr.bounds.extents.x; rendName = rr.name; }
                 }
             float visR = rendR > 0f ? rendR : colR;
-            float size = 0f;
-            foreach (var r in sp.Spawn.GetComponentsInChildren<MeshRenderer>(false)) { var e = r.bounds.extents; size = Mathf.Max(size, 2f * Mathf.Max(e.x, Mathf.Max(e.y, e.z))); }
+            float size = LocalSize(sp.Spawn);
             float wantKm = k == Kind.Shade ? Plugin.ShadeSizeKm.Value : Plugin.MirrorSizeKm.Value;
             float want = visR > 0f ? (float)(wantKm * visR / realKm) : 0f;
             if (diagSizes.Add(parent.GetInstanceID()))
@@ -287,7 +301,7 @@ namespace MirrorStationKeeping
                     parent.parent != null ? parent.parent.name : parent.name, body.name, realKm, visR, rendName, rendR, colR, size, want));
             if (visR <= 0f || size <= 0f) return;
             float f = want / size;
-            if (Mathf.Abs(f - 1f) < 0.05f) return;
+            if (Mathf.Abs(f - 1f) < 0.01f) return;   // 1.3.1: size no longer jitters with rotation, so hold it to 1%
             ooo.transform.localScale *= f;
             int id = sp.GetInstanceID();
             if (!lastFactor.ContainsKey(id)) Plugin.Log.LogInfo(string.Format("{0} at {1}: model {2:0.###} -> {3:0.###} units ({4} km; body radius {5:0} km = {6:0.###} units)",
@@ -295,16 +309,20 @@ namespace MirrorStationKeeping
             lastFactor[id] = f;
         }
 
-        // The mirror face's normal in the model's local space = the thinnest axis of its biggest mesh (found once).
-        static readonly Dictionary<int, Vector3> faceAxis = new Dictionary<int, Vector3>();
-        static void Aim(SpawnPoinObjectOnOrbit sp, Transform spawn, Vector3 center, Vector3 toSun)
+        // The face normal in the model's local space = the thinnest axis of its biggest mesh; the roll axis = its longest
+        // other axis (both found once per model).
+        static readonly Dictionary<int, Vector3[]> faceAxes = new Dictionary<int, Vector3[]>();
+        // 1.3.1 (shades and mirrors): turn the model so its face normal is n and its roll axis lies along rollRef.
+        // 1.3.0 only tilted mirrors and kept the game's random spin around the normal; shades kept the game's random
+        // rig rotation (0-360 deg yaw, +-10 deg tilt), so no two looked alike.
+        static void Orient(SpawnPoinObjectOnOrbit sp, Kind k, Vector3 n, Vector3 rollRef)
         {
             var ooo = sp.GetComponentInChildren<ObjectOnOrbit>(true);
             if (ooo == null) return;
             var t = ooo.transform;
             int id = sp.GetInstanceID();
-            Vector3 local;
-            if (!faceAxis.TryGetValue(id, out local))
+            Vector3[] ax;
+            if (!faceAxes.TryGetValue(id, out ax))
             {
                 MeshFilter best = null; float bestSize = 0f;
                 foreach (var mf in t.GetComponentsInChildren<MeshFilter>(false))
@@ -315,18 +333,27 @@ namespace MirrorStationKeeping
                 }
                 if (best == null) return;
                 var ex = best.sharedMesh.bounds.extents;
-                Vector3 thin = ex.x <= ex.y && ex.x <= ex.z ? Vector3.right : ex.y <= ex.z ? Vector3.up : Vector3.forward;
-                local = t.InverseTransformDirection(best.transform.TransformDirection(thin)).normalized;
-                faceAxis[id] = local;
-                Plugin.Log.LogInfo("Mirror face axis at " + (sp.transform.parent != null && sp.transform.parent.parent != null ? sp.transform.parent.parent.name : "?") +
-                    ": mesh '" + best.name + "' extents " + ex + ", normal (local) " + local);
+                Vector3 thin, roll;
+                if (ex.x <= ex.y && ex.x <= ex.z) { thin = Vector3.right; roll = ex.y >= ex.z ? Vector3.up : Vector3.forward; }
+                else if (ex.y <= ex.z) { thin = Vector3.up; roll = ex.x >= ex.z ? Vector3.right : Vector3.forward; }
+                else { thin = Vector3.forward; roll = ex.x >= ex.y ? Vector3.right : Vector3.up; }
+                ax = new[] { t.InverseTransformDirection(best.transform.TransformDirection(thin)).normalized,
+                             t.InverseTransformDirection(best.transform.TransformDirection(roll)).normalized };
+                faceAxes[id] = ax;
+                Plugin.Log.LogInfo(k + " face axes at " + (sp.transform.parent != null && sp.transform.parent.parent != null ? sp.transform.parent.parent.name : "?") +
+                    ": mesh '" + best.name + "' extents " + ex + ", normal (local) " + ax[0] + ", roll (local) " + ax[1]);
             }
-            Vector3 toBody = (center - t.position).normalized;
-            Vector3 n = (toSun + toBody).normalized;
             if (n.sqrMagnitude < 1e-6f) return;
-            Vector3 cur = t.TransformDirection(local);
-            if (Vector3.Dot(cur, n) < 0f) n = -n;   // either side of the mirror will do
-            t.rotation = Quaternion.FromToRotation(cur, n) * t.rotation;
+            n.Normalize();
+            if (Plugin.FlipFace.Value) n = -n;   // every model shows the same side; this picks which
+            var r1 = Quaternion.FromToRotation(t.TransformDirection(ax[0]), n) * t.rotation;
+            Vector3 refP = Vector3.ProjectOnPlane(rollRef, n);
+            if (refP.sqrMagnitude > 1e-8f)
+            {
+                Vector3 curRoll = Vector3.ProjectOnPlane(r1 * ax[1], n);
+                if (curRoll.sqrMagnitude > 1e-8f) r1 = Quaternion.AngleAxis(Vector3.SignedAngle(curRoll, refP, n), n) * r1;
+            }
+            t.rotation = r1;
         }
 
         static void Postfix(SpawnPoinObjectOnOrbit __instance)
@@ -390,7 +417,14 @@ namespace MirrorStationKeeping
                 pivot.rotation = q * pivot.rotation;
 
                 // 1.3.0: tilt each mirror so its face bisects the Sun and the body (it bounces sunlight down onto it)
-                if (k == Kind.Mirror && Plugin.MirrorFaceSun.Value) Aim(__instance, spawn, center, toSun);
+                // 1.3.1: every model of a kind is turned the same way, around its face normal too.
+                //   Mirror: face bisects the Sun and the body (bounces sunlight down onto it); edge along the ring.
+                //   Shade: face square to the Sun; edge along the body's north-south line, so the array lines up.
+                Vector3 pos = spawn.position;
+                if (k == Kind.Mirror && Plugin.MirrorFaceSun.Value)
+                    Orient(__instance, k, toSun + (center - pos).normalized, Vector3.Cross(toSun, pos - center));
+                else if (k == Kind.Shade && Plugin.ShadeFaceSun.Value)
+                    Orient(__instance, k, toSun, Vector3.Cross(toSun, inPlane));
 
                 if (g.members.Count > g.logged)
                 {
