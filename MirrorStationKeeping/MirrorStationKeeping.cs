@@ -30,7 +30,7 @@ using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
 
 namespace MirrorStationKeeping
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.3.4")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.3.5")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -50,7 +50,7 @@ namespace MirrorStationKeeping
                 "Draw one model for every shade or mirror built (the game draws one per body, company and type).");
             MaxModels = Config.Bind("Formation", "MaxModelsPerBody", 37,
                 "Most models drawn per facility type, company and body (37 = a hexagon of 3 rings). More cost frame time.");
-            Spacing = Config.Bind("Formation", "Spacing", 1.3f,
+            Spacing = Config.Bind("Formation", "Spacing", 1.05f,
                 "Gap between models in the array, as a multiple of one model's size (1 = touching).");
             MirrorRing = Config.Bind("Station keeping", "MirrorRing", true,
                 "Mirrors sit evenly spaced in one ring on the terminator (the circle between the lit and dark halves of the body). Off = two hexagonal arrays at MirrorAngle.");
@@ -84,7 +84,7 @@ namespace MirrorStationKeeping
             ok += Try(h, "hold", () => h.CreateClassProcessor(typeof(HoldPatch)).Patch());
             ok += Try(h, "extra models", () => h.CreateClassProcessor(typeof(ExtraModelsPatch)).Patch());
             ok += Try(h, "model lookup", () => h.CreateClassProcessor(typeof(LookupPatch)).Patch());
-            Log.LogInfo("Mirror Station Keeping 1.3.4: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
+            Log.LogInfo("Mirror Station Keeping 1.3.5: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
                 + " at " + MirrorAngle.Value + " deg, one model per unit " + OnePerUnit.Value + " (max " + MaxModels.Value + ")"
                 + (MirrorRing.Value ? ", mirrors in a terminator ring" : "") + (MirrorFaceSun.Value ? ", tilted to the Sun" : "") + (ShadeFaceSun.Value ? ", shades square to the Sun" : "") + ", mirrors at " + MirrorOrbitRadii.Value + " radii" + (MirrorOrbit.Value ? " orbiting (" + OrbitClock.Value + " clock)" : "") + ", shades at " + ShadeDistanceRadii.Value + " radii" + (TrueSize.Value ? ", true size: shades " + ShadeSizeKm.Value + " km, mirrors " + MirrorSizeKm.Value + " km" : ""));
         }
@@ -228,6 +228,19 @@ namespace MirrorStationKeeping
             index = g.members.IndexOf(sp);
             if (index < 0) { g.members.Add(sp); index = g.members.Count - 1; }
             return g;
+        }
+
+        // n-th point of a square grid, nearest the centre first (0 = centre, then 4 edge neighbours, then 4 corners ...).
+        static List<Vector2> grid;
+        static Vector2 Grid(int n)
+        {
+            if (grid == null)
+            {
+                grid = new List<Vector2>();
+                for (int x = -8; x <= 8; x++) for (int y = -8; y <= 8; y++) grid.Add(new Vector2(x, y));
+                grid.Sort((a, b) => { int c = a.sqrMagnitude.CompareTo(b.sqrMagnitude); return c != 0 ? c : Mathf.Atan2(a.y, a.x).CompareTo(Mathf.Atan2(b.y, b.x)); });
+            }
+            return n >= 0 && n < grid.Count ? grid[n] : Vector2.zero;
         }
 
         // n-th point of a hexagonal spiral (0 = centre, 1-6 first ring, 7-18 second ...), unit spacing.
@@ -469,8 +482,9 @@ namespace MirrorStationKeeping
                 if (u.sqrMagnitude < 1e-8f) u = inPlane;
                 u.Normalize();
                 Vector3 v = Vector3.Cross(u, c).normalized;
-                Vector2 h = Hex(slot) * g.step;
-                h = new Vector2(h.x - h.y, h.x + h.y) * 0.70710678f;   // 1.3.3: turn the array 45 deg so no two models line up edge-on from the ecliptic or from above
+                // 1.3.5: square shades tile edge to edge on a square grid lined up with their edges (u, v match the
+                // shade roll set in Orient); a hexagon of squares left wide gaps. Mirrors keep the hexagon.
+                Vector2 h = (k == Kind.Shade && Plugin.ShadeFaceSun.Value ? Grid(slot) : Hex(slot)) * g.step;
                 Vector3 want = (c + u * Mathf.Tan(h.x) + v * Mathf.Tan(h.y)).normalized;
                 bool ring = k == Kind.Mirror && Plugin.MirrorRing.Value;
                 if (ring)
