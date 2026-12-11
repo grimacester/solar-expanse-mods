@@ -30,7 +30,7 @@ using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
 
 namespace MirrorStationKeeping
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.3.3")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.3.4")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -76,14 +76,15 @@ namespace MirrorStationKeeping
             VisualOrbitSeconds = Config.Bind("Orbit", "VisualOrbitSeconds", 60f, "Real seconds per orbit when OrbitClock = Visual.");
             TrueSize = Config.Bind("Size", "TrueSize", true,
                 "Draw each shade and mirror at its real size next to its body (the game draws them at a fixed share of the body, so they look huge at small moons).");
-            ShadeSizeKm = Config.Bind("Size", "ShadeSizeKm", 780f, "Width of one shade, km (Mirror Readout's realistic shades: 780 km).");
+            ShadeSizeKm = Config.Bind("Size", "ShadeSizeKm", 691f, "Side of one shade, km. The shade model is a square: 691 km gives 478,000 km2, the same area as "
+                + "Mirror Readout's realistic 780 km disc, so what you see blocks what the physics blocks (1.3.3 drew a 780 km square, 27% too big).");
             MirrorSizeKm = Config.Bind("Size", "MirrorSizeKm", 780f, "Width of one mirror, km (Mirror Readout's realistic mirrors: ~780 km).");
             var h = new Harmony("com.grimacester.solarexpanse.mirrorstationkeeping");
             int ok = 0;
             ok += Try(h, "hold", () => h.CreateClassProcessor(typeof(HoldPatch)).Patch());
             ok += Try(h, "extra models", () => h.CreateClassProcessor(typeof(ExtraModelsPatch)).Patch());
             ok += Try(h, "model lookup", () => h.CreateClassProcessor(typeof(LookupPatch)).Patch());
-            Log.LogInfo("Mirror Station Keeping 1.3.3: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
+            Log.LogInfo("Mirror Station Keeping 1.3.4: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
                 + " at " + MirrorAngle.Value + " deg, one model per unit " + OnePerUnit.Value + " (max " + MaxModels.Value + ")"
                 + (MirrorRing.Value ? ", mirrors in a terminator ring" : "") + (MirrorFaceSun.Value ? ", tilted to the Sun" : "") + (ShadeFaceSun.Value ? ", shades square to the Sun" : "") + ", mirrors at " + MirrorOrbitRadii.Value + " radii" + (MirrorOrbit.Value ? " orbiting (" + OrbitClock.Value + " clock)" : "") + ", shades at " + ShadeDistanceRadii.Value + " radii" + (TrueSize.Value ? ", true size: shades " + ShadeSizeKm.Value + " km, mirrors " + MirrorSizeKm.Value + " km" : ""));
         }
@@ -132,11 +133,33 @@ namespace MirrorStationKeeping
             throw new Exception("ObjectInfoData.Create3dModelIfNeed(4 args) not found");
         }
 
+        // 1.3.4: every (orbit data, shade/mirror type) the game has drawn, re-checked every 5 s. A unit finished mid-game
+        // only raises Facility.Quantity; the game does not call Create3dModelIfNeed again when a model already exists,
+        // so 1.3.3 missed Mercury's 3rd shade until a reload.
+        static readonly List<KeyValuePair<ObjectInfoData, FacilityBaseDescriptor>> known = new List<KeyValuePair<ObjectInfoData, FacilityBaseDescriptor>>();
+        static float resyncAt;
+        internal static void Resync()
+        {
+            if (Time.unscaledTime < resyncAt) return;
+            resyncAt = Time.unscaledTime + 5f;
+            known.RemoveAll(kv => kv.Key == null);
+            foreach (var kv in known.ToArray()) Sync(kv.Key, kv.Value);
+        }
+
         static void Postfix(ObjectInfoData __instance, object __0)
         {
             if (busy || !Plugin.OnePerUnit.Value) return;
             var desc = __0 as FacilityBaseDescriptor;
             if (!Plugin.IsShadeOrMirror(desc)) return;
+            bool seen = false;
+            foreach (var kv in known) if (ReferenceEquals(kv.Key, __instance) && ReferenceEquals(kv.Value, desc)) { seen = true; break; }
+            if (!seen) known.Add(new KeyValuePair<ObjectInfoData, FacilityBaseDescriptor>(__instance, desc));
+            Sync(__instance, desc);
+        }
+
+        static void Sync(ObjectInfoData __instance, FacilityBaseDescriptor desc)
+        {
+            if (busy || !Plugin.OnePerUnit.Value) return;
             try
             {
                 var oi = fObjectInfo(__instance); var company = fCompany(__instance);
@@ -417,6 +440,7 @@ namespace MirrorStationKeeping
                 toSun.Normalize();
 
                 __instance.TurnOnOffRotation(false);   // stop the orbiting spin
+                ExtraModelsPatch.Resync();   // 1.3.4: draw units finished since the last check
 
                 int index;
                 var g = GroupOf(__instance, parent, k, out index);
