@@ -30,6 +30,7 @@
 // so a leg is not planned to burn more fuel than the start holds.
 // 1.5.1: the real MARS -> LUNA cause: the leg asked to LOAD 1,224 t (burn ~51 t + leftover) from 1,072 t in storage. A cyclic
 // leg now loads what the storage holds when that covers the burn (see TrimToStock).
+// 1.5.2: near-zero legs no longer fail the tank check on a rounding of the minimum fuel (see TinyLegPatch).
 using System;
 using System.Collections.Generic;
 using Game;
@@ -45,7 +46,7 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace CyclicFastestFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.5.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.5.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -61,7 +62,7 @@ namespace CyclicFastestFix
             QueueOn = Config.Bind("CargoQueue", "Enabled", true, "Wait-for-cargo routes at the same body load in the order they started waiting.");
             RecheckDays = Config.Bind("CargoQueue", "RecheckDays", 5, "How often a waiting route re-checks the stock (the game alone waits 30 days).");
             new Harmony("com.grimacester.solarexpanse.cyclicfastestfix").PatchAll();
-            Log.LogInfo("Cyclic Fastest Fix 1.5.1 active (Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
+            Log.LogInfo("Cyclic Fastest Fix 1.5.2 active (near-zero legs, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
         }
     }
 
@@ -358,6 +359,44 @@ namespace CyclicFastestFix
                 }
                 catch { }
             }
+        }
+    }
+
+    // 1.5.2: near-zero legs (seen: VARDA, captured as a moon of Mars, -> MARS on a Sirius). CheckMaxCapacityFuelOk rounds
+    // minFuelCost to 2 decimals and then demands fuel load >= minFuelCost. A leg burning e.g. 0.006 t loads 0.006 t but the
+    // rounded minimum is 0.01 t, so the leg fails as "needs more fuel than the tanks hold" (Fail Reason: needs 0, tanks 3000).
+    // For a cyclic leg whose minimum is under 1 t and fits the tank, the load is raised to that minimum and the check passes.
+    [HarmonyPatch(typeof(PMMissionParameter), "CheckMaxCapacityFuelOk")]
+    static class TinyLegPatch
+    {
+        static readonly AccessTools.FieldRef<PMMissionParameter, double> fMin = AccessTools.FieldRefAccess<PMMissionParameter, double>("minFuelCost");
+        static readonly AccessTools.FieldRef<PMMissionParameter, double> fNeed = AccessTools.FieldRefAccess<PMMissionParameter, double>("fuelNeed");
+        static int logged;
+
+        static void Postfix(PMMissionParameter __instance, ref bool __result)
+        {
+            try
+            {
+                var par = __instance;
+                if (__result || par == null || !par.ForCyclicalMission || par.SC == null || par.CargoAll == null || par.CargoAll.cargoFuel == null) return;
+                double min = fMin(par), load = par.CargoAll.cargoFuel.cargoMassPotencjal;
+                var type = par.SC.GetTypeSpaceCraft();
+                double tank = type != null ? type.GetFuelCapacity(par.FlyCompany) * Math.Max(1, par.SCCount) : 0;
+                if (double.IsNaN(min) || double.IsNaN(load) || double.IsInfinity(min))
+                {
+                    if (logged++ < 30) Plugin.Log.LogWarning(string.Format("Cyclic {0} -> {1}: fuel check got NaN (min {2}, load {3}); the trajectory itself is broken, left to the game",
+                        par.Start == null ? "?" : par.Start.ObjectName, par.Target == null ? "?" : par.Target.ObjectName, min, load));
+                    return;
+                }
+                if (!(min > load) || min >= 1 || min > tank) return;          // only the rounding case on a tiny leg
+                par.CargoAll.cargoFuel.cargoMassPotencjal = (float)min;
+                if (fNeed(par) < min) fNeed(par) = min;
+                __result = true;
+                if (logged++ < 30)
+                    Plugin.Log.LogInfo(string.Format("Cyclic {0} -> {1}: near-zero leg, fuel load {2:0.####} t below the rounded minimum {3:0.##} t; loading {3:0.##} t",
+                        par.Start == null ? "?" : par.Start.ObjectName, par.Target == null ? "?" : par.Target.ObjectName, load, min));
+            }
+            catch (Exception e) { if (logged++ < 30) Plugin.Log.LogWarning("Tiny leg fix skipped: " + e.Message); }
         }
     }
 
