@@ -31,6 +31,7 @@
 // 1.5.1: the real MARS -> LUNA cause: the leg asked to LOAD 1,224 t (burn ~51 t + leftover) from 1,072 t in storage. A cyclic
 // leg now loads what the storage holds when that covers the burn (see TrimToStock).
 // 1.5.2: near-zero legs no longer fail the tank check on a rounding of the minimum fuel (see TinyLegPatch).
+// 1.5.7: queue keeps a waiting route's place across the game's 30-day re-check (stale after 45 days, was 20); MaxHoldDays default 180; diagnostics log on change.
 // 1.5.6: route diagnostics: 'Cargo check' (game vs queue verdict, planned load) and 'Route tick' (status, ship location) lines.
 // 1.5.5: cargo queue holds a later route back for at most MaxHoldDays (60); queue re-check fixed (cyclic tick passes sc = null).
 // 1.5.4: near-zero legs load the game's forced 1 t minimum when the start has it (TinyLegPatch).
@@ -50,7 +51,7 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace CyclicFastestFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.5.6")]
+    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.5.7")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -65,9 +66,9 @@ namespace CyclicFastestFix
             LogPicks = Config.Bind("Debug", "LogPicks", true, "Log the delta-v used for the first background Fastest picks.");
             QueueOn = Config.Bind("CargoQueue", "Enabled", true, "Wait-for-cargo routes at the same body load in the order they started waiting.");
             RecheckDays = Config.Bind("CargoQueue", "RecheckDays", 5, "How often a waiting route re-checks the stock (the game alone waits 30 days).");
-            MaxHoldDays = Config.Bind("CargoQueue", "MaxHoldDays", 60, "A waiting route holds later routes back for at most this many game days; after that, routes whose cargo is there load without it.");
+            MaxHoldDays = Config.Bind("CargoQueue", "MaxHoldDays", 180, "A waiting route holds later routes back for at most this many game days; after that, routes whose cargo is there load without it.");
             new Harmony("com.grimacester.solarexpanse.cyclicfastestfix").PatchAll();
-            Log.LogInfo("Cyclic Fastest Fix 1.5.6 active (near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
+            Log.LogInfo("Cyclic Fastest Fix 1.5.7 active (near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
         }
     }
 
@@ -293,6 +294,7 @@ namespace CyclicFastestFix
         {
             // 1.5.6: one line per route per 30 game days: what the game's own cargo check said and what the queue made of it.
             static readonly Dictionary<CycleMissionsData, DateTime> lastDiag = new Dictionary<CycleMissionsData, DateTime>();
+            static readonly Dictionary<CycleMissionsData, string> lastVerdict = new Dictionary<CycleMissionsData, string>();
             static int diagLogged;
             static void Postfix(ECargoStart __0, CycleMissionsData __1, ObjectInfo __2, ref bool __5, CargoAll __result)
             {
@@ -300,9 +302,15 @@ namespace CyclicFastestFix
                 Core(__0, __1, __2, ref __5);
                 try
                 {
-                    if (__1 == null || __2 == null || __1.Company == null || !__1.Company.IsPlayer || diagLogged >= 400) return;
-                    var now = Now(); DateTime last;
-                    lock (lastDiag) { if (lastDiag.TryGetValue(__1, out last) && (now - last).TotalDays < 30) return; lastDiag[__1] = now; }
+                    if (__1 == null || __2 == null || __1.Company == null || !__1.Company.IsPlayer || diagLogged >= 3000) return;
+                    // 1.5.7: log when the verdict changes, or at most every 180 days if it doesn't (400 lines ran out in ~1 game year).
+                    var now = Now(); DateTime last; string verdict = __2.ObjectName + (game ? "1" : "0") + (__5 ? "1" : "0"); string lastV;
+                    lock (lastDiag)
+                    {
+                        bool seen = lastDiag.TryGetValue(__1, out last); lastVerdict.TryGetValue(__1, out lastV);
+                        if (seen && lastV == verdict && (now - last).TotalDays < 180) return;
+                        lastDiag[__1] = now; lastVerdict[__1] = verdict;
+                    }
                     string load = "";
                     if (__result != null && __result.listCargo != null)
                         foreach (var c in __result.listCargo) if (c != null && c.resourceType != null) load += string.Format("{0} {1:N0} t, ", c.resourceType.ID, c.cargoMass);
@@ -335,7 +343,10 @@ namespace CyclicFastestFix
                             foreach (var kv in waiters)
                             {
                                 if (kv.Key == __1) continue;
-                                if ((now - kv.Value.lastSeen).TotalDays > Plugin.RecheckDays.Value * 3 + 5) { stale.Add(kv.Key); continue; }
+                                // 1.5.7: stale only after 45+ days. The game re-checks a waiting route every 30 days, and the old
+                                // 20-day limit dropped such routes from the line, so they re-joined at the back (seen: CYC TITAN
+                                // ORBIT-MARS H2O first in line since 2192-04, yet Mercury and Venus loaded ahead of it for 2 years).
+                                if ((now - kv.Value.lastSeen).TotalDays > Math.Max(45, Plugin.RecheckDays.Value * 3 + 5)) { stale.Add(kv.Key); continue; }
                                 if (kv.Value.start != __2 || !kv.Value.res.Overlaps(res)) continue;
                                 // 1.5.5: a route that has waited longer than MaxHoldDays no longer holds others back. Seen: the Titan
                                 // orbit water routes (60 kt water in stock, one Zeus each) sat unplanned for 2+ game years behind a
@@ -377,6 +388,7 @@ namespace CyclicFastestFix
                 AccessTools.FieldRefAccess<SpaceCraftCyclicalMissionController, SpaceCraftCyclicalMissionController.CyclicalMissionStatus>("cyclicalMissionStatus");
 
             static readonly Dictionary<CycleMissionsData, DateTime> lastTick = new Dictionary<CycleMissionsData, DateTime>();
+            static readonly Dictionary<CycleMissionsData, string> lastTickState = new Dictionary<CycleMissionsData, string>();
             static int tickLogged;
 
             static void Postfix(SpaceCraftCyclicalMissionController __instance, CustomUpdate.Spacecraft __2)
@@ -391,17 +403,23 @@ namespace CyclicFastestFix
                     try
                     {
                         var cdx = sc.CycleMissionsData;
-                        if (cdx != null && cdx.Company != null && cdx.Company.IsPlayer && tickLogged < 400)
+                        if (cdx != null && cdx.Company != null && cdx.Company.IsPlayer && tickLogged < 3000)
                         {
-                            var nowx = Now(); DateTime lx;
+                            var nowx = Now(); DateTime lx; string sx = fStatus(__instance).ToString() + __instance.CycleMissionPlanFlyWas, lsx;
                             bool due;
-                            lock (lastTick) { due = !lastTick.TryGetValue(cdx, out lx) || (nowx - lx).TotalDays >= 60; if (due) lastTick[cdx] = nowx; }
+                            // 1.5.7: log on a status change, or every 180 days without one.
+                            lock (lastTick)
+                            {
+                                bool seen = lastTick.TryGetValue(cdx, out lx); lastTickState.TryGetValue(cdx, out lsx);
+                                due = !seen || lsx != sx || (nowx - lx).TotalDays >= 180;
+                                if (due) { lastTick[cdx] = nowx; lastTickState[cdx] = sx; }
+                            }
                             if (due)
                             {
                                 tickLogged++;
                                 var lt = fLastTry(__instance);
-                                Plugin.Log.LogInfo(string.Format("Route tick {0}: status {1}, ship at {2}, last try {3}, plan-made flag {4}",
-                                    cdx.customNameFromPlanMission, fStatus(__instance), sc.CurrentlyOnThisObject == null ? "in flight" : sc.CurrentlyOnThisObject.ObjectName,
+                                Plugin.Log.LogInfo(string.Format("Route tick {0}: status {1}, ship's last stop {2}, last try {3}, plan-made flag {4}",
+                                    cdx.customNameFromPlanMission, fStatus(__instance), sc.CurrentlyOnThisObject == null ? "none" : sc.CurrentlyOnThisObject.ObjectName,
                                     lt.HasValue ? lt.Value.ToString("yyyy-MM-dd") : "none", __instance.CycleMissionPlanFlyWas));
                             }
                         }
