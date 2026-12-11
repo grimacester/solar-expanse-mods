@@ -30,7 +30,7 @@ using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
 
 namespace MirrorStationKeeping
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.3.5")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.3.6")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -77,14 +77,14 @@ namespace MirrorStationKeeping
             TrueSize = Config.Bind("Size", "TrueSize", true,
                 "Draw each shade and mirror at its real size next to its body (the game draws them at a fixed share of the body, so they look huge at small moons).");
             ShadeSizeKm = Config.Bind("Size", "ShadeSizeKm", 691f, "Side of one shade, km. The shade model is a square: 691 km gives 478,000 km2, the same area as "
-                + "Mirror Readout's realistic 780 km disc, so what you see blocks what the physics blocks (1.3.3 drew a 780 km square, 27% too big).");
+                + "Mirror Readout's realistic 780 km disc, so what you see blocks what the physics blocks (1.3.0-1.3.5 measured the corner-to-corner box, so shades were drawn at half this area).");
             MirrorSizeKm = Config.Bind("Size", "MirrorSizeKm", 780f, "Width of one mirror, km (Mirror Readout's realistic mirrors: ~780 km).");
             var h = new Harmony("com.grimacester.solarexpanse.mirrorstationkeeping");
             int ok = 0;
             ok += Try(h, "hold", () => h.CreateClassProcessor(typeof(HoldPatch)).Patch());
             ok += Try(h, "extra models", () => h.CreateClassProcessor(typeof(ExtraModelsPatch)).Patch());
             ok += Try(h, "model lookup", () => h.CreateClassProcessor(typeof(LookupPatch)).Patch());
-            Log.LogInfo("Mirror Station Keeping 1.3.5: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
+            Log.LogInfo("Mirror Station Keeping 1.3.6: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
                 + " at " + MirrorAngle.Value + " deg, one model per unit " + OnePerUnit.Value + " (max " + MaxModels.Value + ")"
                 + (MirrorRing.Value ? ", mirrors in a terminator ring" : "") + (MirrorFaceSun.Value ? ", tilted to the Sun" : "") + (ShadeFaceSun.Value ? ", shades square to the Sun" : "") + ", mirrors at " + MirrorOrbitRadii.Value + " radii" + (MirrorOrbit.Value ? " orbiting (" + OrbitClock.Value + " clock)" : "") + ", shades at " + ShadeDistanceRadii.Value + " radii" + (TrueSize.Value ? ", true size: shades " + ShadeSizeKm.Value + " km, mirrors " + MirrorSizeKm.Value + " km" : ""));
         }
@@ -260,12 +260,13 @@ namespace MirrorStationKeeping
         // Angular size of one model seen from the body's centre, in radians.
         static float ModelAngle(SpawnPoinObjectOnOrbit sp, float dist)
         {
-            float size = LocalSize(sp.Spawn);
+            float size = LocalSize(sp.Spawn) * (KindOf(sp) == Kind.Shade ? ShadeSide : 1f);   // 1.3.6: square side, not the diamond's box
             return dist > 1e-6f ? size / dist : 0f;
         }
 
         // 1.3.1: largest dimension of the model from its meshes' own bounds x scale. Rotation does not change it
         // (1.3.0 used world bounding boxes, which grow when a flat model is turned, so tilted shades came out smaller).
+        const float ShadeSide = 0.70710678f;
         static float LocalSize(Transform root)
         {
             float size = 0f;
@@ -373,7 +374,7 @@ namespace MirrorStationKeeping
                 double gm = 0; try { gm = 6.674e-11 * body.Mass; } catch { }
                 bodyInfo[parent.GetInstanceID()] = new BodyInfo { visR = visR, realKm = realKm, gm = gm, name = body.name };
             }
-            float size = LocalSize(sp.Spawn);
+            float size = LocalSize(sp.Spawn) * (k == Kind.Shade ? ShadeSide : 1f);   // 1.3.6: the shade mesh is a square set corner-up in its own box, so its side = box / sqrt 2
             float wantKm = k == Kind.Shade ? Plugin.ShadeSizeKm.Value : Plugin.MirrorSizeKm.Value;
             float want = visR > 0f ? (float)(wantKm * visR / realKm) : 0f;
             if (diagSizes.Add(parent.GetInstanceID()))
@@ -428,6 +429,7 @@ namespace MirrorStationKeeping
             if (k == Kind.Shade ? Plugin.FlipShades.Value : Plugin.FlipMirrors.Value) n = -n;   // every model shows the same side; this picks which
             var r1 = Quaternion.FromToRotation(t.TransformDirection(ax[0]), n) * t.rotation;
             Vector3 refP = Vector3.ProjectOnPlane(rollRef, n);
+            if (k == Kind.Shade) refP = Quaternion.AngleAxis(45f, n) * refP;   // 1.3.6: the shade square sits corner-up in its mesh; turn it edge-up so the array tiles flat
             if (refP.sqrMagnitude > 1e-8f)
             {
                 Vector3 curRoll = Vector3.ProjectOnPlane(r1 * ax[1], n);
