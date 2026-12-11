@@ -31,6 +31,7 @@
 // 1.5.1: the real MARS -> LUNA cause: the leg asked to LOAD 1,224 t (burn ~51 t + leftover) from 1,072 t in storage. A cyclic
 // leg now loads what the storage holds when that covers the burn (see TrimToStock).
 // 1.5.2: near-zero legs no longer fail the tank check on a rounding of the minimum fuel (see TinyLegPatch).
+// 1.5.5: cargo queue holds a later route back for at most MaxHoldDays (60); queue re-check fixed (cyclic tick passes sc = null).
 // 1.5.4: near-zero legs load the game's forced 1 t minimum when the start has it (TinyLegPatch).
 // 1.5.3: a near-zero leg (< 1 t) from a start with no propellant of the ship's type flies on the fuel aboard (TinyLegPatch).
 using System;
@@ -48,12 +49,12 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace CyclicFastestFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.5.4")]
+    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.5.5")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<bool> LogPicks, QueueOn;
-        internal static ConfigEntry<int> RecheckDays;
+        internal static ConfigEntry<int> RecheckDays, MaxHoldDays;
 
         void Update() { HoldShortLegPatch.Tick(); }
 
@@ -63,8 +64,9 @@ namespace CyclicFastestFix
             LogPicks = Config.Bind("Debug", "LogPicks", true, "Log the delta-v used for the first background Fastest picks.");
             QueueOn = Config.Bind("CargoQueue", "Enabled", true, "Wait-for-cargo routes at the same body load in the order they started waiting.");
             RecheckDays = Config.Bind("CargoQueue", "RecheckDays", 5, "How often a waiting route re-checks the stock (the game alone waits 30 days).");
+            MaxHoldDays = Config.Bind("CargoQueue", "MaxHoldDays", 60, "A waiting route holds later routes back for at most this many game days; after that, routes whose cargo is there load without it.");
             new Harmony("com.grimacester.solarexpanse.cyclicfastestfix").PatchAll();
-            Log.LogInfo("Cyclic Fastest Fix 1.5.4 active (near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
+            Log.LogInfo("Cyclic Fastest Fix 1.5.5 active (near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
         }
     }
 
@@ -254,7 +256,7 @@ namespace CyclicFastestFix
     {
         internal class Waiter { public ObjectInfo start; public HashSet<string> res; public DateTime since, lastSeen; }
         static readonly Dictionary<CycleMissionsData, Waiter> waiters = new Dictionary<CycleMissionsData, Waiter>();
-        static int logged;
+        static int logged, behindLogged;
         static readonly AccessTools.FieldRef<CycleMissionsData, InfoCargoCyclicalMission> fAllStart = AccessTools.FieldRefAccess<CycleMissionsData, InfoCargoCyclicalMission>("cargoAllStart");
         static readonly AccessTools.FieldRef<CycleMissionsData, InfoCargoCyclicalMission> fAllEnd = AccessTools.FieldRefAccess<CycleMissionsData, InfoCargoCyclicalMission>("cargoAllEnd");
 
@@ -311,6 +313,10 @@ namespace CyclicFastestFix
                                 if (kv.Key == __1) continue;
                                 if ((now - kv.Value.lastSeen).TotalDays > Plugin.RecheckDays.Value * 3 + 5) { stale.Add(kv.Key); continue; }
                                 if (kv.Value.start != __2 || !kv.Value.res.Overlaps(res)) continue;
+                                // 1.5.5: a route that has waited longer than MaxHoldDays no longer holds others back. Seen: the Titan
+                                // orbit water routes (60 kt water in stock, one Zeus each) sat unplanned for 2+ game years behind a
+                                // route whose own cargo never filled; head-of-line blocking with no end.
+                                if ((now - kv.Value.since).TotalDays > Plugin.MaxHoldDays.Value) continue;
                                 if (kv.Value.since < mySince && (aw == null || kv.Value.since < aw.since)) { ahead = kv.Key; aw = kv.Value; }
                             }
                             foreach (var s in stale) waiters.Remove(s);
@@ -318,7 +324,7 @@ namespace CyclicFastestFix
                             __5 = false;
                             if (me == null) waiters[__1] = me = new Waiter { start = __2, res = res, since = now };
                             me.lastSeen = now;
-                            if (logged++ < 40)
+                            if (behindLogged++ < 60)
                                 Plugin.Log.LogInfo(string.Format("Cargo queue at {0}: {1} waits behind {2} (waiting since {3:yyyy-MM-dd})",
                                     __2.ObjectName, __1.customNameFromPlanMission, ahead.customNameFromPlanMission, aw.since));
                         }
@@ -350,9 +356,12 @@ namespace CyclicFastestFix
             {
                 try
                 {
-                    if (!Plugin.QueueOn.Value || __instance == null || __2 == null) return;
+                    if (!Plugin.QueueOn.Value || __instance == null) return;
+                    // 1.5.5: the cyclic tick passes sc = null; the controller's own field "sc" is the ship.
+                    var sc = __2 ?? Traverse.Create(__instance).Field("sc").GetValue() as CustomUpdate.Spacecraft;
+                    if (sc == null) return;
                     if (fStatus(__instance) != SpaceCraftCyclicalMissionController.CyclicalMissionStatus.W8ForResource) return;
-                    if (!IsContested(__2.CycleMissionsData)) return;
+                    if (!IsContested(sc.CycleMissionsData)) return;
                     var last = fLastTry(__instance);
                     if (!last.HasValue) return;
                     var now = Now();
