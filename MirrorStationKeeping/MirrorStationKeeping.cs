@@ -30,7 +30,7 @@ using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
 
 namespace MirrorStationKeeping
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.3.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.3.3")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -62,18 +62,18 @@ namespace MirrorStationKeeping
                 "Which side of the shades faces the Sun (all shades always show the same side). 1.3.1 showed the back: true fixes that.");
             FlipMirrors = Config.Bind("Station keeping", "FlipMirrors", false,
                 "Which side of the mirrors faces the Sun and the body (all mirrors always show the same side).");
-            MirrorOrbitRadii = Config.Bind("Orbit", "MirrorOrbitRadii", 2f,
+            MirrorOrbitRadii = Config.Bind("Orbit", "MirrorOrbitRadii", 1.5f,
                 "Mirror ring distance from the body's centre, in body radii (0 = the game's own distance, about 1.2). "
-                + "2 = Titan 5,150 km (above its atmosphere; 4 = 10,300 km; stable orbits reach ~17,000 km, 1/3 of its 52,000 km Hill sphere).");
-            ShadeDistanceRadii = Config.Bind("Orbit", "ShadeDistanceRadii", 2f,
+                + "1.5 = Titan 3,860 km, 1,290 km up, at the top of its haze (2 = 5,150 km; 4 = 10,300 km; stable orbits reach ~17,000 km, 1/3 of its 52,000 km Hill sphere).");
+            ShadeDistanceRadii = Config.Bind("Orbit", "ShadeDistanceRadii", 1.5f,
                 "Shade array distance sunward of the body, in body radii (0 = the game's own distance). A real shade sits at the Sun-body L1 point: "
                 + "Venus ~1,011,000 km = 167 radii, Mercury ~220,000 km = 90 radii. That far they are too small to see, so the default is a display distance.");
             MirrorOrbit = Config.Bind("Orbit", "MirrorOrbit", true,
                 "Mirrors fly a dawn-dusk polar orbit: the ring turns along the day/night line, so they never pass into the body's shadow.");
             OrbitClock = Config.Bind("Orbit", "OrbitClock", "Visual",
                 "Visual = one orbit every VisualOrbitSeconds of real time while the game runs (calm at any time warp). "
-                + "Game = true orbital period from the body's mass and the ring distance (Titan at 2 radii: 6.8 h; at 4 radii: 19.3 h), which spins fast under time warp.");
-            VisualOrbitSeconds = Config.Bind("Orbit", "VisualOrbitSeconds", 180f, "Real seconds per orbit when OrbitClock = Visual.");
+                + "Game = true orbital period from the body's mass and the ring distance (Titan at 1.5 radii: 4.4 h; 2 radii: 6.8 h; 4 radii: 19.3 h), which spins fast under time warp.");
+            VisualOrbitSeconds = Config.Bind("Orbit", "VisualOrbitSeconds", 60f, "Real seconds per orbit when OrbitClock = Visual.");
             TrueSize = Config.Bind("Size", "TrueSize", true,
                 "Draw each shade and mirror at its real size next to its body (the game draws them at a fixed share of the body, so they look huge at small moons).");
             ShadeSizeKm = Config.Bind("Size", "ShadeSizeKm", 780f, "Width of one shade, km (Mirror Readout's realistic shades: 780 km).");
@@ -83,7 +83,7 @@ namespace MirrorStationKeeping
             ok += Try(h, "hold", () => h.CreateClassProcessor(typeof(HoldPatch)).Patch());
             ok += Try(h, "extra models", () => h.CreateClassProcessor(typeof(ExtraModelsPatch)).Patch());
             ok += Try(h, "model lookup", () => h.CreateClassProcessor(typeof(LookupPatch)).Patch());
-            Log.LogInfo("Mirror Station Keeping 1.3.2: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
+            Log.LogInfo("Mirror Station Keeping 1.3.3: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
                 + " at " + MirrorAngle.Value + " deg, one model per unit " + OnePerUnit.Value + " (max " + MaxModels.Value + ")"
                 + (MirrorRing.Value ? ", mirrors in a terminator ring" : "") + (MirrorFaceSun.Value ? ", tilted to the Sun" : "") + (ShadeFaceSun.Value ? ", shades square to the Sun" : "") + ", mirrors at " + MirrorOrbitRadii.Value + " radii" + (MirrorOrbit.Value ? " orbiting (" + OrbitClock.Value + " clock)" : "") + ", shades at " + ShadeDistanceRadii.Value + " radii" + (TrueSize.Value ? ", true size: shades " + ShadeSizeKm.Value + " km, mirrors " + MirrorSizeKm.Value + " km" : ""));
         }
@@ -179,7 +179,7 @@ namespace MirrorStationKeeping
             AccessTools.FieldRefAccess<ObjectOnOrbit, FacilityBaseDescriptor>("facilityBaseDescriptor");
 
         // One array per body and kind: every company's and type's shades at Venus share one hexagon.
-        class Group { public readonly List<SpawnPoinObjectOnOrbit> members = new List<SpawnPoinObjectOnOrbit>(); public float step; public float stepAt = -99f; public int logged; }
+        class Group { public readonly List<SpawnPoinObjectOnOrbit> members = new List<SpawnPoinObjectOnOrbit>(); public float step; public float stepAt = -99f; public int logged; public float posLogAt; }
         static readonly Dictionary<long, Group> groups = new Dictionary<long, Group>();
         static bool warned;
 
@@ -446,6 +446,7 @@ namespace MirrorStationKeeping
                 u.Normalize();
                 Vector3 v = Vector3.Cross(u, c).normalized;
                 Vector2 h = Hex(slot) * g.step;
+                h = new Vector2(h.x - h.y, h.x + h.y) * 0.70710678f;   // 1.3.3: turn the array 45 deg so no two models line up edge-on from the ecliptic or from above
                 Vector3 want = (c + u * Mathf.Tan(h.x) + v * Mathf.Tan(h.y)).normalized;
                 bool ring = k == Kind.Mirror && Plugin.MirrorRing.Value;
                 if (ring)
@@ -497,6 +498,21 @@ namespace MirrorStationKeeping
                     g.logged = g.members.Count;
                     Plugin.Log.LogInfo(string.Format("{0} array at {1}: {2} models, {3:0.0} deg apart",
                         k == Kind.Shade ? "Shade" : "Mirror", parent.parent != null ? parent.parent.name : parent.name, g.members.Count, g.step * Mathf.Rad2Deg));
+                    g.posLogAt = Time.unscaledTime + 3f;
+                }
+                // 1.3.3: 3 s after the array changes, log where every model is and whether it draws (Mercury's 2nd shade check)
+                if (g.posLogAt > 0f && Time.unscaledTime > g.posLogAt)
+                {
+                    g.posLogAt = 0f;
+                    var sb = new System.Text.StringBuilder();
+                    foreach (var m in g.members)
+                    {
+                        if (m == null || m.Spawn == null) { sb.Append(" [gone]"); continue; }
+                        Vector3 o = m.Spawn.position - center; int on = 0, all = 0;
+                        foreach (var r in m.Spawn.GetComponentsInChildren<MeshRenderer>(true)) { all++; if (r.enabled && r.gameObject.activeInHierarchy) on++; }
+                        sb.AppendFormat(" [{0:0.00},{1:0.00},{2:0.00} r={3:0.00} active={4} renderers {5}/{6}]", o.x, o.y, o.z, o.magnitude, m.gameObject.activeInHierarchy, on, all);
+                    }
+                    Plugin.Log.LogInfo((k == Kind.Shade ? "Shade" : "Mirror") + " positions at " + (parent.parent != null ? parent.parent.name : parent.name) + ":" + sb);
                 }
             }
             catch (Exception e)
