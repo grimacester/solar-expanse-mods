@@ -30,12 +30,13 @@ using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
 
 namespace MirrorStationKeeping
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.3.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.3.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
-        internal static ConfigEntry<bool> Shades, Mirrors, OnePerUnit, TrueSize, MirrorRing, MirrorFaceSun, ShadeFaceSun, FlipFace;
-        internal static ConfigEntry<float> MirrorAngle, Spacing, ShadeSizeKm, MirrorSizeKm;
+        internal static ConfigEntry<bool> Shades, Mirrors, OnePerUnit, TrueSize, MirrorRing, MirrorFaceSun, ShadeFaceSun, FlipShades, FlipMirrors, MirrorOrbit;
+        internal static ConfigEntry<float> MirrorAngle, Spacing, ShadeSizeKm, MirrorSizeKm, MirrorOrbitRadii, ShadeDistanceRadii, VisualOrbitSeconds;
+        internal static ConfigEntry<string> OrbitClock;
         internal static ConfigEntry<int> MaxModels;
 
         void Awake()
@@ -57,8 +58,22 @@ namespace MirrorStationKeeping
                 "Tilt each mirror so its face is halfway between the Sun and the body, the angle that bounces sunlight onto it.");
             ShadeFaceSun = Config.Bind("Station keeping", "ShadeFaceSun", true,
                 "Turn every shade square to the Sun and line them up the same way (off = the game's random tilt and spin).");
-            FlipFace = Config.Bind("Station keeping", "FlipFace", false,
-                "Show the other side of every shade and mirror (all models always show the same side).");
+            FlipShades = Config.Bind("Station keeping", "FlipShades", true,
+                "Which side of the shades faces the Sun (all shades always show the same side). 1.3.1 showed the back: true fixes that.");
+            FlipMirrors = Config.Bind("Station keeping", "FlipMirrors", false,
+                "Which side of the mirrors faces the Sun and the body (all mirrors always show the same side).");
+            MirrorOrbitRadii = Config.Bind("Orbit", "MirrorOrbitRadii", 4f,
+                "Mirror ring distance from the body's centre, in body radii (0 = the game's own distance, about 1.2). "
+                + "4 = Titan 10,300 km, well above its atmosphere and deep inside its 52,000 km Hill sphere (stable orbits need under ~1/3 of it).");
+            ShadeDistanceRadii = Config.Bind("Orbit", "ShadeDistanceRadii", 6f,
+                "Shade array distance sunward of the body, in body radii (0 = the game's own distance). A real shade sits at the Sun-body L1 point: "
+                + "Venus ~1,011,000 km = 167 radii, Mercury ~220,000 km = 90 radii. That far they are too small to see, so the default is a display distance.");
+            MirrorOrbit = Config.Bind("Orbit", "MirrorOrbit", true,
+                "Mirrors fly a dawn-dusk polar orbit: the ring turns along the day/night line, so they never pass into the body's shadow.");
+            OrbitClock = Config.Bind("Orbit", "OrbitClock", "Visual",
+                "Visual = one orbit every VisualOrbitSeconds of real time while the game runs (calm at any time warp). "
+                + "Game = true orbital period from the body's mass and the ring distance (Titan at 4 radii: 19.3 h), which spins fast under time warp.");
+            VisualOrbitSeconds = Config.Bind("Orbit", "VisualOrbitSeconds", 180f, "Real seconds per orbit when OrbitClock = Visual.");
             TrueSize = Config.Bind("Size", "TrueSize", true,
                 "Draw each shade and mirror at its real size next to its body (the game draws them at a fixed share of the body, so they look huge at small moons).");
             ShadeSizeKm = Config.Bind("Size", "ShadeSizeKm", 780f, "Width of one shade, km (Mirror Readout's realistic shades: 780 km).");
@@ -68,9 +83,9 @@ namespace MirrorStationKeeping
             ok += Try(h, "hold", () => h.CreateClassProcessor(typeof(HoldPatch)).Patch());
             ok += Try(h, "extra models", () => h.CreateClassProcessor(typeof(ExtraModelsPatch)).Patch());
             ok += Try(h, "model lookup", () => h.CreateClassProcessor(typeof(LookupPatch)).Patch());
-            Log.LogInfo("Mirror Station Keeping 1.3.1: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
+            Log.LogInfo("Mirror Station Keeping 1.3.2: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
                 + " at " + MirrorAngle.Value + " deg, one model per unit " + OnePerUnit.Value + " (max " + MaxModels.Value + ")"
-                + (MirrorRing.Value ? ", mirrors in a terminator ring" : "") + (MirrorFaceSun.Value ? ", tilted to the Sun" : "") + (ShadeFaceSun.Value ? ", shades square to the Sun" : "") + (TrueSize.Value ? ", true size: shades " + ShadeSizeKm.Value + " km, mirrors " + MirrorSizeKm.Value + " km" : ""));
+                + (MirrorRing.Value ? ", mirrors in a terminator ring" : "") + (MirrorFaceSun.Value ? ", tilted to the Sun" : "") + (ShadeFaceSun.Value ? ", shades square to the Sun" : "") + ", mirrors at " + MirrorOrbitRadii.Value + " radii" + (MirrorOrbit.Value ? " orbiting (" + OrbitClock.Value + " clock)" : "") + ", shades at " + ShadeDistanceRadii.Value + " radii" + (TrueSize.Value ? ", true size: shades " + ShadeSizeKm.Value + " km, mirrors " + MirrorSizeKm.Value + " km" : ""));
         }
 
         static int Try(Harmony h, string what, Action a)
@@ -232,6 +247,30 @@ namespace MirrorStationKeeping
         // Scale the model so its largest dimension is the configured km at the body's drawing scale.
         static readonly Dictionary<int, float> lastFactor = new Dictionary<int, float>();
         static Type tCollider; static PropertyInfo pBounds;
+        // 1.3.2: per body (keyed by the models' parent): drawn radius, real radius km, GM (m^3/s^2), for orbit distance and period.
+        class BodyInfo { public float visR; public double realKm, gm; public string name; }
+        static readonly Dictionary<int, BodyInfo> bodyInfo = new Dictionary<int, BodyInfo>();
+        static readonly HashSet<int> orbitLogged = new HashSet<int>();
+        static double visualClock; static int visualFrame = -1;
+        static readonly DateTime epoch = new DateTime(2000, 1, 1);
+        // Orbit phase in radians for a ring of radius rKm around a body with gravitational parameter gm.
+        static float OrbitPhase(BodyInfo b, double rKm, out double periodS)
+        {
+            periodS = b.gm > 0 ? 2 * Math.PI * Math.Sqrt(Math.Pow(rKm * 1000.0, 3) / b.gm) : 0;
+            var tc = MonoBehaviourSingleton<Manager.TimeController>.Instance;
+            if (string.Equals(Plugin.OrbitClock.Value, "Game", StringComparison.OrdinalIgnoreCase) && periodS > 0 && tc != null)
+            {
+                double t = (tc.CurrentTime - epoch).TotalSeconds;
+                return (float)(2 * Math.PI * ((t % periodS) / periodS));
+            }
+            if (visualFrame != Time.frameCount)
+            {
+                visualFrame = Time.frameCount;
+                if (tc == null || tc.CurrentTimeScale > 0f) visualClock += Time.unscaledDeltaTime;   // stands still while paused
+            }
+            double p = Math.Max(1f, Plugin.VisualOrbitSeconds.Value);
+            return (float)(2 * Math.PI * ((visualClock % p) / p));
+        }
         static readonly Dictionary<int, float> sizeCheckAt = new Dictionary<int, float>();
         // The body that owns a model: usually an ancestor; otherwise the ObjectInfo whose dictionaryObjectOnOrbit holds it.
         static readonly Dictionary<int, ObjectInfo> bodyOfParent = new Dictionary<int, ObjectInfo>();
@@ -293,6 +332,11 @@ namespace MirrorStationKeeping
                     if (rr.bounds.extents.x > rendR) { rendR = rr.bounds.extents.x; rendName = rr.name; }
                 }
             float visR = rendR > 0f ? rendR : colR;
+            if (visR > 0f)
+            {
+                double gm = 0; try { gm = 6.674e-11 * body.Mass; } catch { }
+                bodyInfo[parent.GetInstanceID()] = new BodyInfo { visR = visR, realKm = realKm, gm = gm, name = body.name };
+            }
             float size = LocalSize(sp.Spawn);
             float wantKm = k == Kind.Shade ? Plugin.ShadeSizeKm.Value : Plugin.MirrorSizeKm.Value;
             float want = visR > 0f ? (float)(wantKm * visR / realKm) : 0f;
@@ -345,7 +389,7 @@ namespace MirrorStationKeeping
             }
             if (n.sqrMagnitude < 1e-6f) return;
             n.Normalize();
-            if (Plugin.FlipFace.Value) n = -n;   // every model shows the same side; this picks which
+            if (k == Kind.Shade ? Plugin.FlipShades.Value : Plugin.FlipMirrors.Value) n = -n;   // every model shows the same side; this picks which
             var r1 = Quaternion.FromToRotation(t.TransformDirection(ax[0]), n) * t.rotation;
             Vector3 refP = Vector3.ProjectOnPlane(rollRef, n);
             if (refP.sqrMagnitude > 1e-8f)
@@ -409,12 +453,34 @@ namespace MirrorStationKeeping
                     // 1.3.0: mirrors evenly spaced on the terminator (the circle between the lit and dark halves)
                     Vector3 r2 = Vector3.Cross(toSun, inPlane).normalized;
                     float ang = 2f * Mathf.PI * index / Mathf.Max(1, g.members.Count);
+                    BodyInfo ob;
+                    if (Plugin.MirrorOrbit.Value && bodyInfo.TryGetValue(parent.GetInstanceID(), out ob))
+                    {
+                        // 1.3.2: dawn-dusk polar orbit, the ring turns along the day/night line
+                        double rKm = ob.realKm * (Plugin.MirrorOrbitRadii.Value > 0f ? Plugin.MirrorOrbitRadii.Value : radial.magnitude / ob.visR);
+                        double per;
+                        ang += OrbitPhase(ob, rKm, out per);
+                        if (orbitLogged.Add(parent.GetInstanceID()))
+                            Plugin.Log.LogInfo(string.Format("Mirror orbit at {0}: {1:0} km ({2:0.0} radii), true period {3:0.0} h, clock {4}{5}",
+                                ob.name, rKm, rKm / ob.realKm, per / 3600.0, Plugin.OrbitClock.Value,
+                                string.Equals(Plugin.OrbitClock.Value, "Game", StringComparison.OrdinalIgnoreCase) ? "" : " (" + Plugin.VisualOrbitSeconds.Value + " s per orbit)"));
+                    }
                     want = (inPlane * Mathf.Cos(ang) + r2 * Mathf.Sin(ang)).normalized;
                 }
 
                 // Turn the whole spawn rig so the model lands there, keeping its orientation relative to the body.
                 var q = Quaternion.FromToRotation(radial.normalized, want);
                 pivot.rotation = q * pivot.rotation;
+
+                // 1.3.2: distance from the body, in body radii (0 = the game's own)
+                float radii = k == Kind.Mirror ? Plugin.MirrorOrbitRadii.Value : Plugin.ShadeDistanceRadii.Value;
+                BodyInfo db;
+                if (radii > 0f && bodyInfo.TryGetValue(parent.GetInstanceID(), out db))
+                {
+                    Vector3 off = spawn.position - center;
+                    float d = db.visR * radii;
+                    if (off.sqrMagnitude > 1e-12f && Mathf.Abs(off.magnitude - d) > 1e-4f * d) spawn.position = center + off.normalized * d;
+                }
 
                 // 1.3.0: tilt each mirror so its face bisects the Sun and the body (it bounces sunlight down onto it)
                 // 1.3.1: every model of a kind is turned the same way, around its face normal too.
