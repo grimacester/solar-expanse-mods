@@ -62,17 +62,17 @@ namespace MirrorStationKeeping
                 "Which side of the shades faces the Sun (all shades always show the same side). 1.3.1 showed the back: true fixes that.");
             FlipMirrors = Config.Bind("Station keeping", "FlipMirrors", false,
                 "Which side of the mirrors faces the Sun and the body (all mirrors always show the same side).");
-            MirrorOrbitRadii = Config.Bind("Orbit", "MirrorOrbitRadii", 4f,
+            MirrorOrbitRadii = Config.Bind("Orbit", "MirrorOrbitRadii", 2f,
                 "Mirror ring distance from the body's centre, in body radii (0 = the game's own distance, about 1.2). "
-                + "4 = Titan 10,300 km, well above its atmosphere and deep inside its 52,000 km Hill sphere (stable orbits need under ~1/3 of it).");
-            ShadeDistanceRadii = Config.Bind("Orbit", "ShadeDistanceRadii", 6f,
+                + "2 = Titan 5,150 km (above its atmosphere; 4 = 10,300 km; stable orbits reach ~17,000 km, 1/3 of its 52,000 km Hill sphere).");
+            ShadeDistanceRadii = Config.Bind("Orbit", "ShadeDistanceRadii", 2f,
                 "Shade array distance sunward of the body, in body radii (0 = the game's own distance). A real shade sits at the Sun-body L1 point: "
                 + "Venus ~1,011,000 km = 167 radii, Mercury ~220,000 km = 90 radii. That far they are too small to see, so the default is a display distance.");
             MirrorOrbit = Config.Bind("Orbit", "MirrorOrbit", true,
                 "Mirrors fly a dawn-dusk polar orbit: the ring turns along the day/night line, so they never pass into the body's shadow.");
             OrbitClock = Config.Bind("Orbit", "OrbitClock", "Visual",
                 "Visual = one orbit every VisualOrbitSeconds of real time while the game runs (calm at any time warp). "
-                + "Game = true orbital period from the body's mass and the ring distance (Titan at 4 radii: 19.3 h), which spins fast under time warp.");
+                + "Game = true orbital period from the body's mass and the ring distance (Titan at 2 radii: 6.8 h; at 4 radii: 19.3 h), which spins fast under time warp.");
             VisualOrbitSeconds = Config.Bind("Orbit", "VisualOrbitSeconds", 180f, "Real seconds per orbit when OrbitClock = Visual.");
             TrueSize = Config.Bind("Size", "TrueSize", true,
                 "Draw each shade and mirror at its real size next to its body (the game draws them at a fixed share of the body, so they look huge at small moons).");
