@@ -31,6 +31,7 @@
 // 1.5.1: the real MARS -> LUNA cause: the leg asked to LOAD 1,224 t (burn ~51 t + leftover) from 1,072 t in storage. A cyclic
 // leg now loads what the storage holds when that covers the burn (see TrimToStock).
 // 1.5.2: near-zero legs no longer fail the tank check on a rounding of the minimum fuel (see TinyLegPatch).
+// 1.5.3: a near-zero leg (< 1 t) from a start with no propellant of the ship's type flies on the fuel aboard (TinyLegPatch).
 using System;
 using System.Collections.Generic;
 using Game;
@@ -46,7 +47,7 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace CyclicFastestFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.5.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.5.3")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -62,7 +63,7 @@ namespace CyclicFastestFix
             QueueOn = Config.Bind("CargoQueue", "Enabled", true, "Wait-for-cargo routes at the same body load in the order they started waiting.");
             RecheckDays = Config.Bind("CargoQueue", "RecheckDays", 5, "How often a waiting route re-checks the stock (the game alone waits 30 days).");
             new Harmony("com.grimacester.solarexpanse.cyclicfastestfix").PatchAll();
-            Log.LogInfo("Cyclic Fastest Fix 1.5.2 active (near-zero legs, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
+            Log.LogInfo("Cyclic Fastest Fix 1.5.3 active (near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
         }
     }
 
@@ -371,7 +372,8 @@ namespace CyclicFastestFix
     {
         static readonly AccessTools.FieldRef<PMMissionParameter, double> fMin = AccessTools.FieldRefAccess<PMMissionParameter, double>("minFuelCost");
         static readonly AccessTools.FieldRef<PMMissionParameter, double> fNeed = AccessTools.FieldRefAccess<PMMissionParameter, double>("fuelNeed");
-        static int logged;
+        static readonly System.Reflection.MethodInfo mMax = AccessTools.Method(typeof(PMMissionParameter), "MaxValueSliderFuel", new Type[0]);
+        static int logged, diag;
 
         static void Postfix(PMMissionParameter __instance, ref bool __result)
         {
@@ -388,7 +390,27 @@ namespace CyclicFastestFix
                         par.Start == null ? "?" : par.Start.ObjectName, par.Target == null ? "?" : par.Target.ObjectName, min, load));
                     return;
                 }
-                if (!(min > load) || min >= 1 || min > tank) return;          // only the rounding case on a tiny leg
+                double max = Math.Ceiling(mMax == null ? double.MaxValue : (double)mMax.Invoke(par, null));
+                if (min >= 1 || fNeed(par) >= 1)                              // only near-zero legs
+                {
+                    if (diag++ < 10) Plugin.Log.LogInfo(string.Format("Cyclic {0} -> {1}: fuel capacity check failed (load {2:0.###} t, min {3:0.###} t, need {4:0.###} t, start max {5:0.##} t, tank {6:0} t); left to the game",
+                        par.Start == null ? "?" : par.Start.ObjectName, par.Target == null ? "?" : par.Target.ObjectName, load, min, fNeed(par), max, tank));
+                    return;
+                }
+                // 1.5.3: the start holds no (or too little) propellant of the ship's type, so the slider maximum is 0 and
+                // any load at all fails. A burn under 1 t comes out of the reserve already in the ship's tanks (it arrived
+                // with leftover from the previous leg), so nothing is taken from the start's storage.
+                if (load > max || min > max)
+                {
+                    par.CargoAll.cargoFuel.cargoMassPotencjal = 0f;
+                    fNeed(par) = 0; fMin(par) = 0;
+                    __result = true;
+                    if (logged++ < 30)
+                        Plugin.Log.LogInfo(string.Format("Cyclic {0} -> {1}: near-zero leg (burn {2:0.####} t), start has {3:0.##} t of the ship's propellant; flying on the fuel aboard",
+                            par.Start == null ? "?" : par.Start.ObjectName, par.Target == null ? "?" : par.Target.ObjectName, min, max));
+                    return;
+                }
+                if (!(min > load) || min > tank) return;          // the rounding case on a tiny leg
                 par.CargoAll.cargoFuel.cargoMassPotencjal = (float)min;
                 if (fNeed(par) < min) fNeed(par) = min;
                 __result = true;
