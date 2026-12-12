@@ -28,13 +28,14 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.3.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.4.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<bool> Populate, RefillSmall, NamedKnown, ScaleMass, MixModels, Rings, OuterMainOn, CentaursOn, UpdateOld;
         internal static ConfigEntry<int> SmallOuterMain, SmallCentaurs, SmallKuiper;
         internal static ConfigEntry<double> PerKmRadius, MaxDeposits, RoundMinRadius;
+        internal static ConfigEntry<bool> RoundIcons;
         internal static Plugin Instance;
 
         void Awake()
@@ -52,6 +53,7 @@ namespace OuterBelts
             SmallKuiper = Config.Bind("Counts", "KuiperBeltTotal", 10, "Objects kept in the Kuiper Belt: named bodies plus small random ones to make up the total.");
             PerKmRadius = Config.Bind("Scale", "DepositsPerKmRadius", 17900.0, "Total deposits (t) of a named body per km of its real radius. The game's own big bodies use about 17,900 (Ceres 470 km = 8.4 Mt).");
 RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodies at least this big (real radius, km) use the game's Ceres model instead of a lumpy asteroid. 0 = off.");
+            RoundIcons = Config.Bind("Look", "RoundIcons", true, "Named bodies that use the round model also get a round icon (favourites bar, popups, lists): the icon of the moon whose surface they wear, else Ceres's.");
             ScaleMass = Config.Bind("Scale", "MassFromDeposits", true, "Mass (and so how many pushers are needed) scales with total deposits at Ceres's ratio: a Ceres-sized body needs what Ceres needs.");
             MixModels = Config.Bind("Look", "MixAsteroidModels", true, "Smaller bodies borrow the model of a random asteroid of the game's own belts, so they don't all look alike.");
             Rings = Config.Bind("Look", "RegionRings", false, "Draw a coloured ring for the Centaurs and the Kuiper Belt in the Regions view, like the game's own belts.");
@@ -235,13 +237,61 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                     Copy(src.viewRener, o.viewRener);
                     Copy(src.viewLOD1 ?? src.viewRener, o.viewLOD1);
                     Copy(src.viewLOD2 ?? src.viewLOD1 ?? src.viewRener, o.viewLOD2);
-                    if (src == ceres && b != null) { Skin(o, b, all, ceres); Size(o, b, ceres); }
+                    if (src == ceres && b != null) { Skin(o, b, all, ceres); Size(o, b, ceres); Icon(o, b, all, ceres); }
                     n++;
                 }
                 catch (Exception e) { if (warned++ < 3) Plugin.Log.LogWarning("round model for " + o.idTranslation + ": " + e.Message); }
                 rounded.Add(o);
             }
             if (n > 0) Plugin.Log.LogInfo("Set the model of " + n + " Outer Belts bodies (Ceres for the big round ones, " + (models == null ? 0 : models.Count) + " game asteroid models for the rest)");
+            if (iconsChanged) { iconsChanged = false; RefreshIcons(); }
+        }
+
+        // 1.4.0: big round bodies get a round icon (bars, favourites, lists): the icon of the moon whose surface they
+        // wear (Orcus -> Charon, ...), else Ceres's. The game falls back to a per-type sprite (a lumpy asteroid) when a
+        // body has no icon of its own (ObjectInfo.get_ImagePlanetUI -> AddFavoriteObjects.GetImagePlanetUI).
+        static bool iconsChanged;
+        static readonly FieldInfo fImagePlanetUI = AccessTools.Field(typeof(ObjectInfo), "imagePlanetUI");
+        static void Icon(ObjectInfo o, Body b, List<ObjectInfo> all, ObjectInfo ceres)
+        {
+            if (!Plugin.RoundIcons.Value || fImagePlanetUI == null) return;
+            string want; ObjectInfo donor = null;
+            if (donorFor.TryGetValue(b.name, out want))
+                donor = all.FirstOrDefault(x => x != null && ((x.idTranslation != null && x.idTranslation.EndsWith("." + want)) || string.Equals(x.ObjectName, want, StringComparison.OrdinalIgnoreCase)));
+            Sprite s = null; string from = donor != null ? donor.idTranslation : null;
+            try { s = donor != null ? donor.ImagePlanetUI : null; } catch { }
+            if (s == null) { from = ceres.idTranslation; try { s = ceres.ImagePlanetUI; } catch { } }
+            if (s == null) return;
+            fImagePlanetUI.SetValue(o, s);
+            iconsChanged = true;
+            Plugin.Log.LogInfo(b.name + ": icon from " + from);
+        }
+
+        // Icons already drawn before the change: favourites bar entries and the bottom bar.
+        static void RefreshIcons()
+        {
+            try
+            {
+                var fav = UnityEngine.Object.FindObjectOfType<Game.UI.SmallScripts.AddFavoriteObjects>();
+                if (fav != null)
+                {
+                    var t = Traverse.Create(fav);
+                    var objs = t.Field("listFavorite").GetValue() as IList;
+                    var rows = t.Field("listHighlightHoverObjects").GetValue() as IList;
+                    int k = 0;
+                    if (objs != null && rows != null)
+                        for (int i = 0; i < objs.Count && i < rows.Count; i++)
+                        {
+                            var o = objs[i] as ObjectInfo; var row = rows[i] as Component;
+                            BeltDef d;
+                            if (o == null || row == null || !IsOurs(o, out d)) continue;
+                            var img = row.gameObject.GetComponentInChildren<UnityEngine.UI.Image>();
+                            if (img != null) { img.sprite = o.ImagePlanetUI; k++; }
+                        }
+                    if (k > 0) Plugin.Log.LogInfo("Updated " + k + " favourites icons");
+                }
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("favourites icon refresh skipped: " + e.Message); }
         }
 
         // Big named bodies: surface of a cratered grey/brown moon (fixed per body), lightly tinted and shifted so it is not an obvious copy.
