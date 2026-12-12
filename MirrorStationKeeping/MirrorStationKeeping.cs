@@ -30,13 +30,13 @@ using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
 
 namespace MirrorStationKeeping
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.3.6")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.3.7")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<bool> Shades, Mirrors, OnePerUnit, TrueSize, MirrorRing, MirrorFaceSun, ShadeFaceSun, FlipShades, FlipMirrors, MirrorOrbit;
-        internal static ConfigEntry<float> MirrorAngle, Spacing, ShadeSizeKm, MirrorSizeKm, MirrorOrbitRadii, ShadeDistanceRadii, VisualOrbitSeconds;
-        internal static ConfigEntry<string> OrbitClock;
+        internal static ConfigEntry<float> FixedShadeUnits, MirrorAngle, Spacing, ShadeSizeKm, MirrorSizeKm, MirrorOrbitRadii, ShadeDistanceRadii, VisualOrbitSeconds;
+        internal static ConfigEntry<string> OrbitClock, BodyRadiusPick;
         internal static ConfigEntry<int> MaxModels;
 
         void Awake()
@@ -74,6 +74,10 @@ namespace MirrorStationKeeping
                 "Visual = one orbit every VisualOrbitSeconds of real time while the game runs (calm at any time warp). "
                 + "Game = true orbital period from the body's mass and the ring distance (Titan at 1.5 radii: 4.4 h; 2 radii: 6.8 h; 4 radii: 19.3 h), which spins fast under time warp.");
             VisualOrbitSeconds = Config.Bind("Orbit", "VisualOrbitSeconds", 60f, "Real seconds per orbit when OrbitClock = Visual.");
+            BodyRadiusPick = Config.Bind("Size", "BodyRadiusPick", "Smallest",
+                "Which of the planet's drawn meshes sets its on-screen size: Smallest planet-sized one (1.3.7) or Largest (1.3.6, too big at Mercury).");
+            FixedShadeUnits = Config.Bind("Size", "FixedShadeUnits", 1.03f,
+                "Drawn width of every shade in game units, the same at every body (1.03 = 691 km at Venus's drawing scale). 0 = scale to each body's true size (ShadeSizeKm).");
             TrueSize = Config.Bind("Size", "TrueSize", true,
                 "Draw each shade and mirror at its real size next to its body (the game draws them at a fixed share of the body, so they look huge at small moons).");
             ShadeSizeKm = Config.Bind("Size", "ShadeSizeKm", 691f, "Side of one shade, km. The shade model is a square: 691 km gives 478,000 km2, the same area as "
@@ -84,7 +88,7 @@ namespace MirrorStationKeeping
             ok += Try(h, "hold", () => h.CreateClassProcessor(typeof(HoldPatch)).Patch());
             ok += Try(h, "extra models", () => h.CreateClassProcessor(typeof(ExtraModelsPatch)).Patch());
             ok += Try(h, "model lookup", () => h.CreateClassProcessor(typeof(LookupPatch)).Patch());
-            Log.LogInfo("Mirror Station Keeping 1.3.6: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
+            Log.LogInfo("Mirror Station Keeping 1.3.7: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
                 + " at " + MirrorAngle.Value + " deg, one model per unit " + OnePerUnit.Value + " (max " + MaxModels.Value + ")"
                 + (MirrorRing.Value ? ", mirrors in a terminator ring" : "") + (MirrorFaceSun.Value ? ", tilted to the Sun" : "") + (ShadeFaceSun.Value ? ", shades square to the Sun" : "") + ", mirrors at " + MirrorOrbitRadii.Value + " radii" + (MirrorOrbit.Value ? " orbiting (" + OrbitClock.Value + " clock)" : "") + ", shades at " + ShadeDistanceRadii.Value + " radii" + (TrueSize.Value ? ", true size: shades " + ShadeSizeKm.Value + " km, mirrors " + MirrorSizeKm.Value + " km" : ""));
         }
@@ -311,7 +315,7 @@ namespace MirrorStationKeeping
         static readonly Dictionary<int, float> sizeCheckAt = new Dictionary<int, float>();
         // The body that owns a model: usually an ancestor; otherwise the ObjectInfo whose dictionaryObjectOnOrbit holds it.
         static readonly Dictionary<int, ObjectInfo> bodyOfParent = new Dictionary<int, ObjectInfo>();
-        static readonly HashSet<int> diagDone = new HashSet<int>(), diagSizes = new HashSet<int>();
+        static readonly HashSet<int> diagDone = new HashSet<int>(), diagSizes = new HashSet<int>(), diagRend = new HashSet<int>();
         static readonly Dictionary<int, float> failedAt = new Dictionary<int, float>();
         static readonly AccessTools.FieldRef<ObjectInfo, Dictionary<Company, List<ObjectOnOrbit>>> fModels2 =
             AccessTools.FieldRefAccess<ObjectInfo, Dictionary<Company, List<ObjectOnOrbit>>>("dictionaryObjectOnOrbit");
@@ -363,11 +367,36 @@ namespace MirrorStationKeeping
                 if (x == body.transform) break;
             }
             if (rendR <= 0f)
+            {
+                // 1.3.7: 1.3.6 took the LARGEST renderer under the body. At Mercury that was 'Planet_LOD1' (7.28 units)
+                // while Frank's screenshots put the visible surface near 4 units, so shades drew ~1.8x too big and too far.
+                // Now: list every drawing renderer once per body in the log, and take the smallest planet-sized one
+                // (>= 25% of the largest, so markers and lights are skipped). BodyRadiusPick = Largest restores 1.3.6.
+                var cands = new List<MeshRenderer>(); float maxR = 0f;
                 foreach (var rr in body.GetComponentsInChildren<MeshRenderer>(false))
                 {
                     if (rr.GetComponentInParent<SpawnPoinObjectOnOrbit>() != null) continue;   // our own models
-                    if (rr.bounds.extents.x > rendR) { rendR = rr.bounds.extents.x; rendName = rr.name; }
+                    if (!rr.enabled || !rr.gameObject.activeInHierarchy || rr.bounds.extents.x <= 0f) continue;
+                    cands.Add(rr); maxR = Mathf.Max(maxR, rr.bounds.extents.x);
                 }
+                bool largest = string.Equals(Plugin.BodyRadiusPick.Value, "Largest", StringComparison.OrdinalIgnoreCase);
+                foreach (var rr in cands)
+                {
+                    float e = rr.bounds.extents.x;
+                    if (largest ? e > rendR : (e >= 0.25f * maxR && (rendR <= 0f || e < rendR))) { rendR = e; rendName = rr.name; }
+                }
+                if (diagRend.Add(parent.GetInstanceID()))
+                {
+                    var sb = new System.Text.StringBuilder();
+                    foreach (var rr in cands)
+                    {
+                        var mf = rr.GetComponent<MeshFilter>();
+                        sb.AppendFormat(" ['{0}' world {1:0.###} visible={2} scale {3:0.###} mesh {4}]", rr.name, rr.bounds.extents.x, rr.isVisible,
+                            rr.transform.lossyScale.x, mf != null && mf.sharedMesh != null ? mf.sharedMesh.name + " " + mf.sharedMesh.bounds.extents.x.ToString("0.###") : "-");
+                    }
+                    Plugin.Log.LogInfo("Body renderers at " + body.name + " (picked '" + rendName + "' " + rendR.ToString("0.###") + "):" + sb);
+                }
+            }
             float visR = rendR > 0f ? rendR : colR;
             if (visR > 0f)
             {
@@ -377,6 +406,9 @@ namespace MirrorStationKeeping
             float size = LocalSize(sp.Spawn) * (k == Kind.Shade ? ShadeSide : 1f);   // 1.3.6: the shade mesh is a square set corner-up in its own box, so its side = box / sqrt 2
             float wantKm = k == Kind.Shade ? Plugin.ShadeSizeKm.Value : Plugin.MirrorSizeKm.Value;
             float want = visR > 0f ? (float)(wantKm * visR / realKm) : 0f;
+            // 1.3.7 (Frank): every shade the same drawn size at every body, not scaled to the body (the game draws planets at
+            // different km per unit: Venus 1.49 units per 1000 km, Mercury ~3). FixedShadeUnits 1.03 = 691 km at Venus's scale.
+            if (k == Kind.Shade && Plugin.FixedShadeUnits.Value > 0f) { want = Plugin.FixedShadeUnits.Value; if (visR <= 0f) visR = 1f; }
             if (diagSizes.Add(parent.GetInstanceID()))
                 Plugin.Log.LogInfo(string.Format("True size at {0}: body {1} radius {2:0} km, drawn radius {3:0.####} (renderer '{4}' {5:0.####}, collider {6:0.####}), model {7:0.####} -> {8:0.####}",
                     parent.parent != null ? parent.parent.name : parent.name, body.name, realKm, visR, rendName, rendR, colR, size, want));
