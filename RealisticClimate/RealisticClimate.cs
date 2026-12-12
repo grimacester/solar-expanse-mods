@@ -25,6 +25,7 @@
 //     melts at 90.7 K, triple point 0.115 atm; CO2 sublimes at 194.7 K at 1 atm (game used its 217 K triple point).
 // A test harness in sim\ (node sim\run.js) reproduces the game's model and this one on real and in-game air.
 // Gases this mod has no numbers for keep the game's own optical depth.
+// 1.1.1: the Sun keeps the game's numbers (it has a placeholder atmosphere; the formula gave it millions of degrees).
 // 1.1.0: giants keep their gases (no condensation), real boiling points for methane and CO2. 1.0.0: first version.
 using System;
 using System.Collections.Generic;
@@ -45,7 +46,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.1.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.1.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -120,7 +121,7 @@ namespace RealisticClimate
                 ok++;
             }
             catch (Exception e) { Log.LogError("UpdateDepositStates hook failed: " + e); }
-            Log.LogInfo("Realistic Climate 1.1.0: " + ok + "/2 hooks; model " + Model.Value + "; giants keep gases " + GiantsKeepGases.Value + "; real boiling points " + RealBoiling.Value);
+            Log.LogInfo("Realistic Climate 1.1.1: " + ok + "/2 hooks; model " + Model.Value + "; giants keep gases " + GiantsKeepGases.Value + "; real boiling points " + RealBoiling.Value);
         }
 
         static string GasNote(string id)
@@ -179,7 +180,7 @@ namespace RealisticClimate
         // mirrorsStrength / shadesStrength (Realistic Mirrors and Shades changes those, not this).
         public static void Postfix(TerraformationConfig.HabitabilityParametersNew __instance, ObjectInfo objectInfo)
         {
-            if (!Plugin.Realistic || __instance == null || objectInfo == null) return;
+            if (!Plugin.Realistic || __instance == null || objectInfo == null || IsSun(objectInfo)) return;
             Phases.Apply();
             try { Apply(__instance, objectInfo); }
             catch (Exception e)
@@ -192,7 +193,7 @@ namespace RealisticClimate
         // The game's condensation step. Giant planets skip it (see the header).
         public static bool DepositPrefix(TerraformationConfig.HabitabilityParametersNew __instance, ObjectInfo objectInfo, ref bool __result)
         {
-            if (!Plugin.Realistic || !Plugin.GiantsKeepGases.Value || __instance == null || objectInfo == null) return true;
+            if (!Plugin.Realistic || !Plugin.GiantsKeepGases.Value || __instance == null || objectInfo == null || IsSun(objectInfo)) return true;
             try
             {
                 Phases.Apply();
@@ -328,6 +329,13 @@ namespace RealisticClimate
         }
 
         // the save id ("id_resource_co2") without its prefix; asset name as a fallback
+        // The star: the game gives it a placeholder atmosphere (pressures up to 1e12 atm); leave it alone.
+        static bool IsSun(ObjectInfo o)
+        {
+            var m = ObjectInfoManager.Instance;
+            return m != null && ReferenceEquals(o, m.mainObjectInfoSun);
+        }
+
         internal static string ResId(ResourceDefinition r)
         {
             string s = null;
