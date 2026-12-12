@@ -8,6 +8,7 @@
 // HabitabilityClass::mirrorsAndShadesInfluenceEstimationIterationsCount passes of
 // HabitabilityParametersNew::UpdateTemperature on a copy of the target's parameters. "Without" is done by
 // setting this target's allocatedCount to 0 for the calculation, then putting it back.
+// 1.2.1: published as "Realistic Mirrors and Shades" (plugin id and cfg file unchanged); Physics.Model default Realistic. Label is just "Temperature Change For <target>"; "5x, +6% sun  ~2°C" in the value column; the primary row is dropped when it has 0 mirrors and other targets have some.
 // 1.2.0: realistic shades (fixed area out of the body's disc). 1.1.0: optional realistic mirror physics (cfg Physics.Model = Realistic, default Game): see class Physics.
 using System;
 using System.Collections.Generic;
@@ -26,7 +27,7 @@ using UnityEngine;
 
 namespace MirrorReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Mirror Readout", "1.2.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.2.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -35,7 +36,7 @@ namespace MirrorReadout
         void Awake()
         {
             Log = Logger;
-            Model = Config.Bind("Physics", "Model", "Game",
+            Model = Config.Bind("Physics", "Model", "Realistic",
                 "How strongly a mirror heats its target. Game = the game's own rule (a share of the target's sunlight, " +
                 "stronger the closer the mirror is to the Sun). Realistic = each mirror has a fixed area; the power it " +
                 "reflects spreads at the Sun's apparent width, the part that hits the target is shared over the target's " +
@@ -63,7 +64,7 @@ namespace MirrorReadout
                 ok++;
             }
             catch (Exception e) { Log.LogError("GetFinalStrengthForObject hook failed: " + e.Message); }
-            Log.LogInfo("Mirror Readout 1.2.0: " + ok + "/2 hooks; mirror model " + Model.Value +
+            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.2.1: " + ok + "/2 hooks; mirror model " + Model.Value +
                 (Physics.Realistic ? ", " + AreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per mirror, " + ShadeAreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per shade" : ""));
         }
     }
@@ -164,9 +165,10 @@ namespace MirrorReadout
                     if (oi == null || oi == first) continue;
                     double strength = f.GetFinalStrengthForObject(oi) ?? 0;
                     double delta = Delta(f, t, oi);
-                    extra.Add((Label(oi, t.allocatedCount, strength), Value(delta)));
+                    extra.Add((Label(oi, t.allocatedCount, strength), Sun(t.allocatedCount, strength) + Value(delta)));
                     Report(f, oi, t.allocatedCount, strength, delta);
                 }
+                if (extra.Count > 0 && (targets[0] == null || targets[0].allocatedCount <= 0)) { __result.RemoveAt(row); row--; } // 1.2.1: drop the empty primary row
                 if (extra.Count > 0) __result.InsertRange(row + 1, extra);
             }
             catch (Exception e) { if (warned++ < 3) Plugin.Log.LogWarning("Mirror readout skipped: " + e); }
@@ -204,9 +206,15 @@ namespace MirrorReadout
             if (string.IsNullOrEmpty(text) || text == Key) text = "Temperature Change For Primary Body";
             int p = text.IndexOf("Primary Body", StringComparison.OrdinalIgnoreCase);
             text = p >= 0 ? text.Substring(0, p) + name + text.Substring(p + "Primary Body".Length) : text + ": " + name;
+            return text;
+        }
+
+        // 1.2.1: mirror count and sunlight go in the value column; in the label they ran over the number
+        static string Sun(long mirrors, double strength)
+        {
             double pc = strength * 100;
             string pct = pc >= 10 ? pc.ToString("0", CultureInfo.InvariantCulture) : pc.ToString("0.#", CultureInfo.InvariantCulture);
-            return text + " (" + mirrors + (mirrors == 1 ? " mirror" : " mirrors") + ", +" + pct + "% sunlight)";
+            return mirrors + "x, +" + pct + "% sun  ";
         }
 
         static string Value(double delta)
