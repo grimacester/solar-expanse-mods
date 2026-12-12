@@ -80,7 +80,7 @@ CO2-doubling warming (Realistic): 2.90 K (real-world estimate 2-4.5 K)
 fixed points Realistic: 15 C stable, 152 C unstable
 fixed points Game:      63 C stable, 159 C unstable
 
-## 6. Frank's NASA save under Realistic (where each body would settle)
+## 6. a long-running NASA save under Realistic (where each body would settle)
 Body       Real     Saved    Realistic  vapour kPa  stable points      albedo and surface
 MERCURY      167 C    126 C    125 C    -           126 C              A 0.09 (game 0.09) clouds 0% ice 0% ocean 0% P 0.00709
 VENUS        464 C     60 C     61 C    -           61 C               A 0.38 (game 0.76) clouds 0% ice 0% ocean 0% sulfuric deck R 0.23 P 3.91

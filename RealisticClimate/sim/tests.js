@@ -1,4 +1,4 @@
-// Extra harness sections: feedbacks, Titan, terraforming options on Frank's NASA save.
+// Extra harness sections: feedbacks, Titan, terraforming options on a long-running NASA save.
 'use strict';
 module.exports = function (M, prm, BODIES, h) {
   const { ros, nasa, gameBody, log, C, pad } = h;

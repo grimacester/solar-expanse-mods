@@ -1,6 +1,6 @@
 // Runs the harness: node run.js [params.json]
 // 1 gases in a new game vs real life, 2 game model reproduces saved temps, 3 Realistic model on real air,
-// 4 Realistic model on the new game's air (with water vapour settling), 5 stability tests, 6 Frank's long save.
+// 4 Realistic model on the new game's air (with water vapour settling), 5 stability tests, 6 long-running save.
 'use strict';
 const fs = require('fs'), path = require('path');
 const M = require('./model.js');
@@ -116,8 +116,8 @@ log('\n## 5. Earth tests (Realistic | Game), water vapour settles');
   log('fixed points Game:     ', eqG.map(e => C(e.T).trim() + (e.stable ? ' stable' : ' unstable')).join(', '));
 }
 
-// 6. Frank's long save
-settleSave(nasa, "6. Frank's NASA save under Realistic (where each body would settle)");
+// 6. long-running save
+settleSave(nasa, "6. a long-running NASA save under Realistic (where each body would settle)");
 require('./tests.js')(M, prm, BODIES, { ros, nasa, gameBody, log, C, pad });
 
 // score
