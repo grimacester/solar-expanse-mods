@@ -34,6 +34,7 @@
 //     0.115 atm; CO2 sublimes at 194.7 K at 1 atm (game used its 217 K triple point).
 // To force a gas to evaporate, the mod stores a huge saturation pressure for it before the game's condensation step
 // (the game lets a stored value fall only 10% per update, so the gas share goes to 100%) and removes it after.
+// 1.2.3: WATER section in the Temperature tooltip; realistic day/night swing (WaterAndSwing.cs).
 // 1.2.0: albedo from air, clouds, haze, ice and oceans; gas pairs (N2-CH4); haze anti-greenhouse; critical
 //        temperatures; giant planets thaw their frozen gases; methane boils at 124 K.
 // 1.1.1: the Sun keeps the game's numbers. 1.1.0: giants keep their gases, real boiling points. 1.0.0: first version.
@@ -56,14 +57,24 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.2.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.2.3")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<string> Model, GiantPlanets, Pairs, LandAlbedo, DarkIce, Clouds, Sulfuric, Haze;
         internal static ConfigEntry<double> Broadening, GiantMinAtm, GiantOpacity, GiantOpacityTempExp, LogChangeK, OceanAlbedo, IceAlbedo, MethaneBoilingK;
         internal static ConfigEntry<bool> LogTemps, GiantsKeepGases, GiantsThaw, RealBoiling, CriticalPoint, DynamicAlbedo, SaturationNow;
-        internal static ConfigEntry<double> RainSpeed;
+        internal static ConfigEntry<double> RainSpeed, ThermalInertia, MaxSwingShare;
+        internal static ConfigEntry<bool> DaySwing, WaterTooltip;
+        internal static ConfigEntry<string> SolarDays, ReleaseMt;
+        internal static IEnumerable<double> ReleaseAmounts()
+        {
+            foreach (var p in (ReleaseMt.Value ?? "").Split(','))
+            {
+                double v;
+                if (double.TryParse(p.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v) && v > 0) yield return v;
+            }
+        }
         internal static readonly Dictionary<string, ConfigEntry<string>> GasEntries = new Dictionary<string, ConfigEntry<string>>();
         internal static bool Realistic => string.Equals(Model.Value, "Realistic", StringComparison.OrdinalIgnoreCase);
 
@@ -150,12 +161,35 @@ namespace RealisticClimate
                 "Realistic model: multiplies how fast vapour rains or snows out of the air, and how fast water evaporates, " +
                 "toward the saturation pressure (the game's effectiveAtmosphereForVaporizationParameter). 1 = the game's speed: " +
                 "Earth's excess vapour shrinks by about 63% every 4 years. Real air takes days to weeks; 5 = under a year.");
+            DaySwing = Config.Bind("DayNight", "RealisticSwing", true,
+                "Realistic model: the day/night temperature swing (the tooltip's minimum and maximum, and how much water stays liquid) " +
+                "uses the solar day (sunrise to sunrise; the game gives moons 1 day and Venus half its spin) and shrinks when the air " +
+                "carries heat to the night side: a thick or heavy atmosphere evens out day and night (Venus at 92 atm: about 3 K, Titan " +
+                "about 1 K). Never larger than the game's for thin air. Earth's stays the game's.");
+            SolarDays = Config.Bind("DayNight", "SolarDays",
+                "Mercury:175.94, Venus:116.75, Earth:1, Luna:29.53, Mars:1.0275, Phobos:0.319, Deimos:1.262, Ceres:0.378, Vesta:0.223, " +
+                "Io:1.769, Europa:3.551, Ganymede:7.155, Callisto:16.69, Mimas:0.942, Enceladus:1.370, Tethys:1.888, Dione:2.737, Rhea:4.518, " +
+                "Titan:15.95, Iapetus:79.33, Miranda:1.413, Ariel:2.520, Umbriel:4.144, Titania:8.706, Oberon:13.46, Triton:5.877, " +
+                "Pluto:6.387, Charon:6.387, Eris:15.79, Haumea:0.163, Makemake:0.95",
+                "Solar day in Earth days (sunrise to sunrise; tidally locked moons: their orbit). Bodies not listed: from the game's " +
+                "rotation and the body's year.");
+            ThermalInertia = Config.Bind("DayNight", "ThermalInertia", 2000.0,
+                "Ground thermal inertia (J m-2 K-1 s-1/2; rock and soil 1000-2500) for the heat the ground stores over a day, " +
+                "against which the air's heat transport is weighed.");
+            MaxSwingShare = Config.Bind("DayNight", "MaxSwingShare", 0.6,
+                "The swing is at most this share of the mean temperature in kelvin (0 = no limit). An airless slow rotator heats " +
+                "toward its noon equilibrium and cools toward a cold night, not by more (the game gave Mercury +-608 K).");
+            WaterTooltip = Config.Bind("Tooltip", "WaterSection", true,
+                "Realistic model: a WATER section in the Temperature tooltip: melting and boiling points at this pressure, the vapour the " +
+                "air holds, and where the temperature settles if you release water (ReleaseAmountsMt), with how much stays liquid.");
+            ReleaseMt = Config.Bind("Tooltip", "ReleaseAmountsMt", "1, 10", "Water releases the WATER section forecasts, in Mt.");
             LogTemps = Config.Bind("Debug", "LogTemperatures", true,
                 "Write each body's temperature (this mod's and the game's) to the BepInEx log after loading and whenever it " +
                 "moves by more than LogChangeK.");
             LogChangeK = Config.Bind("Debug", "LogChangeK", 5.0, "See LogTemperatures.");
-            Config.SettingChanged += (s, e) => { Climate.Reload(); Phases.Apply(); };
+            Config.SettingChanged += (s, e) => { Climate.Reload(); Climate.ReloadSwing(); Phases.Apply(); };
             Climate.Reload();
+            Climate.ReloadSwing();
 
             int ok = 0;
             var h = new Harmony("com.grimacester.solarexpanse.realisticclimate");
@@ -173,9 +207,24 @@ namespace RealisticClimate
                 ok++;
             }
             catch (Exception e) { Log.LogError("UpdateDepositStates hook failed: " + e); }
-            Log.LogInfo("Realistic Climate 1.2.2: " + ok + "/2 hooks; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            try
+            {
+                var m = AccessTools.Method(typeof(TerraformationConfig.HabitabilityParametersNew), "UpdateTemperatureSwings");
+                h.Patch(m, postfix: new HarmonyMethod(typeof(Climate), "SwingPostfix"));
+                ok++;
+            }
+            catch (Exception e) { Log.LogError("UpdateTemperatureSwings hook failed: " + e); }
+            try
+            {
+                var m = AccessTools.Method(typeof(UIBasicInfoHabitabilityParameters), "FillInfo");
+                h.Patch(m, postfix: new HarmonyMethod(typeof(Climate), "FillInfoPostfix"));
+                ok++;
+            }
+            catch (Exception e) { Log.LogError("Temperature tooltip hook failed: " + e); }
+            Log.LogInfo("Realistic Climate 1.2.3: " + ok + "/4 hooks; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
-                "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value);
+                "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
+                "; realistic day/night swing " + DaySwing.Value + "; water tooltip " + WaterTooltip.Value);
         }
 
         static string GasNote(string id)
@@ -191,7 +240,7 @@ namespace RealisticClimate
         }
     }
 
-    static class Climate
+    static partial class Climate
     {
         const double Atm = 101325, Coupling = 0.75; // T^4 = T_eq^4 (1 + 3/4 tau), Eddington grey atmosphere
         const double EarthR = 6371, OceanRef = 14.64e6, IceLine = 263.15, LatContrast = 0.35, LatColumn = 10330, WeatherAtm = 0.003;
@@ -335,6 +384,63 @@ namespace RealisticClimate
         }
         struct AlbedoResult { public double A, gamma, clouds, ice, ocean, haze, deck, tauCloudIR; }
 
+        // What one temperature step needs besides the air (1.2.3: shared with the water forecast).
+        struct Ctx { public ObjectInfo o; public string key; public double k, gameAlbedo, S, sigma, internalFlux; }
+
+        // Sunlight on the body, exactly as the game does.
+        static double Sunlight(TerraformationConfig.HabitabilityParametersNew hp, ObjectInfo o)
+        {
+            var ts = AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.temperature;
+            double lum = ts.solarFlux * ObjectInfoManager.Instance.mainObjectInfoSun.StarType.luminosity;
+            double d = MyExtensions.AuToMeters(o.DistanceToSunInAU);
+            return (lum + lum * hp.mirrorsStrength) * (1 - hp.shadesStrength) / (4 * Math.PI * d * d);
+        }
+
+        static Ctx Context(TerraformationConfig.HabitabilityParametersNew hp, ObjectInfo o, double S, double sigma)
+        {
+            var c = new Ctx { o = o, key = BodyKey(o), k = 1, gameAlbedo = hp.albedo, S = S, sigma = sigma, internalFlux = hp.internalFlux };
+            if (Plugin.DynamicAlbedo.Value)
+            {
+                double ra;
+                if (!refAlbedo.TryGetValue(o, out ra)) { ra = ReferenceAlbedo(o, c.key, hp.albedo, hp.gravity); refAlbedo[o] = ra; }
+                if (ra > 0) c.k = hp.albedo / ra;
+            }
+            return c;
+        }
+
+        // Partial pressures (Pa) of the gases, the game's way; returns the optical depth of gases we have no numbers for.
+        static double FillAir(ref Air air, List<KeyValuePair<ResourceDefinition, double>> gases, double molar, double atmMass)
+        {
+            var ts = AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.temperature;
+            double gameTau = 0;
+            foreach (var kv in gases)
+            {
+                var info = kv.Key.TerraformationInfo;
+                if (!(info.resourceMolarMass > 0) || !(kv.Value > 0)) continue; // TerraformationInfoDef is a struct
+                double p = kv.Value * molar / (atmMass * info.resourceMolarMass) * air.P * Atm; // the game's own partial pressure
+                string id = ResId(kv.Key);
+                if (coefs.ContainsKey(id)) { double v; air.pp.TryGetValue(id, out v); air.pp[id] = v + p; }
+                else // a gas we have no numbers for: the game's own optical depth, in our units
+                {
+                    double t = (info.resourceOpticalDepthParameter != null ? info.resourceOpticalDepthParameter.Evaluate((float)p) : 0) *
+                        Math.Pow(p / air.g, ts.opticalDepthParameter) * ts.greenhouseCouplingCoefficient / Coupling;
+                    if (!double.IsNaN(t) && !double.IsInfinity(t) && t > 0) gameTau += t;
+                    double v; air.pp.TryGetValue("?" + id, out v); air.pp["?" + id] = v + p;
+                }
+            }
+            return gameTau;
+        }
+
+        // The model's temperature for the body if it were at temperature T (ice, clouds and haze depend on T).
+        static double Step(ref Ctx c, Air air, double gasTau, double T, out AlbedoResult al, out double A, out double teff, out double tau)
+        {
+            al = AlbedoOf(c.key, c.gameAlbedo, c.o, air, T);
+            A = Plugin.DynamicAlbedo.Value ? Math.Max(0.02, Math.Min(0.95, c.k * al.A)) : c.gameAlbedo;
+            teff = Math.Pow(Math.Max(c.S * (1 - A) / (4 * c.sigma), c.internalFlux / (4 * c.sigma)), 0.25);
+            tau = gasTau + al.tauCloudIR;
+            return teff * Math.Pow(Math.Max(0, 1 - al.gamma / 2) * (1 + Coupling * tau), 0.25);
+        }
+
         static void Apply(TerraformationConfig.HabitabilityParametersNew hp, ObjectInfo o, double prevT)
         {
             var ts = AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.temperature;
@@ -342,10 +448,7 @@ namespace RealisticClimate
             if (!(g > 0) || !(sigma > 0)) return;
             double gameT = hp.temperature;
 
-            // Sunlight, exactly as the game does.
-            double lum = ts.solarFlux * ObjectInfoManager.Instance.mainObjectInfoSun.StarType.luminosity;
-            double d = MyExtensions.AuToMeters(o.DistanceToSunInAU);
-            double S = (lum + lum * hp.mirrorsStrength) * (1 - hp.shadesStrength) / (4 * Math.PI * d * d);
+            double S = Sunlight(hp, o);
             double P = hp.pressure;
 
             // Gases as the game collects them.
@@ -366,50 +469,20 @@ namespace RealisticClimate
             else
             {
                 var air = new Air { pp = new Dictionary<string, double>(), P = P, g = g };
-                double gameTau = 0;
-                if (gases.Count > 0)
-                {
-                    double molar = o.CurrentAtmosphereMolarMass;
-                    foreach (var kv in gases)
-                    {
-                        var info = kv.Key.TerraformationInfo;
-                        if (!(info.resourceMolarMass > 0)) continue; // TerraformationInfoDef is a struct
-                        double p = kv.Value * molar / (atmMass * info.resourceMolarMass) * P * Atm; // the game's own partial pressure
-                        string id = ResId(kv.Key);
-                        if (coefs.ContainsKey(id)) { double v; air.pp.TryGetValue(id, out v); air.pp[id] = v + p; }
-                        else // a gas we have no numbers for: the game's own optical depth, in our units
-                        {
-                            double t = (info.resourceOpticalDepthParameter != null ? info.resourceOpticalDepthParameter.Evaluate((float)p) : 0) *
-                                Math.Pow(p / g, ts.opticalDepthParameter) * ts.greenhouseCouplingCoefficient / Coupling;
-                            if (!double.IsNaN(t) && !double.IsInfinity(t) && t > 0) gameTau += t;
-                            double v; air.pp.TryGetValue("?" + id, out v); air.pp["?" + id] = v + p;
-                        }
-                    }
-                }
+                double gameTau = gases.Count > 0 ? FillAir(ref air, gases, o.CurrentAtmosphereMolarMass, atmMass) : 0;
                 WaterOnSurface(o, out air.liquid, out air.solid);
                 var gasParts = new Dictionary<string, double>();
                 double gasTau = GasTau(air, gasParts) + gameTau;
 
                 // Albedo and temperature together: ice and clouds depend on the temperature.
-                string key = BodyKey(o);
-                double k = 1;
-                if (Plugin.DynamicAlbedo.Value)
-                {
-                    double ra;
-                    if (!refAlbedo.TryGetValue(o, out ra)) { ra = ReferenceAlbedo(o, key, hp.albedo, g); refAlbedo[o] = ra; }
-                    if (ra > 0) k = hp.albedo / ra;
-                }
+                var c = Context(hp, o, S, sigma);
                 T = prevT > 2 && prevT < 5000 ? prevT : Math.Max(gameT - ts.minKelwin, 30);
                 var al = default(AlbedoResult);
                 double A = hp.albedo;
                 teff = 0; tau = gasTau;
                 for (int i = 0; i < 40; i++)
                 {
-                    al = AlbedoOf(key, hp.albedo, o, air, T);
-                    A = Plugin.DynamicAlbedo.Value ? Math.Max(0.02, Math.Min(0.95, k * al.A)) : hp.albedo;
-                    teff = Math.Pow(Math.Max(S * (1 - A) / (4 * sigma), hp.internalFlux / (4 * sigma)), 0.25);
-                    tau = gasTau + al.tauCloudIR;
-                    double nT = teff * Math.Pow(Math.Max(0, 1 - al.gamma / 2) * (1 + Coupling * tau), 0.25);
+                    double nT = Step(ref c, air, gasTau, T, out al, out A, out teff, out tau);
                     if (double.IsNaN(nT) || double.IsInfinity(nT)) { T = nT; break; }
                     if (Math.Abs(nT - T) < 0.01) { T = nT; break; }
                     T += 0.5 * (nT - T);
