@@ -1,0 +1,273 @@
+// Impact Materials
+// When an asteroid is crashed into a body (ObjectInfo.ImpactAsteroid), the game copies the asteroid's deposits
+// to the target as-is (doubling their mining factor) and silently deletes everything stored on the asteroid.
+// This changes what arrives:
+//  - Volatiles (resources whose boiling point is below VaporizeBelowKelvin, e.g. water, CO2, nitrogen)
+//    vaporize: deposits and stored stock of them go into the target's atmosphere (gas) instead of the ground.
+//  - Stored raw materials (resources the game marks as deposit-type) survive as new deposits at 1x quality.
+//  - Stored manufactured goods (supplies, electronics, glass, poly, ...) are destroyed, as before.
+//  - Ship propellant (hydrogen by default) stored on the asteroid is not vented: it stays with the ships, moved
+//    to each company's storage in the target's low orbit, where the game puts the surviving ships.
+//  - Buildings are scrapped at the normal scrap return and their materials follow the rules above.
+//  - Population and space modules go to the target's low orbit with the ships.
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using BepInEx;
+using BepInEx.Configuration;
+using BepInEx.Logging;
+using HarmonyLib;
+using UnityEngine;
+using Game.Info;
+using Game.ObjectInfoDataScripts;
+using Game.UI.Windows.Elements.ObjectInfoElements;
+using ScriptableObjectScripts;
+
+namespace ImpactMaterials
+{
+    [BepInPlugin("com.grimacester.solarexpanse.impactmaterials", "Impact Materials", "1.2.0")]
+    public class Plugin : BaseUnityPlugin
+    {
+        internal static ManualLogSource Log;
+        internal static ConfigEntry<bool> Vaporize, KeepStoredRaw, DumpResources, ScrapBuildings, CrewToOrbit, ModulesToOrbit;
+        internal static ConfigEntry<double> VaporizeBelowK;
+        internal static ConfigEntry<float> StoredQuality;
+        internal static ConfigEntry<string> ShipResources;
+
+        void Awake()
+        {
+            Log = Logger;
+            Vaporize = Config.Bind("Impact", "VaporizeVolatiles", true,
+                "Volatile resources (deposits and stored) go into the target's atmosphere as gas.");
+            VaporizeBelowK = Config.Bind("Impact", "VaporizeBelowKelvin", 1000.0,
+                "A resource counts as volatile if the game gives it a boiling point below this (kelvin).");
+            KeepStoredRaw = Config.Bind("Impact", "KeepStoredRawMaterials", true,
+                "Stored raw materials become deposits on the target. Manufactured goods are always lost.");
+            StoredQuality = Config.Bind("Impact", "StoredDepositQuality", 1f,
+                "Quality (mining factor, 0-1, shown as 1x at best) of deposits made from stored raw materials.");
+            ShipResources = Config.Bind("Impact", "StayWithShips", "id_resource_hydrogen",
+                "Comma-separated resource IDs that belong to the ships (propellant). Stored stock of these is moved to the target's low orbit with the ships, never vented or turned into deposits.");
+            ScrapBuildings = Config.Bind("Impact", "ScrapBuildings", true,
+                "Buildings on the asteroid are scrapped at the game's normal scrap return, and those materials are handled like stored stock (the game gives nothing back).");
+            CrewToOrbit = Config.Bind("Impact", "CrewToOrbit", true,
+                "Population on the asteroid moves to the company's storage in the target's low orbit, with the ships (the game kills them).");
+            ModulesToOrbit = Config.Bind("Impact", "ModulesToOrbit", true,
+                "Space modules on the asteroid (pods, constructors, reactors, ...) move to the target's low orbit with the ships (the game loses all but the pushing modules).");
+            DumpResources = Config.Bind("Debug", "LogResourceClasses", true,
+                "Log how every resource is classified (volatile / raw / manufactured) once after start.");
+            new Harmony("com.grimacester.solarexpanse.impactmaterials").PatchAll();
+            Log.LogInfo("Impact Materials active: vaporize " + Vaporize.Value + " (< " + VaporizeBelowK.Value + " K), keep stored raw " + KeepStoredRaw.Value);
+        }
+
+        IEnumerator Start()
+        {
+            if (!DumpResources.Value) yield break;
+            yield return new WaitForSecondsRealtime(15f);
+            try
+            {
+                foreach (var rd in Resources.FindObjectsOfTypeAll<ResourceDefinition>().OrderBy(r => r.name))
+                    Log.LogInfo("Resource " + rd.name + ": " + Classify(rd));
+            }
+            catch (Exception e) { Log.LogWarning("resource dump failed: " + e.Message); }
+        }
+
+        // Ctrl+F10: log the deposits and the deposit panel rows of the body the camera is on.
+        void Update()
+        {
+            if (!Input.GetKeyDown(KeyCode.F10) || !(Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))) return;
+            try
+            {
+                var camT = AccessTools.TypeByName("MyCameraController");
+                var cam = camT == null ? null : FindObjectOfType(camT);
+                var o = cam == null ? null : Traverse.Create(cam).Property("TargetObjectInfo").GetValue<ObjectInfo>();
+                if (o == null) { Log.LogInfo("Deposit dump: no body selected"); return; }
+                Log.LogInfo("Deposit dump for " + o.ObjectName + ": " + o.ListRowResourcesData.Count + " deposits");
+                int i = 0;
+                foreach (var d in o.ListRowResourcesData)
+                    Log.LogInfo(string.Format("  D{0} {1} state {2} value {3:N1} quality {4} (row {5})", i++, d.ResourcesType == null ? "NULL" : d.ResourcesType.name, d.ResourceState, d.Value, d.MiningFactor, d.GetHashCode()));
+                foreach (var data in o.ObjectsInfoData)
+                {
+                    var rows = Traverse.Create(data).Field("listExploredResourcesRows").GetValue<List<RowExploredResourcesData>>();
+                    Log.LogInfo("  company " + Traverse.Create(data).Field("company").GetValue() + ": " + (rows == null ? 0 : rows.Count) + " panel rows");
+                    if (rows != null) foreach (var r in rows)
+                        Log.LogInfo(string.Format("    {0} explored {1} prelim {2} selected {3} -> {4}", r.ResourceType == null ? "NULL" : r.ResourceType.name, r.Value, r.PreliminaryExplored, r.SelectedToMine,
+                            r.ObservedData == null ? "no deposit" : (r.ObservedData.ResourcesType == null ? "NULL" : r.ObservedData.ResourcesType.name) + " " + r.ObservedData.ResourceState + " " + r.ObservedData.Value.ToString("N1") + " (row " + r.ObservedData.GetHashCode() + ")"));
+                }
+            }
+            catch (Exception e) { Log.LogWarning("Deposit dump failed: " + e); }
+        }
+
+        internal static double Boiling(ResourceDefinition rd)
+        {
+            if (rd == null) return 0;
+            object ti = rd.TerraformationInfo;   // a struct in this game version
+            return ti == null ? 0 : rd.TerraformationInfo.baseTemperatureBoiling;
+        }
+        internal static bool IsShipResource(ResourceDefinition rd)
+        {
+            if (rd == null) return false;
+            foreach (var id in ShipResources.Value.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+                if (id.Trim() == rd.name || id.Trim() == rd.ID) return true;
+            return false;
+        }
+        internal static bool IsVolatile(ResourceDefinition rd)
+        {
+            double b = Boiling(rd);
+            return IsRaw(rd) && b > 1.5 && b < VaporizeBelowK.Value;   // 1 K is the game's placeholder for "no boiling point"
+        }
+        internal static bool IsRaw(ResourceDefinition rd)
+        {
+            return rd != null && rd.ResourceType == ResourceDefinition.EResourceType.Normal && rd.IsDeposit;
+        }
+        internal static string Classify(ResourceDefinition rd)
+        {
+            if (rd.ResourceType != ResourceDefinition.EResourceType.Normal) return "not a material (" + rd.ResourceType + ")";
+            string b = ", boils at " + Boiling(rd).ToString("0.#") + " K, deposit-type " + rd.IsDeposit;
+            if (IsShipResource(rd)) return "ship propellant -> stays with the ships" + b;
+            if (IsVolatile(rd)) return "volatile -> atmosphere" + b;
+            if (IsRaw(rd)) return "raw -> deposit when stored" + b;
+            return "manufactured -> lost when stored" + b;
+        }
+    }
+
+    [HarmonyPatch(typeof(ObjectInfo), "ImpactAsteroid")]
+    static class ImpactPatch
+    {
+        static readonly MethodInfo addDeposit = AccessTools.Method(typeof(ObjectInfo), "AddDeposit");
+        static readonly MethodInfo mergeDeposit = AccessTools.Method(typeof(ObjectInfo), "MergeDeposit");
+
+        class Pending { public ResourceDefinition rd; public double value; public bool gas; public float quality; public Game.Company ship; public Data.ScriptableObject.SpaceModuleDescriptor module; public long count; }
+        static readonly AccessTools.FieldRef<Facility, Data.ScriptableObject.FacilityBaseDescriptor> fDesc =
+            AccessTools.FieldRefAccess<Facility, Data.ScriptableObject.FacilityBaseDescriptor>("facilityDescriptor");
+
+        // Stored stock or scrap: ship propellant stays with the ships, volatiles vaporize, raw becomes deposits,
+        // manufactured goods are lost. Same resource from several sources is merged into one entry.
+        static void Queue(List<Pending> state, ResourceDefinition rd, double value, Game.Company company)
+        {
+            if (rd == null || value <= 0 || rd.ResourceType != ResourceDefinition.EResourceType.Normal) return;
+            Pending p;
+            if (Plugin.IsShipResource(rd)) { if (company == null) return; p = new Pending { rd = rd, ship = company }; }
+            else if (Plugin.Vaporize.Value && Plugin.IsVolatile(rd)) p = new Pending { rd = rd, gas = true };
+            else if (Plugin.KeepStoredRaw.Value && Plugin.IsRaw(rd)) p = new Pending { rd = rd, quality = Mathf.Clamp01(Plugin.StoredQuality.Value) };
+            else return;
+            var same = state.FirstOrDefault(x => x.rd == p.rd && x.gas == p.gas && x.ship == p.ship && x.quality == p.quality);
+            if (same != null) same.value += value; else { p.value = value; state.Add(p); }
+        }
+
+        // Runs before the game copies deposits: pull out volatiles (the game would add them as ground deposits)
+        // and collect stored stock, which the game would delete.
+        static void Prefix(ObjectInfo __instance, CustomUpdate.Spacecraft __0, ObjectInfo __1, out List<Pending> __state)
+        {
+            __state = new List<Pending>();
+            try
+            {
+                var ast = __1; if (ast == null) return;
+                var deposits = ast.ListRowResourcesData;
+                if (Plugin.Vaporize.Value && deposits != null)
+                    for (int i = deposits.Count - 1; i >= 0; i--)
+                    {
+                        var d = deposits[i];
+                        if (d == null || !Plugin.IsVolatile(d.ResourcesType) || Plugin.IsShipResource(d.ResourcesType) || d.Value <= 0) continue;
+                        if (d.ResourceState == RowResourcesData.EResourceState.Gas) continue; // already gas: game copies it as gas
+                        __state.Add(new Pending { rd = d.ResourcesType, value = d.Value, gas = true });
+                        deposits.RemoveAt(i);
+                    }
+                if (ast.ObjectsInfoData != null)
+                    foreach (var data in ast.ObjectsInfoData)
+                    {
+                        if (data == null || data.ListRowResourcesData == null) continue;
+                        var company = Traverse.Create(data).Field("company").GetValue<Game.Company>();
+                        foreach (var s in data.ListRowResourcesData)
+                        {
+                            if (s == null || s.Value <= 0 || s.ResourcesType == null) continue;
+                            if (s.ResourcesType.ResourceType == ResourceDefinition.EResourceType.Human)
+                            { if (Plugin.CrewToOrbit.Value && company != null) __state.Add(new Pending { rd = s.ResourcesType, value = s.Value, ship = company }); }
+                            else Queue(__state, s.ResourcesType, s.Value, company);
+                        }
+                        // The game scraps every building here with no refund. Scrap them as the player would
+                        // (build price x the game's scrap multiplier) and treat what comes back like stored stock.
+                        // Space modules (pods, constructors, reactors, ...) go to the target's low orbit with the ships.
+                        // The game already moves the impacting company's asteroid-pushing modules there, so those are left to it.
+                        if (Plugin.ModulesToOrbit.Value && company != null && data.ListFacility != null)
+                            foreach (var f in data.ListFacility)
+                            {
+                                var sm = f as SpaceModule;
+                                var md = sm == null ? null : sm.ProductionItemType as Data.ScriptableObject.SpaceModuleDescriptor;
+                                if (md == null || f.Quantity <= 0) continue;
+                                if (md.FacilityItemClass == typeof(AsteroidPullingModule) && __0 != null && __0.GetCompany() == company) continue;
+                                __state.Add(new Pending { ship = company, module = md, count = f.Quantity });
+                            }
+                        if (Plugin.ScrapBuildings.Value && data.ListFacility != null)
+                        {
+                            double mult = 0;
+                            try { mult = MonoBehaviourSingleton<Manager.GameManager>.Instance.Economic.GetScrapFinishedProductionMultiplier(company); } catch { }
+                            int n = 0;
+                            foreach (var f in data.ListFacility)
+                            {
+                                if (f == null || f is SpaceModule || f.Quantity <= 0) continue;
+                                var desc = fDesc(f); var price = desc == null ? null : desc.Price;
+                                if (price == null || price.ListResources == null) continue;
+                                foreach (var one in price.ListResources)
+                                    if (one != null && one.ResourceDefinition != null && one.Price > 0)
+                                        Queue(__state, one.ResourceDefinition, one.Price * mult * f.Quantity, company);
+                                n += (int)f.Quantity;
+                            }
+                            if (n > 0) Plugin.Log.LogInfo(string.Format("Impact: {0} buildings of {1} on {2} scrapped at {3:P0} of build price", n, company == null ? "?" : company.name, ast.ObjectName, mult));
+                        }
+                    }
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("Impact Materials (before impact) skipped: " + e); __state.Clear(); }
+        }
+
+        static void Postfix(ObjectInfo __instance, ObjectInfo __1, List<Pending> __state)
+        {
+            if (__state == null || __state.Count == 0) return;
+            try
+            {
+                var target = __instance;
+                foreach (var p in __state)
+                {
+                    var rows = target.ListRowResourcesData;
+                    if (p.ship != null)
+                    {
+                        var orbitBody = target.LowOrbitCustom;
+                        var orbit = orbitBody == null ? null : orbitBody.GetObjectInfo();
+                        var dest = (orbit != null ? orbit : target).GetObjectInfoData(p.ship);
+                        if (p.module != null)
+                        {
+                            for (long k = 0; k < p.count && dest != null; k++) dest.AddSpaceModuleWithValidityCheck(p.module);
+                            Plugin.Log.LogInfo(string.Format("Impact on {0}: {1} x module {2} of {3} -> {4}", target.ObjectName, p.count, p.module.name, p.ship.name, dest == null ? "nowhere (FAILED)" : dest.ObjectInfo.ObjectName));
+                            continue;
+                        }
+                        bool ok = dest != null && dest.AddResources(p.rd, p.value);
+                        Plugin.Log.LogInfo(string.Format("Impact on {0}: {1:N1} t {2} stays with the ships -> {3} storage at {4}{5}", target.ObjectName, p.value, p.rd.name, p.ship.name,
+                            dest == null ? "?" : dest.ObjectInfo.ObjectName, ok ? "" : " (FAILED, no storage row)"));
+                        continue;
+                    }
+                    if (p.gas)
+                    {
+                        var air = rows == null ? null : rows.FirstOrDefault(r => r != null && r.ResourcesType == p.rd && r.ResourceState == RowResourcesData.EResourceState.Gas);
+                        if (air != null) { air.Value += p.value; }
+                        else AddRow(target, p.rd, p.value, RowResourcesData.EResourceState.Gas, 0.01f);
+                    }
+                    else AddRow(target, p.rd, p.value, RowResourcesData.EResourceState.Solid, p.quality);
+                    Plugin.Log.LogInfo(string.Format("Impact on {0}: {1:N0} t {2} -> {3}", target.ObjectName, p.value, p.rd.name, p.gas ? "atmosphere" : "deposit " + p.quality + "x"));
+                }
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("Impact Materials (after impact) failed: " + e); }
+        }
+
+        static void AddRow(ObjectInfo target, ResourceDefinition rd, double value, RowResourcesData.EResourceState state, float? quality)
+        {
+            var row = new RowResourcesData();
+            row.ResourcesType = rd;
+            row.ResourceState = state;
+            row.MiningFactor = quality;
+            row.Value = value;
+            var ids = new ResourceDefinitionIDSave(); ids.id = rd.ID; row.resourceTypeIDSave = ids;
+            addDeposit.Invoke(target, new object[] { row, true });
+        }
+    }
+}
