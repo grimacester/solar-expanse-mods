@@ -4,6 +4,7 @@
 // This lets asteroids, comets, dwarf planets and protoplanets in a body's moon list show in that popup too,
 // and redraws the bar as soon as something changes parent, instead of only on load.
 // 1.1.0: an asteroid captured around a moon is listed under that moon's planet as well.
+// 1.2.0: a chosen moon's orbit (cfg MoonOrbits, default Luna) is listed under its planet, right after the moon.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -17,14 +18,25 @@ using Game.Info;
 
 namespace CapturedMoons
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.1.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.2.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
+        static readonly HashSet<string> orbitMoons = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        static bool allMoonOrbits;
 
         void Awake()
         {
             Log = Logger;
+            var cfg = Config.Bind("General", "MoonOrbits", "Luna",
+                "Moons whose orbit is listed in their planet's bottom-bar popup, right after the moon. Comma-separated names, * for every moon, empty for none.").Value ?? "";
+            foreach (var part in cfg.Split(','))
+            {
+                var name = part.Trim();
+                if (name == "*") allMoonOrbits = true;
+                else if (name.Length > 0) orbitMoons.Add(name);
+            }
+
             var h = new Harmony("com.grimacester.solarexpanse.capturedmoons");
             int n = 0;
             var c = typeof(MajorObjectsDynamic).GetNestedType("<>c", BindingFlags.NonPublic);
@@ -34,10 +46,11 @@ namespace CapturedMoons
             var perBody = AccessTools.Method(typeof(MajorObjectsDynamic), "<RenderMajorObjectsView>b__15_2");
             if (perBody != null)
                 h.Patch(perBody, prefix: new HarmonyMethod(typeof(Plugin), nameof(BodyPre)), postfix: new HarmonyMethod(typeof(Plugin), nameof(BodyPost)));
-            else Log.LogWarning("Captured Moons: per-body hook not found; objects orbiting moons won't be listed");
+            else Log.LogWarning("Captured Moons: per-body hook not found; objects orbiting moons and moon orbits won't be listed");
             var change = AccessTools.Method(typeof(Manager.ObjectInfoManager), "ChangeParent");
             if (change != null) { h.Patch(change, postfix: new HarmonyMethod(typeof(Plugin), nameof(ChangePost))); n++; }
-            if (n == 2) Log.LogInfo("Captured Moons active");
+            if (n == 2) Log.LogInfo("Captured Moons active; moon orbits listed for: "
+                + (allMoonOrbits ? "every moon" : (orbitMoons.Count > 0 ? string.Join(", ", orbitMoons.ToArray()) : "none")));
             else Log.LogWarning("Captured Moons: only " + n + "/2 hooks found (game updated?)");
         }
 
@@ -56,8 +69,25 @@ namespace CapturedMoons
             if (!__result && Captured(__0)) __result = true;
         }
 
-        // 1.1.0: something captured around a moon is listed under the planet too. Added to the planet's moon
-        // list only while its bar icon is drawn, then taken out again.
+        // 1.2.0: is this moon one whose orbit goes in the planet's popup?
+        static bool WantsOrbit(ObjectInfo m)
+        {
+            if (m == null || m.objectTypes != EObjectTypes.Moons) return false;
+            if (allMoonOrbits) return true;
+            if (orbitMoons.Count == 0) return false;
+            try { return orbitMoons.Contains(m.ObjectName) || orbitMoons.Contains(m.TrueObjectName); }
+            catch { return false; }
+        }
+
+        // The body's own orbit object (type Orbit), not a space station or interstellar yard, which are Orbit-type too.
+        static bool IsPlainOrbit(ObjectInfo o)
+        {
+            return o != null && o.objectTypes == EObjectTypes.Orbit && !o.InterstellarConstructionFacilityOrSpaceStationConstructionFacility;
+        }
+
+        // 1.1.0: something captured around a moon is listed under the planet too (at the end).
+        // 1.2.0: so is the orbit of a moon named in MoonOrbits, right after that moon.
+        // Added to the planet's moon list only while its bar icon is drawn, then taken out again.
         static void BodyPre(ObjectInfo __0, out List<ObjectInfo> __state)
         {
             __state = null;
@@ -65,15 +95,37 @@ namespace CapturedMoons
             {
                 var moons = __0 != null ? __0.mounsObjectInfo : null;
                 if (moons == null || moons.Count == 0) return;
+                var tail = new List<ObjectInfo>();
                 foreach (var m in moons.ToArray())
                 {
                     if (m == null || m.mounsObjectInfo == null) continue;
+                    bool wantOrbit = WantsOrbit(m);
+                    var orbitsHere = new List<ObjectInfo>();
                     foreach (var g in m.mounsObjectInfo)
-                        if (Captured(g) && !moons.Contains(g)) { (__state = __state ?? new List<ObjectInfo>()).Add(g); }
+                    {
+                        if (g == null || moons.Contains(g) || tail.Contains(g)) continue;
+                        if (Captured(g)) tail.Add(g);
+                        else if (wantOrbit && IsPlainOrbit(g)) orbitsHere.Add(g);
+                    }
+                    if (orbitsHere.Count > 0)
+                    {
+                        moons.InsertRange(moons.IndexOf(m) + 1, orbitsHere);
+                        (__state = __state ?? new List<ObjectInfo>()).AddRange(orbitsHere);
+                    }
                 }
-                if (__state != null) moons.AddRange(__state);
+                if (tail.Count > 0)
+                {
+                    moons.AddRange(tail);
+                    (__state = __state ?? new List<ObjectInfo>()).AddRange(tail);
+                }
             }
-            catch (Exception e) { Log.LogWarning("Nested listing skipped: " + e.Message); __state = null; }
+            catch (Exception e)
+            {
+                Log.LogWarning("Nested listing skipped: " + e.Message);
+                if (__state != null && __0 != null && __0.mounsObjectInfo != null)
+                    foreach (var g in __state) __0.mounsObjectInfo.Remove(g);
+                __state = null;
+            }
         }
 
         static void BodyPost(ObjectInfo __0, List<ObjectInfo> __state)
