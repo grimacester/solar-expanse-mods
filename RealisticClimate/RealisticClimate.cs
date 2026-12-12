@@ -168,7 +168,7 @@ namespace RealisticClimate
                 ok++;
             }
             catch (Exception e) { Log.LogError("UpdateDepositStates hook failed: " + e); }
-            Log.LogInfo("Realistic Climate 1.2.0: " + ok + "/2 hooks; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.2.1: " + ok + "/2 hooks; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value);
         }

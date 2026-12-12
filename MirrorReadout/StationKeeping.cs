@@ -145,6 +145,7 @@ namespace MirrorStationKeeping
         static readonly AccessTools.FieldRef<Facility, FacilityBaseDescriptor> fFacDesc = AccessTools.FieldRefAccess<Facility, FacilityBaseDescriptor>("facilityDescriptor");
         static readonly MethodInfo mCreate = AccessTools.Method(typeof(ObjectInfo), "CreateObjectOnOrbit");
         static bool busy, warned;
+        static readonly Dictionary<ObjectOnOrbit, GameObject> hidden = new Dictionary<ObjectOnOrbit, GameObject>();
 
         static MethodBase TargetMethod()
         {
@@ -189,9 +190,11 @@ namespace MirrorStationKeeping
                 var dict = fModels(body);
                 List<ObjectOnOrbit> list;
                 if (dict == null || !dict.TryGetValue(company, out list) || list == null) return;
+                var mine = new List<ObjectOnOrbit>();
+                foreach (var m in list) if (m != null && ReferenceEquals(m.IObjectOnOrbit, desc)) mine.Add(m);
+                if (mine.Count == 0) return;   // the game made no model this time (deferred on load, hidden type): leave it
                 int have = 0;
-                foreach (var m in list) if (m != null && ReferenceEquals(m.IObjectOnOrbit, desc)) have++;
-                if (have == 0) return;   // the game made no model this time (deferred on load, hidden type): leave it
+                foreach (var m in mine) if (!hidden.ContainsKey(m)) have++; else if (hidden[m] != null && hidden[m].activeSelf) hidden[m].SetActive(false);
 
                 long built = 0;
                 var facs = __instance.ListFacility;
@@ -203,8 +206,34 @@ namespace MirrorStationKeeping
                     double rKm = body.Radius / 1000.0, sKm = Plugin.MirrorSizeKm.Value * Math.Max(1f, Plugin.Spacing.Value);
                     if (rKm > 0 && sKm > 0) cap = HoldPatch.RingCapacity(rKm * (Plugin.MirrorOrbitRadii.Value > 0f ? Plugin.MirrorOrbitRadii.Value : 1.2), sKm);
                 }
-                int want = (int)Math.Min(Math.Min(built, cap), 5000L);
-                if (want <= have) return;
+                int want = (int)Math.Max(1L, Math.Min(Math.Min(built, cap), 5000L));
+                if (want == have) return;
+                if (want < have)
+                {
+                    // 1.4.3: units removed (deleted, or moved away): hide the extra models, newest first. The game never
+                    // deletes an orbit model of this kind, so they stayed until a reload.
+                    int n = have;
+                    for (int i = mine.Count - 1; i >= 0 && n > want; i--)
+                    {
+                        var m = mine[i];
+                        if (hidden.ContainsKey(m)) continue;
+                        var sp = m.GetComponentInParent<SpawnPoinObjectOnOrbit>();
+                        var go = sp != null ? sp.gameObject : m.gameObject;
+                        go.SetActive(false); hidden[m] = go; n--;
+                    }
+                    Plugin.Log.LogInfo(string.Format("{0} x{1} at {2}: drawing {3} models (was {4})", desc.name, built, body.name, want, have));
+                    return;
+                }
+                // shown again first, then new ones
+                for (int i = 0; i < mine.Count && have < want; i++)
+                {
+                    GameObject go;
+                    if (!hidden.TryGetValue(mine[i], out go)) continue;
+                    hidden.Remove(mine[i]);
+                    if (go != null) go.SetActive(true);
+                    have++;
+                }
+                if (want <= have) { Plugin.Log.LogInfo(string.Format("{0} x{1} at {2}: drawing {3} models", desc.name, built, body.name, want)); return; }
 
                 busy = true; LookupPatch.ForceNew = true;
                 try { for (int i = have; i < want; i++) mCreate.Invoke(body, new object[] { desc, company }); }
@@ -251,7 +280,7 @@ namespace MirrorStationKeeping
             long key = ((long)parent.GetInstanceID() << 2) | (long)k;
             Group g;
             if (!groups.TryGetValue(key, out g)) groups[key] = g = new Group();
-            g.members.RemoveAll(m => m == null);   // Unity null: model destroyed
+            g.members.RemoveAll(m => m == null || !m.gameObject.activeInHierarchy);   // Unity null: model destroyed; 1.4.3: or hidden
             index = g.members.IndexOf(sp);
             if (index < 0) { g.members.Add(sp); index = g.members.Count - 1; }
             return g;
