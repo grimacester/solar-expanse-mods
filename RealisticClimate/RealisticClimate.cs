@@ -56,13 +56,14 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.2.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.2.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<string> Model, GiantPlanets, Pairs, LandAlbedo, DarkIce, Clouds, Sulfuric, Haze;
         internal static ConfigEntry<double> Broadening, GiantMinAtm, GiantOpacity, GiantOpacityTempExp, LogChangeK, OceanAlbedo, IceAlbedo, MethaneBoilingK;
         internal static ConfigEntry<bool> LogTemps, GiantsKeepGases, GiantsThaw, RealBoiling, CriticalPoint, DynamicAlbedo, SaturationNow;
+        internal static ConfigEntry<double> RainSpeed;
         internal static readonly Dictionary<string, ConfigEntry<string>> GasEntries = new Dictionary<string, ConfigEntry<string>>();
         internal static bool Realistic => string.Equals(Model.Value, "Realistic", StringComparison.OrdinalIgnoreCase);
 
@@ -145,6 +146,10 @@ namespace RealisticClimate
                 "value move only 10% per climate update (about a month), so after a big change (switching to this model, mirrors, " +
                 "shades) rain and evaporation wait for years: Luna, cooled from 296 C to 34 C, would hold its excess water vapour " +
                 "about 7 more years. The speed at which vapour then rains out or evaporates is still the game's.");
+            RainSpeed = Config.Bind("Phases", "RainSpeed", 5.0,
+                "Realistic model: multiplies how fast vapour rains or snows out of the air, and how fast water evaporates, " +
+                "toward the saturation pressure (the game's effectiveAtmosphereForVaporizationParameter). 1 = the game's speed: " +
+                "Earth's excess vapour shrinks by about 63% every 4 years. Real air takes days to weeks; 5 = under a year.");
             LogTemps = Config.Bind("Debug", "LogTemperatures", true,
                 "Write each body's temperature (this mod's and the game's) to the BepInEx log after loading and whenever it " +
                 "moves by more than LogChangeK.");
@@ -168,9 +173,9 @@ namespace RealisticClimate
                 ok++;
             }
             catch (Exception e) { Log.LogError("UpdateDepositStates hook failed: " + e); }
-            Log.LogInfo("Realistic Climate 1.2.1: " + ok + "/2 hooks; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.2.2: " + ok + "/2 hooks; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
-                "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value);
+                "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value);
         }
 
         static string GasNote(string id)
@@ -777,8 +782,28 @@ namespace RealisticClimate
         static string applied;
         static bool failed;
 
+        // 1.2.2: rain speed (the game's vapour flux constant, a shared setting: original kept, restored at x1 or off)
+        static double rainOriginal = double.NaN; static string rainApplied;
+        static void ApplyRain()
+        {
+            try
+            {
+                var ts = AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.temperature;
+                if (ts == null) return;
+                if (double.IsNaN(rainOriginal)) rainOriginal = ts.effectiveAtmosphereForVaporizationParameter;
+                double k = Plugin.Realistic && Plugin.RainSpeed.Value > 0 ? Plugin.RainSpeed.Value : 1.0;
+                string state = k.ToString(CultureInfo.InvariantCulture);
+                if (rainApplied == state) return;
+                ts.effectiveAtmosphereForVaporizationParameter = rainOriginal * k;
+                rainApplied = state;
+                Plugin.Log.LogInfo("Rain speed x" + state + " (vapour flux constant " + rainOriginal.ToString("G3", CultureInfo.InvariantCulture) + " -> " + ts.effectiveAtmosphereForVaporizationParameter.ToString("G3", CultureInfo.InvariantCulture) + ")");
+            }
+            catch { }
+        }
+
         internal static void Apply()
         {
+            ApplyRain();
             bool want = Plugin.Realistic && Plugin.RealBoiling.Value;
             double tb = Plugin.MethaneBoilingK.Value > 20 ? Plugin.MethaneBoilingK.Value : 124;
             string state = want ? "on " + tb.ToString(CultureInfo.InvariantCulture) : "off";
