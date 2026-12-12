@@ -1,4 +1,4 @@
-// Outer Belts
+﻿// Outer Belts
 // The game's asteroid belts all sit between Mars and Jupiter, and almost nothing carries nitrogen or other inert
 // gases, so there is no realistic way to build a breathable buffer gas into a terraformed atmosphere.
 // This adds three new asteroid groups, filled with real named bodies and smaller random ones:
@@ -28,7 +28,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.4.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.4.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -292,6 +292,16 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                 }
             }
             catch (Exception e) { Plugin.Log.LogWarning("favourites icon refresh skipped: " + e.Message); }
+            // 1.4.1: the bottom bar and its moon popups (incl. bodies captured around a planet) were drawn at load,
+            // before the icons changed: redraw it (MajorObjectsDynamic.InstanceOnCreateDynamicObjectInfo restarts its render).
+            try
+            {
+                var bar = UnityEngine.Object.FindObjectOfType<MajorObjectsDynamic>();
+                var redraw = AccessTools.Method(typeof(MajorObjectsDynamic), "InstanceOnCreateDynamicObjectInfo");
+                if (bar != null && redraw != null) { redraw.Invoke(bar, new object[] { null }); Plugin.Log.LogInfo("Bottom bar redrawn with the round icons"); }
+                else Plugin.Log.LogWarning("Bottom bar not found for icon redraw (bar " + (bar != null) + ", method " + (redraw != null) + ")");
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("bottom bar icon redraw skipped: " + e.Message); }
         }
 
         // Big named bodies: surface of a cratered grey/brown moon (fixed per body), lightly tinted and shifted so it is not an obvious copy.
@@ -869,7 +879,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                 try { o = create.Invoke(mgr, args) as ObjectInfo; }
                 finally { pending.Remove(name); }
                 if (o == null) { broken = true; Plugin.Log.LogWarning("Could not create " + name + "; Outer Belts stops creating for this session"); return false; }
-                Plugin.Log.LogInfo(string.Format("Created {0} in {1}: a {2:0.##} AU, e {3:0.##}, i {4:0.#}°, deposits {5:N0} t", name, d.group.ObjectName, a, e, inc, total));
+                Plugin.Log.LogInfo(string.Format("Created {0} in {1}: a {2:0.##} AU, e {3:0.##}, i {4:0.#}Â°, deposits {5:N0} t", name, d.group.ObjectName, a, e, inc, total));
                 return true;
             }
             catch (Exception ex) { broken = true; Plugin.Log.LogWarning("Create " + name + " failed; Outer Belts stops creating for this session: " + ex); return false; }
