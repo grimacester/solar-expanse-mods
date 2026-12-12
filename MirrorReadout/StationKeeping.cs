@@ -9,10 +9,13 @@
 // 1.1.0: one model per shade or mirror. The game draws one model per body, company and facility type
 // (ObjectInfo.CreateObjectOnOrbit returns early when GetObjectOnOrbit already finds a model of that descriptor),
 // so a stack of 40 shades at Venus showed as one. After the game makes its model, this adds more until the count
-// matches the facility's built quantity (capped by MaxModelsPerBody), and lays them out without overlapping.
+// matches the facility's built quantity (1.4.1: every shade; mirrors up to MirrorRings rings), and lays them out without overlapping.
 // 1.2.0: true size. Each model is scaled so its largest dimension is ShadeSizeKm / MirrorSizeKm at the scale the
 // body is drawn (body collider radius in world units / body radius in km), rechecked every 2 s.
 // 1.3.0: mirrors in one ring on the terminator, each tilted so its face bisects the Sun and body directions.
+// 1.4.1 (Realistic Mirrors and Shades): mirrors fill up to MirrorRings rings (default 3), the first at MirrorOrbitRadii,
+// each next one a mirror width (x MirrorRingStep) farther out; outer rings turn slower, as real orbits do. Every shade is
+// drawn (MaxShadeModels 0). MaxModelsPerBody is no longer used.
 // 1.3.9: shades and mirrors twice the area (Realistic Mirrors and Shades 1.3.0 doubles their strength): shade 978 km
 // square, mirror 1103 km. A mirror ring too small for its mirrors moves out until they fit side by side; a shade block
 // whose shades would sit more than 12 deg apart moves out from the body until they fit.
@@ -40,7 +43,8 @@ namespace MirrorStationKeeping
         internal static ConfigEntry<bool> Shades, Mirrors, OnePerUnit, TrueSize, MirrorRing, MirrorFaceSun, ShadeFaceSun, FlipShades, FlipMirrors, MirrorOrbit;
         internal static ConfigEntry<float> FixedShadeUnits, MirrorAngle, Spacing, ShadeSizeKm, MirrorSizeKm, MirrorOrbitRadii, ShadeDistanceRadii, VisualOrbitSeconds;
         internal static ConfigEntry<string> OrbitClock, BodyRadiusPick;
-        internal static ConfigEntry<int> MaxModels;
+        internal static ConfigEntry<int> MaxShadeModels, MirrorRings;
+        internal static ConfigEntry<float> MirrorRingStep;
 
         internal static void Init(ConfigFile Config, ManualLogSource Logger)
         {
@@ -51,8 +55,13 @@ namespace MirrorStationKeeping
                 "Where mirrors sit, in degrees from the body-to-sun line (0 = sunward like a shade, 90 = straight to the side, 180 = night side).");
             OnePerUnit = Config.Bind("Formation", "OneModelPerUnit", true,
                 "Draw one model for every shade or mirror built (the game draws one per body, company and type).");
-            MaxModels = Config.Bind("Formation", "MaxModelsPerBody", 37,
-                "Most models drawn per facility type, company and body (37 = a hexagon of 3 rings). More cost frame time.");
+            MaxShadeModels = Config.Bind("Formation", "MaxShadeModels", 0,
+                "Most shade models drawn per body, company and type. 0 = one for every shade built.");
+            MirrorRings = Config.Bind("Formation", "MirrorRings", 3,
+                "Most rings of mirrors per body. The first ring is at MirrorOrbitRadii; each further ring is one mirror width (x MirrorRingStep) " +
+                "farther out and holds the mirrors that fit around it side by side. Mirrors past the last ring are not drawn (they still work).");
+            MirrorRingStep = Config.Bind("Formation", "MirrorRingStep", 1.0f,
+                "Gap between mirror rings, in mirror widths (x Spacing). 1 = rings just clear each other.");
             Spacing = Config.Bind("Formation", "Spacing", 1.05f,
                 "Gap between models in the array, as a multiple of one model's size (1 = touching).");
             MirrorRing = Config.Bind("Station keeping", "MirrorRing", true,
@@ -92,7 +101,7 @@ namespace MirrorStationKeeping
             ok += Try(h, "extra models", () => h.CreateClassProcessor(typeof(ExtraModelsPatch)).Patch());
             ok += Try(h, "model lookup", () => h.CreateClassProcessor(typeof(LookupPatch)).Patch());
             Log.LogInfo("Station keeping: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
-                + " at " + MirrorAngle.Value + " deg, one model per unit " + OnePerUnit.Value + " (max " + MaxModels.Value + ")"
+                + " at " + MirrorAngle.Value + " deg, one model per unit " + OnePerUnit.Value + " (shades " + (MaxShadeModels.Value > 0 ? "max " + MaxShadeModels.Value : "all") + ", mirrors up to " + MirrorRings.Value + " rings)"
                 + (MirrorRing.Value ? ", mirrors in a terminator ring" : "") + (MirrorFaceSun.Value ? ", tilted to the Sun" : "") + (ShadeFaceSun.Value ? ", shades square to the Sun" : "") + ", mirrors at " + MirrorOrbitRadii.Value + " radii" + (MirrorOrbit.Value ? " orbiting (" + OrbitClock.Value + " clock)" : "") + ", shades at " + ShadeDistanceRadii.Value + " radii" + (TrueSize.Value ? ", true size: shades " + ShadeSizeKm.Value + " km, mirrors " + MirrorSizeKm.Value + " km" : ""));
         }
 
@@ -183,7 +192,14 @@ namespace MirrorStationKeeping
                 long built = 0;
                 var facs = __instance.ListFacility;
                 if (facs != null) foreach (var f in facs) if (f != null && ReferenceEquals(fFacDesc(f), desc)) built += f.Quantity;
-                int want = (int)Math.Min(built, (long)Math.Max(1, Plugin.MaxModels.Value));
+                long cap = built;
+                if (desc.specialAbilityParameter < 0) { if (Plugin.MaxShadeModels.Value > 0) cap = Plugin.MaxShadeModels.Value; }
+                else if (Plugin.MirrorRing.Value)
+                {
+                    double rKm = body.Radius / 1000.0, sKm = Plugin.MirrorSizeKm.Value * Math.Max(1f, Plugin.Spacing.Value);
+                    if (rKm > 0 && sKm > 0) cap = HoldPatch.RingCapacity(rKm * (Plugin.MirrorOrbitRadii.Value > 0f ? Plugin.MirrorOrbitRadii.Value : 1.2), sKm);
+                }
+                int want = (int)Math.Min(Math.Min(built, cap), 5000L);
                 if (want <= have) return;
 
                 busy = true; LookupPatch.ForceNew = true;
@@ -244,7 +260,7 @@ namespace MirrorStationKeeping
             if (grid == null)
             {
                 grid = new List<Vector2>();
-                for (int x = -8; x <= 8; x++) for (int y = -8; y <= 8; y++) grid.Add(new Vector2(x, y));
+                for (int x = -20; x <= 20; x++) for (int y = -20; y <= 20; y++) grid.Add(new Vector2(x, y));
                 grid.Sort((a, b) => { int c = a.sqrMagnitude.CompareTo(b.sqrMagnitude); return c != 0 ? c : Mathf.Atan2(a.y, a.x).CompareTo(Mathf.Atan2(b.y, b.x)); });
             }
             return n >= 0 && n < grid.Count ? grid[n] : Vector2.zero;
@@ -265,13 +281,30 @@ namespace MirrorStationKeeping
         }
 
         // Angular size of one model seen from the body's centre, in radians.
-        // 1.3.9: mirror ring distance in body radii: the configured one, or farther if the mirrors would not fit side by side
-        static float RingRadii(SpawnPoinObjectOnOrbit sp, float visR, int count, float now)
+        // 1.4.1: mirror rings. r0 = first ring radius, s = one mirror width with its gap (same units).
+        static double RingR(double r0, double s, int k) { return r0 + k * s * Math.Max(0.1f, Plugin.MirrorRingStep.Value); }
+        static int RingCap(double r0, double s, int k) { return Math.Max(1, (int)Math.Floor(2 * Math.PI * RingR(r0, s, k) / s)); }
+        internal static int RingCapacity(double r0, double s)
         {
-            float r = Plugin.MirrorOrbitRadii.Value > 0f ? Plugin.MirrorOrbitRadii.Value : (visR > 0f ? now / visR : 0f);
-            if (visR <= 0f || count < 2) return r;
-            float need = count * LocalSize(sp.Spawn) * Mathf.Max(1f, Plugin.Spacing.Value) / (2f * Mathf.PI * visR);
-            return Mathf.Max(r, need);
+            int n = 0;
+            for (int k = 0; k < Math.Max(1, Plugin.MirrorRings.Value); k++) n += RingCap(r0, s, k);
+            return n;
+        }
+        // ring of the index-th mirror, its slot on that ring and how many mirrors share the ring
+        static int RingOf(int index, int total, double r0, double s, out int slot, out int onRing)
+        {
+            int start = 0, rings = Math.Max(1, Plugin.MirrorRings.Value);
+            for (int k = 0; ; k++)
+            {
+                int cap = RingCap(r0, s, k);
+                if (index < start + cap || k == rings - 1 || k > 200)
+                {
+                    slot = index - start;
+                    onRing = k == rings - 1 ? Math.Max(1, total - start) : Math.Min(cap, total - start);
+                    return k;
+                }
+                start += cap;
+            }
         }
         const float MaxShadeStep = 12f * Mathf.Deg2Rad;
 
@@ -317,7 +350,7 @@ namespace MirrorStationKeeping
         static double visualClock; static int visualFrame = -1;
         static readonly DateTime epoch = new DateTime(2000, 1, 1);
         // Orbit phase in radians for a ring of radius rKm around a body with gravitational parameter gm.
-        static float OrbitPhase(BodyInfo b, double rKm, out double periodS)
+        static float OrbitPhase(BodyInfo b, double rKm, out double periodS, double visualScale = 1)
         {
             periodS = b.gm > 0 ? 2 * Math.PI * Math.Sqrt(Math.Pow(rKm * 1000.0, 3) / b.gm) : 0;
             var tc = MonoBehaviourSingleton<Manager.TimeController>.Instance;
@@ -331,7 +364,7 @@ namespace MirrorStationKeeping
                 visualFrame = Time.frameCount;
                 if (tc == null || tc.CurrentTimeScale > 0f) visualClock += Time.unscaledDeltaTime;   // stands still while paused
             }
-            double p = Math.Max(1f, Plugin.VisualOrbitSeconds.Value);
+            double p = Math.Max(1f, Plugin.VisualOrbitSeconds.Value) * visualScale;
             return (float)(2 * Math.PI * ((visualClock % p) / p));
         }
         static readonly Dictionary<int, float> sizeCheckAt = new Dictionary<int, float>();
@@ -543,19 +576,30 @@ namespace MirrorStationKeeping
                 Vector2 h = (k == Kind.Shade && Plugin.ShadeFaceSun.Value ? Grid(slot) : Hex(slot)) * g.step;
                 Vector3 want = (c + u * Mathf.Tan(h.x) + v * Mathf.Tan(h.y)).normalized;
                 bool ring = k == Kind.Mirror && Plugin.MirrorRing.Value;
+                float ringRadii = 0f;
                 if (ring)
                 {
                     // 1.3.0: mirrors evenly spaced on the terminator (the circle between the lit and dark halves)
+                    // 1.4.1: in up to MirrorRings rings, each next one a mirror width farther out
                     Vector3 r2 = Vector3.Cross(toSun, inPlane).normalized;
-                    float ang = 2f * Mathf.PI * index / Mathf.Max(1, g.members.Count);
                     BodyInfo ob;
-                    if (Plugin.MirrorOrbit.Value && bodyInfo.TryGetValue(parent.GetInstanceID(), out ob))
+                    bool known = bodyInfo.TryGetValue(parent.GetInstanceID(), out ob) && ob.visR > 0f;
+                    float baseRadii = Plugin.MirrorOrbitRadii.Value > 0f ? Plugin.MirrorOrbitRadii.Value : (known ? radial.magnitude / ob.visR : 1.2f);
+                    int slot0 = index, onRing = Mathf.Max(1, g.members.Count), ringNo = 0;
+                    if (known)
                     {
-                        // 1.3.2: dawn-dusk polar orbit, the ring turns along the day/night line
-                        double rKm = ob.realKm * RingRadii(__instance, ob.visR, g.members.Count, radial.magnitude);
+                        double sz = LocalSize(__instance.Spawn) * Mathf.Max(1f, Plugin.Spacing.Value);
+                        if (sz > 0) { ringNo = RingOf(index, g.members.Count, baseRadii * ob.visR, sz, out slot0, out onRing); ringRadii = (float)(RingR(baseRadii * ob.visR, sz, ringNo) / ob.visR); }
+                    }
+                    if (ringRadii <= 0f) ringRadii = baseRadii;
+                    float ang = 2f * Mathf.PI * (slot0 + ((ringNo & 1) == 1 ? 0.5f : 0f)) / onRing;
+                    if (Plugin.MirrorOrbit.Value && known)
+                    {
+                        // 1.3.2: dawn-dusk polar orbit, the ring turns along the day/night line; outer rings slower (Kepler)
+                        double rKm = ob.realKm * ringRadii;
                         double per;
-                        ang += OrbitPhase(ob, rKm, out per);
-                        if (orbitLogged.Add(parent.GetInstanceID()))
+                        ang += OrbitPhase(ob, rKm, out per, Math.Pow(ringRadii / baseRadii, 1.5));
+                        if (ringNo == 0 && orbitLogged.Add(parent.GetInstanceID()))
                             Plugin.Log.LogInfo(string.Format("Mirror orbit at {0}: {1:0} km ({2:0.0} radii), true period {3:0.0} h, clock {4}{5}",
                                 ob.name, rKm, rKm / ob.realKm, per / 3600.0, Plugin.OrbitClock.Value,
                                 string.Equals(Plugin.OrbitClock.Value, "Game", StringComparison.OrdinalIgnoreCase) ? "" : " (" + Plugin.VisualOrbitSeconds.Value + " s per orbit)"));
@@ -573,7 +617,7 @@ namespace MirrorStationKeeping
                 if (bodyInfo.TryGetValue(parent.GetInstanceID(), out db) && db.visR > 0f)
                 {
                     // 1.3.9: room for the bigger models
-                    if (ring) radii = RingRadii(__instance, db.visR, g.members.Count, radial.magnitude);
+                    if (ring) radii = ringRadii;
                     else if (k == Kind.Shade && radii > 0f)
                     {
                         float sz = LocalSize(__instance.Spawn) * ShadeSide * Mathf.Max(0.5f, Plugin.Spacing.Value);
