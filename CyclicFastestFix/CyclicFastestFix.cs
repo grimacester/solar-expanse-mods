@@ -31,6 +31,7 @@
 // 1.5.1: the real MARS -> LUNA cause: the leg asked to LOAD 1,224 t (burn ~51 t + leftover) from 1,072 t in storage. A cyclic
 // leg now loads what the storage holds when that covers the burn (see TrimToStock).
 // 1.5.2: near-zero legs no longer fail the tank check on a rounding of the minimum fuel (see TinyLegPatch).
+// 1.5.8: a background cyclic leg whose picked cell has no transfer tries the next workable cell (see NoTransferRescuePatch).
 // 1.5.7: queue keeps a waiting route's place across the game's 30-day re-check (stale after 45 days, was 20); MaxHoldDays default 180; diagnostics log on change.
 // 1.5.6: route diagnostics: 'Cargo check' (game vs queue verdict, planned load) and 'Route tick' (status, ship location) lines.
 // 1.5.5: cargo queue holds a later route back for at most MaxHoldDays (60); queue re-check fixed (cyclic tick passes sc = null).
@@ -51,7 +52,7 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace CyclicFastestFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.5.7")]
+    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.5.8")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -68,7 +69,7 @@ namespace CyclicFastestFix
             RecheckDays = Config.Bind("CargoQueue", "RecheckDays", 5, "How often a waiting route re-checks the stock (the game alone waits 30 days).");
             MaxHoldDays = Config.Bind("CargoQueue", "MaxHoldDays", 180, "A waiting route holds later routes back for at most this many game days; after that, routes whose cargo is there load without it.");
             new Harmony("com.grimacester.solarexpanse.cyclicfastestfix").PatchAll();
-            Log.LogInfo("Cyclic Fastest Fix 1.5.7 active (near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
+            Log.LogInfo("Cyclic Fastest Fix 1.5.8 active (no-transfer rescue, near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
         }
     }
 
@@ -564,6 +565,97 @@ namespace CyclicFastestFix
                         par.Start == null ? "?" : par.Start.ObjectName, par.Target == null ? "?" : par.Target.ObjectName, was));
             }
             catch (Exception e) { if (logged++ < 30) Plugin.Log.LogWarning("Tankless sail fix skipped: " + e.Message); }
+        }
+    }
+
+    // 1.5.8: a background cyclic leg whose picked porkchop cell has no Lambert solution ("No transfer at that point",
+    // the game's own "Pluton->Mercury case") gets delta-v 99999999999 and fails with WrongTransferLambertOK every 30 days
+    // (seen: PLUTO [ORBIT] -> LUNA [ORBIT]). The planner's grid usually still has workable cells: this tries them through
+    // the game's own picker (DeltaVPicker.SetPosition), Fastest routes by earliest arrival within the delta-v limit,
+    // others by lowest delta-v, departures from today on, and keeps the first one the game accepts.
+    [HarmonyPatch(typeof(DeltaVPicker), "SetPosition")]
+    static class NoTransferRescuePatch
+    {
+        static bool busy;
+        static int logged;
+        static readonly AccessTools.FieldRef<DeltaVPicker, PMTabSchedule> fTab = AccessTools.FieldRefAccess<DeltaVPicker, PMTabSchedule>("_tabSchedule");
+        static readonly AccessTools.FieldRef<DeltaVPicker, DataGrid> fGrid = AccessTools.FieldRefAccess<DeltaVPicker, DataGrid>("dataGrid");
+        static readonly AccessTools.FieldRef<PMTabSchedule, PMPorkchop> fPork = AccessTools.FieldRefAccess<PMTabSchedule, PMPorkchop>("porkchop");
+        static readonly System.Reflection.MethodInfo mLambert = AccessTools.PropertyGetter(typeof(PMTabSchedule), "LambertPorkchop");
+        static readonly System.Reflection.MethodInfo mTimes = AccessTools.Method(typeof(LambertPorkchop), "GetTimeGridClickedCustom");
+
+        struct Cell { public int x, y; public double dv; public DateTime dep, arr; }
+
+        static void Postfix(DeltaVPicker __instance, float __0, float __1)
+        {
+            if (busy) return;
+            try
+            {
+                var tab = fTab(__instance);
+                if (tab == null) return;
+                var w = tab.PlanMissionWindow;
+                if (w == null || !w.ForCode) return;
+                var par = w.PMMissionParameter;
+                if (par == null || !par.ForCyclicalMission) return;
+                var lp = mLambert.Invoke(tab, null) as LambertPorkchop;
+                if (lp == null || !lp.NoTransfer) return;
+                var grid = lp.vinfTotalDataGrid ?? fGrid(__instance);
+                string leg = (par.Start == null ? "?" : par.Start.ObjectName) + " -> " + (par.Target == null ? "?" : par.Target.ObjectName);
+                if (grid == null) { if (logged++ < 40) Plugin.Log.LogWarning("No-transfer rescue " + leg + ": no porkchop grid"); return; }
+
+                var pork = fPork(tab);
+                double limit = pork != null ? pork.EffectiveDeltaVOld : 0;
+                bool fastest = par.ClickFastestButton;
+                var tcNow = MonoBehaviourSingleton<TimeController>.Instance; DateTime now = tcNow != null ? tcNow.CurrentTime : DateTime.MinValue;
+                int bad = 0, past = 0;
+                var all = new List<Cell>();
+                for (int x = 0; x < grid.xIntervals; x++)
+                    for (int y = 0; y < grid.yIntervals; y++)
+                    {
+                        if (x == (int)__0 && y == (int)__1) continue;
+                        double v = grid.GetData(x, y);
+                        if (double.IsNaN(v) || double.IsInfinity(v) || v <= 0) { bad++; continue; }
+                        var c = new Cell { x = x, y = y, dv = lp.ConvertVelocity(v) };
+                        if (double.IsNaN(c.dv) || double.IsInfinity(c.dv) || c.dv <= 0) { bad++; continue; }
+                        var args = new object[] { x, y, DateTime.MinValue, DateTime.MinValue };
+                        mTimes.Invoke(lp, args);
+                        c.dep = (DateTime)args[2]; c.arr = (DateTime)args[3];
+                        if (c.dep < now || c.arr <= c.dep) { past++; continue; }
+                        all.Add(c);
+                    }
+                var pick = all;
+                if (fastest && limit > 0)
+                {
+                    pick = all.FindAll(c => c.dv <= limit);
+                    if (pick.Count == 0) pick = all;
+                    pick.Sort((a, b) => a.arr != b.arr ? a.arr.CompareTo(b.arr) : a.dv.CompareTo(b.dv));
+                }
+                else pick.Sort((a, b) => a.dv.CompareTo(b.dv));
+
+                if (logged++ < 40)
+                    Plugin.Log.LogInfo(string.Format("No-transfer rescue {0}: picked cell ({1},{2}) has no transfer; grid {3}x{4}, {5} workable-looking cells, {6} empty, {7} in the past; {8}, delta-v limit {9:N0}",
+                        leg, (int)__0, (int)__1, grid.xIntervals, grid.yIntervals, all.Count, bad, past, fastest ? "Fastest" : "lowest delta-v", limit));
+
+                busy = true;
+                int tries = 0;
+                foreach (var c in pick)
+                {
+                    if (tries++ >= 40) break;
+                    lp.ResetNoTransfer();
+                    __instance.SetPosition(c.x, c.y);
+                    if (!lp.NoTransfer)
+                    {
+                        if (logged++ < 40)
+                            Plugin.Log.LogInfo(string.Format("No-transfer rescue {0}: using cell ({1},{2}) after {3} tries: depart {4:yyyy-MM-dd}, arrive {5:yyyy-MM-dd} ({6:N0} days), delta-v {7:N0}",
+                                leg, c.x, c.y, tries, c.dep, c.arr, (c.arr - c.dep).TotalDays, c.dv));
+                        return;
+                    }
+                }
+                if (logged++ < 40)
+                    Plugin.Log.LogWarning(string.Format("No-transfer rescue {0}: no workable cell in {1} tries; the game will retry later", leg, tries));
+            }
+            catch (Exception e) { if (logged++ < 40) Plugin.Log.LogWarning("No-transfer rescue skipped: " + e.Message); }
+            finally { busy = false; }
         }
     }
 }
