@@ -105,7 +105,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             ("water", .35), ("volatile", .30), ("silicon", .20), ("metal", .10), ("nitrogen", .04), ("noblegas", .01));
         static readonly Mix Centaur = new Mix("ObjectSubType.AsteroidDark", ("co2", 1.0)) { seconds = new[] { "nitrogen", "water" } };
         static readonly Mix Kuiper = new Mix("ObjectSubType.AsteroidDark", ("nitrogen", 1.0)) { seconds = new[] { "co2", "water", "noblegas" } };
-        // Named bodies (Frank 2026-12-09): main / second / third; under 3 Mt only the first two.
+        // Named bodies (2026-12-09): main / second / third; under 3 Mt only the first two.
         static Mix L(params (string, double)[] p) { return new Mix("ObjectSubType.AsteroidDark", p) { layered = true }; }
 
         // name, real radius km, a AU, e, inclination deg

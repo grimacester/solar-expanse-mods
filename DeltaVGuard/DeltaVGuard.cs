@@ -1,5 +1,5 @@
 // Delta-V Guard 1.0.1 - BepInEx 5 plugin for Solar Expanse.
-// Seen 2181-04 (Frank): a hop from MARS [ORBIT] to the MARS ROTARY station (which sits in Mars low orbit) showed
+// Seen in a 2181-04 save: a hop from MARS [ORBIT] to the MARS ROTARY station (which sits in Mars low orbit) showed
 // "required delta-v -2.1B", a 13.9 kt flight cost and a fuel bar stuck full. The planner works such a hop with
 // start == calculation target (both Mars low orbit); the delta-v it hands to PMMissionParameter.SetDeltaV comes
 // out NaN / infinite / negative, the porkchop casts it to int (-2,147,483,648) and the fuel math runs on garbage.

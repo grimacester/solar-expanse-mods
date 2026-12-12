@@ -378,7 +378,7 @@ namespace MirrorStationKeeping
             if (rendR <= 0f)
             {
                 // 1.3.7: 1.3.6 took the LARGEST renderer under the body. At Mercury that was 'Planet_LOD1' (7.28 units)
-                // while Frank's screenshots put the visible surface near 4 units, so shades drew ~1.8x too big and too far.
+                // while screenshots put the visible surface near 4 units, so shades drew ~1.8x too big and too far.
                 // Now: list every drawing renderer once per body in the log, and take the smallest planet-sized one
                 // (>= 25% of the largest, so markers and lights are skipped). BodyRadiusPick = Largest restores 1.3.6.
                 var cands = new List<MeshRenderer>(); float maxR = 0f;
@@ -415,7 +415,7 @@ namespace MirrorStationKeeping
             float size = LocalSize(sp.Spawn) * (k == Kind.Shade ? ShadeSide : 1f);   // 1.3.6: the shade mesh is a square set corner-up in its own box, so its side = box / sqrt 2
             float wantKm = k == Kind.Shade ? Plugin.ShadeSizeKm.Value : Plugin.MirrorSizeKm.Value;
             float want = visR > 0f ? (float)(wantKm * visR / realKm) : 0f;
-            // 1.3.7 (Frank): every shade the same drawn size at every body, not scaled to the body (the game draws planets at
+            // 1.3.7: every shade the same drawn size at every body, not scaled to the body (the game draws planets at
             // different km per unit: Venus 1.49 units per 1000 km, Mercury ~3). FixedShadeUnits 1.03 = 691 km at Venus's scale.
             if (k == Kind.Shade && Plugin.FixedShadeUnits.Value > 0f) { want = Plugin.FixedShadeUnits.Value; if (visR <= 0f) visR = 1f; }
             if (diagSizes.Add(parent.GetInstanceID()))

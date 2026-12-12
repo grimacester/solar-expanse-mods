@@ -23,7 +23,7 @@
 // 1.3.0: such a leg is no longer launched with cargo that was never taken from storage (the game's
 // "RemoveResource not remove resource"). Its creation is skipped and the route re-plans the next day from the real
 // stock, so the route's own cargo setting decides: Wait for cargo waits, Fly with what is available takes what is there
-// (Frank's choice, 2026-12-10).
+// (design choice, 2026-12-10).
 // 1.4.0: cargo queue for Wait-for-cargo routes at one body: the longest-waiting route loads first (see CargoQueue).
 // 1.4.1: the 5-day re-check only for routes really sharing stock with another waiting route (lag fix).
 // 1.5.0: background Fastest is limited to the delta-v the start's stored propellant can give each ship (fleet shares it),
