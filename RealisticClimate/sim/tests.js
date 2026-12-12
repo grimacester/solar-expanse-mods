@@ -56,4 +56,28 @@ module.exports = function (M, prm, BODIES, h) {
   opt('TITAN', 'mirrors +4000%, +5 Mt CO2', () => ({ mir: 40, add: { co2: 5e6 } }));
   opt('TITAN', 'no mirrors, methane removed', () => ({ mult: { fuel: 0 } }));
   opt('TITAN', 'no mirrors, +5 Mt CO2', () => ({ add: { co2: 5e6 } }));
+
+  // ## 10. Items needed (Realistic Mirrors and Shades: 478,000 km2 per shade out of pi R^2; 475,000 km2 per mirror in the target system)
+  log("\n## 10. Shades and mirrors needed on the NASA save (air as it is now)");
+  const tempOf = (name, mir, sh) => {
+    const g = body(nasa, name);
+    const b = Object.assign({}, g.b, { S: M.S0 / Math.pow(BODIES.find(x => x.name === name).a, 2) * (1 + mir) * (1 - sh) });
+    const dry = Object.assign({}, g.gases); delete dry.water;
+    return M.settle("real", b, dry, g.ideal, g.waterAvail, g.s.T + M.KELVIN, prm);
+  };
+  const per = name => 1 / (Math.PI * Math.pow(BODIES.find(x => x.name === name).R, 2));
+  for (const [name, kind] of [["VENUS", "shade"], ["MARS", "mirror"], ["TITAN", "mirror"]]) {
+    const g = body(nasa, name), k = (kind === "shade" ? 478000 : 475000) * per(name);
+    const now = kind === "shade" ? (g.s.sh || 0) : (g.s.mir || 0);
+    const at = n => kind === "shade" ? tempOf(name, g.s.mir || 0, Math.min(0.99, n * k)) : tempOf(name, n * k, g.s.sh || 0);
+    log(name + ": " + kind + " = " + (k * 100).toFixed(3) + "% each; now " + (now * 100).toFixed(1) + "% = " + (now / k).toFixed(1) + " " + kind + "s, " + C(at(now / k).T).trim());
+    for (const goal of [-10, 0, 15, 25]) {
+      let lo = 0, hi = kind === "shade" ? 0.99 / k : 20000;
+      const f = n => at(n).T - M.KELVIN - goal;
+      if (kind === "shade" ? f(hi) > 0 || f(0) < 0 : f(hi) < 0 || f(0) > 0) { log("   " + goal + " C: out of range"); continue; }
+      for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; ((kind === "shade") === (f(mid) > 0)) ? lo = mid : hi = mid; }
+      const n = Math.ceil(hi), r = at(n);
+      log("   " + goal + " C: " + n + " " + kind + "s (" + (n * k * 100).toFixed(0) + "%) -> " + C(r.T).trim() + ", A " + r.A.toFixed(2) + ", clouds " + (r.al.c * 100).toFixed(0) + "%, ice " + (r.al.fi * 100).toFixed(0) + "%");
+    }
+  }
 };
