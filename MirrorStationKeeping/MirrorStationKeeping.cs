@@ -30,7 +30,7 @@ using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
 
 namespace MirrorStationKeeping
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.3.7")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.3.8")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -74,8 +74,8 @@ namespace MirrorStationKeeping
                 "Visual = one orbit every VisualOrbitSeconds of real time while the game runs (calm at any time warp). "
                 + "Game = true orbital period from the body's mass and the ring distance (Titan at 1.5 radii: 4.4 h; 2 radii: 6.8 h; 4 radii: 19.3 h), which spins fast under time warp.");
             VisualOrbitSeconds = Config.Bind("Orbit", "VisualOrbitSeconds", 60f, "Real seconds per orbit when OrbitClock = Visual.");
-            BodyRadiusPick = Config.Bind("Size", "BodyRadiusPick", "Smallest",
-                "Which of the planet's drawn meshes sets its on-screen size: Smallest planet-sized one (1.3.7) or Largest (1.3.6, too big at Mercury).");
+            BodyRadiusPick = Config.Bind("Size", "BodyRadiusPick", "Largest",
+                "Which of the planet's drawn meshes sets its on-screen size: Largest (default; aurora meshes skipped) or Smallest planet-sized one. Radius comes from the mesh itself, not its turned bounding box.");
             FixedShadeUnits = Config.Bind("Size", "FixedShadeUnits", 1.03f,
                 "Drawn width of every shade in game units, the same at every body (1.03 = 691 km at Venus's drawing scale). 0 = scale to each body's true size (ShadeSizeKm).");
             TrueSize = Config.Bind("Size", "TrueSize", true,
@@ -88,7 +88,7 @@ namespace MirrorStationKeeping
             ok += Try(h, "hold", () => h.CreateClassProcessor(typeof(HoldPatch)).Patch());
             ok += Try(h, "extra models", () => h.CreateClassProcessor(typeof(ExtraModelsPatch)).Patch());
             ok += Try(h, "model lookup", () => h.CreateClassProcessor(typeof(LookupPatch)).Patch());
-            Log.LogInfo("Mirror Station Keeping 1.3.7: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
+            Log.LogInfo("Mirror Station Keeping 1.3.8: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
                 + " at " + MirrorAngle.Value + " deg, one model per unit " + OnePerUnit.Value + " (max " + MaxModels.Value + ")"
                 + (MirrorRing.Value ? ", mirrors in a terminator ring" : "") + (MirrorFaceSun.Value ? ", tilted to the Sun" : "") + (ShadeFaceSun.Value ? ", shades square to the Sun" : "") + ", mirrors at " + MirrorOrbitRadii.Value + " radii" + (MirrorOrbit.Value ? " orbiting (" + OrbitClock.Value + " clock)" : "") + ", shades at " + ShadeDistanceRadii.Value + " radii" + (TrueSize.Value ? ", true size: shades " + ShadeSizeKm.Value + " km, mirrors " + MirrorSizeKm.Value + " km" : ""));
         }
@@ -271,6 +271,15 @@ namespace MirrorStationKeeping
         // 1.3.1: largest dimension of the model from its meshes' own bounds x scale. Rotation does not change it
         // (1.3.0 used world bounding boxes, which grow when a flat model is turned, so tilted shades came out smaller).
         const float ShadeSide = 0.70710678f;
+        // 1.3.8: a renderer's radius from its own mesh x scale. The world bounding box of a turned sphere mesh is too big
+        // (Mercury: box 7.25, sphere 6.57 = collider 6.59). 1.3.7's "smallest" pick took an aurora (3.17) and put shades inside the planet.
+        static float MeshRadius(MeshRenderer r)
+        {
+            var mf = r.GetComponent<MeshFilter>();
+            if (mf == null || mf.sharedMesh == null) return r.bounds.extents.x;
+            var e = mf.sharedMesh.bounds.extents; var s = r.transform.lossyScale;
+            return Mathf.Max(Mathf.Abs(e.x * s.x), Mathf.Max(Mathf.Abs(e.y * s.y), Mathf.Abs(e.z * s.z)));
+        }
         static float LocalSize(Transform root)
         {
             float size = 0f;
@@ -363,7 +372,7 @@ namespace MirrorStationKeeping
             for (var x = parent; x != null && rendR <= 0f; x = x.parent)
             {
                 var rr = x.GetComponent<MeshRenderer>();
-                if (rr != null && rr.bounds.extents.x > 0f) { rendR = rr.bounds.extents.x; rendName = x.name; }
+                if (rr != null && MeshRadius(rr) > 0f) { rendR = MeshRadius(rr); rendName = x.name; }
                 if (x == body.transform) break;
             }
             if (rendR <= 0f)
@@ -376,13 +385,13 @@ namespace MirrorStationKeeping
                 foreach (var rr in body.GetComponentsInChildren<MeshRenderer>(false))
                 {
                     if (rr.GetComponentInParent<SpawnPoinObjectOnOrbit>() != null) continue;   // our own models
-                    if (!rr.enabled || !rr.gameObject.activeInHierarchy || rr.bounds.extents.x <= 0f) continue;
-                    cands.Add(rr); maxR = Mathf.Max(maxR, rr.bounds.extents.x);
+                    if (!rr.enabled || !rr.gameObject.activeInHierarchy || MeshRadius(rr) <= 0f || rr.name.IndexOf("Aurora", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    cands.Add(rr); maxR = Mathf.Max(maxR, MeshRadius(rr));
                 }
-                bool largest = string.Equals(Plugin.BodyRadiusPick.Value, "Largest", StringComparison.OrdinalIgnoreCase);
+                bool largest = !string.Equals(Plugin.BodyRadiusPick.Value, "Smallest", StringComparison.OrdinalIgnoreCase);
                 foreach (var rr in cands)
                 {
-                    float e = rr.bounds.extents.x;
+                    float e = MeshRadius(rr);
                     if (largest ? e > rendR : (e >= 0.25f * maxR && (rendR <= 0f || e < rendR))) { rendR = e; rendName = rr.name; }
                 }
                 if (diagRend.Add(parent.GetInstanceID()))
@@ -391,7 +400,7 @@ namespace MirrorStationKeeping
                     foreach (var rr in cands)
                     {
                         var mf = rr.GetComponent<MeshFilter>();
-                        sb.AppendFormat(" ['{0}' world {1:0.###} visible={2} scale {3:0.###} mesh {4}]", rr.name, rr.bounds.extents.x, rr.isVisible,
+                        sb.AppendFormat(" ['{0}' world {1:0.###} visible={2} scale {3:0.###} mesh {4}]", rr.name, MeshRadius(rr), rr.isVisible,
                             rr.transform.lossyScale.x, mf != null && mf.sharedMesh != null ? mf.sharedMesh.name + " " + mf.sharedMesh.bounds.extents.x.ToString("0.###") : "-");
                     }
                     Plugin.Log.LogInfo("Body renderers at " + body.name + " (picked '" + rendName + "' " + rendR.ToString("0.###") + "):" + sb);
