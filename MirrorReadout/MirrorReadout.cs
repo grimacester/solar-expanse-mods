@@ -8,6 +8,9 @@
 // HabitabilityClass::mirrorsAndShadesInfluenceEstimationIterationsCount passes of
 // HabitabilityParametersNew::UpdateTemperature on a copy of the target's parameters. "Without" is done by
 // setting this target's allocatedCount to 0 for the calculation, then putting it back.
+// 1.4.0: Mirror Station Keeping merged in (StationKeeping.cs): one model per shade/mirror, held sunward / in a
+//        terminator ring at true size. Its settings move into this config (copied once from its old file, which is
+//        renamed .old). If the separate Mirror Station Keeping is still installed, it keeps doing that and this part stays off.
 // 1.3.0: mirrors and shades twice the area (twice the strength): 950,000 / 956,000 km2.
 // 1.2.1: published as "Realistic Mirrors and Shades" (plugin id and cfg file unchanged); Physics.Model default Realistic. Label is just "Temperature Change For <target>"; "5x, +6% sun  ~2°C" in the value column; the primary row is dropped when it has 0 mirrors and other targets have some.
 // 1.2.0: realistic shades (fixed area out of the body's disc). 1.1.0: optional realistic mirror physics (cfg Physics.Model = Realistic, default Game): see class Physics.
@@ -28,12 +31,14 @@ using UnityEngine;
 
 namespace MirrorReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.3.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.4.0")]
+    [BepInDependency(OldStationKeeping, BepInDependency.DependencyFlags.SoftDependency)] // so it loads first when present
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<string> Model;
         internal static ConfigEntry<double> AreaKm2, ShadeAreaKm2;
+        const string OldStationKeeping = "com.grimacester.solarexpanse.mirrorstationkeeping";
         void Awake()
         {
             Log = Logger;
@@ -65,8 +70,41 @@ namespace MirrorReadout
                 ok++;
             }
             catch (Exception e) { Log.LogError("GetFinalStrengthForObject hook failed: " + e.Message); }
-            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.3.0: " + ok + "/2 hooks; mirror model " + Model.Value +
+            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.4.0: " + ok + "/2 hooks; mirror model " + Model.Value +
                 (Physics.Realistic ? ", " + AreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per mirror, " + ShadeAreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per shade" : ""));
+
+            if (BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(OldStationKeeping))
+            {
+                Log.LogWarning("The separate Mirror Station Keeping mod is installed; it keeps placing shades and mirrors and this copy of station keeping stays off. It is part of this mod now: remove or unsubscribe it.");
+                return;
+            }
+            try { MirrorStationKeeping.Plugin.Init(Config, Log); MigrateOldConfig(); }
+            catch (Exception e) { Log.LogError("Station keeping failed to start: " + e); }
+        }
+
+        // Copy the old Mirror Station Keeping settings into this config once, then rename its file to .old.
+        void MigrateOldConfig()
+        {
+            string old = System.IO.Path.Combine(Paths.ConfigPath, OldStationKeeping + ".cfg");
+            if (!System.IO.File.Exists(old)) return;
+            string section = ""; int n = 0;
+            foreach (var raw in System.IO.File.ReadAllLines(old))
+            {
+                string line = raw.Trim();
+                if (line.StartsWith("[") && line.EndsWith("]")) { section = line.Substring(1, line.Length - 2); continue; }
+                if (line.Length == 0 || line.StartsWith("#")) continue;
+                int eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                var def = new ConfigDefinition(section, line.Substring(0, eq).Trim());
+                if (!Config.ContainsKey(def)) continue;
+                Config[def].SetSerializedValue(line.Substring(eq + 1).Trim());
+                n++;
+            }
+            Config.Save();
+            string moved = old + ".old";
+            if (System.IO.File.Exists(moved)) moved = old + "." + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".old";
+            System.IO.File.Move(old, moved);
+            Log.LogInfo("Station keeping: " + n + " settings copied from " + System.IO.Path.GetFileName(old) + " (renamed " + System.IO.Path.GetFileName(moved) + ")");
         }
     }
 

@@ -1,4 +1,4 @@
-// Mirror Station Keeping
+// Station keeping (part of Realistic Mirrors and Shades since 1.4.0; was the separate mod Mirror Station Keeping 1.0-1.3.9)
 // Space shades and mirrors are drawn as models that circle the body they were built at, like any other orbital
 // facility. A shade belongs between the body and the sun and a mirror off to the side, so this holds them there:
 //  - shades sit on the sunward side of the body, as a hexagonal array facing the sun;
@@ -33,8 +33,8 @@ using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
 
 namespace MirrorStationKeeping
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.3.9")]
-    public class Plugin : BaseUnityPlugin
+    // Settings and hooks, started by Realistic Mirrors and Shades (MirrorReadout.Plugin.Awake).
+    static class Plugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<bool> Shades, Mirrors, OnePerUnit, TrueSize, MirrorRing, MirrorFaceSun, ShadeFaceSun, FlipShades, FlipMirrors, MirrorOrbit;
@@ -42,7 +42,7 @@ namespace MirrorStationKeeping
         internal static ConfigEntry<string> OrbitClock, BodyRadiusPick;
         internal static ConfigEntry<int> MaxModels;
 
-        void Awake()
+        internal static void Init(ConfigFile Config, ManualLogSource Logger)
         {
             Log = Logger;
             Shades = Config.Bind("Station keeping", "HoldShades", true, "Keep space shades on the sunward side of their body.");
@@ -84,14 +84,14 @@ namespace MirrorStationKeeping
             TrueSize = Config.Bind("Size", "TrueSize", true,
                 "Draw each shade and mirror at its real size next to its body (the game draws them at a fixed share of the body, so they look huge at small moons).");
             ShadeSizeKm = Config.Bind("Size", "ShadeSizeKm", 978f, "Side of one shade, km. The shade model is a square: 978 km gives 956,000 km2, the same area as "
-                + "Mirror Readout's realistic 780 km disc, so what you see blocks what the physics blocks (1.3.0-1.3.5 measured the corner-to-corner box, so shades were drawn at half this area).");
+                + "a realistic shade (Physics.ShadeAreaKm2), so what you see blocks what the physics blocks (1.3.0-1.3.5 measured the corner-to-corner box, so shades were drawn at half this area).");
             MirrorSizeKm = Config.Bind("Size", "MirrorSizeKm", 1103f, "Width of one mirror, km (Realistic Mirrors and Shades: 956,000 km2, ~1103 km across).");
             var h = new Harmony("com.grimacester.solarexpanse.mirrorstationkeeping");
             int ok = 0;
             ok += Try(h, "hold", () => h.CreateClassProcessor(typeof(HoldPatch)).Patch());
             ok += Try(h, "extra models", () => h.CreateClassProcessor(typeof(ExtraModelsPatch)).Patch());
             ok += Try(h, "model lookup", () => h.CreateClassProcessor(typeof(LookupPatch)).Patch());
-            Log.LogInfo("Mirror Station Keeping 1.3.9: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
+            Log.LogInfo("Station keeping: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
                 + " at " + MirrorAngle.Value + " deg, one model per unit " + OnePerUnit.Value + " (max " + MaxModels.Value + ")"
                 + (MirrorRing.Value ? ", mirrors in a terminator ring" : "") + (MirrorFaceSun.Value ? ", tilted to the Sun" : "") + (ShadeFaceSun.Value ? ", shades square to the Sun" : "") + ", mirrors at " + MirrorOrbitRadii.Value + " radii" + (MirrorOrbit.Value ? " orbiting (" + OrbitClock.Value + " clock)" : "") + ", shades at " + ShadeDistanceRadii.Value + " radii" + (TrueSize.Value ? ", true size: shades " + ShadeSizeKm.Value + " km, mirrors " + MirrorSizeKm.Value + " km" : ""));
         }
