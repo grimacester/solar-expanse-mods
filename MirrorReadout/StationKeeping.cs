@@ -44,7 +44,7 @@ namespace MirrorStationKeeping
         internal static ConfigEntry<float> FixedShadeUnits, MirrorAngle, Spacing, ShadeSizeKm, MirrorSizeKm, MirrorOrbitRadii, ShadeDistanceRadii, VisualOrbitSeconds;
         internal static ConfigEntry<string> OrbitClock, BodyRadiusPick;
         internal static ConfigEntry<int> MaxShadeModels, MirrorRings;
-        internal static ConfigEntry<float> MirrorRingStep;
+        internal static ConfigEntry<float> MirrorRingStep, MirrorRingStagger;
 
         internal static void Init(ConfigFile Config, ManualLogSource Logger)
         {
@@ -62,6 +62,10 @@ namespace MirrorStationKeeping
                 "farther out and holds the mirrors that fit around it side by side. Mirrors past the last ring are not drawn (they still work).");
             MirrorRingStep = Config.Bind("Formation", "MirrorRingStep", 1.0f,
                 "Gap between mirror rings, in mirror widths (x Spacing). 1 = rings just clear each other.");
+            MirrorRingStagger = Config.Bind("Formation", "MirrorRingStagger", 1.0f,
+                "How far the rings step along the Sun line so each ring's beam clears the rings inside it, in mirror widths (x Spacing). " +
+                "The middle ring sits on the day/night line, inner rings sit back toward the night side, outer rings sit forward toward the Sun " +
+                "(outer steps grow with the ring's radius so the slanted beam still clears). 0 = all rings flat on the day/night line.");
             Spacing = Config.Bind("Formation", "Spacing", 1.05f,
                 "Gap between models in the array, as a multiple of one model's size (1 = touching).");
             MirrorRing = Config.Bind("Station keeping", "MirrorRing", true,
@@ -576,7 +580,7 @@ namespace MirrorStationKeeping
                 Vector2 h = (k == Kind.Shade && Plugin.ShadeFaceSun.Value ? Grid(slot) : Hex(slot)) * g.step;
                 Vector3 want = (c + u * Mathf.Tan(h.x) + v * Mathf.Tan(h.y)).normalized;
                 bool ring = k == Kind.Mirror && Plugin.MirrorRing.Value;
-                float ringRadii = 0f;
+                float ringRadii = 0f, ringZ = 0f;
                 if (ring)
                 {
                     // 1.3.0: mirrors evenly spaced on the terminator (the circle between the lit and dark halves)
@@ -592,6 +596,18 @@ namespace MirrorStationKeeping
                         if (sz > 0) { ringNo = RingOf(index, g.members.Count, baseRadii * ob.visR, sz, out slot0, out onRing); ringRadii = (float)(RingR(baseRadii * ob.visR, sz, ringNo) / ob.visR); }
                     }
                     if (ringRadii <= 0f) ringRadii = baseRadii;
+                    // 1.4.2: stagger the rings along the Sun line: inner back, middle on the terminator, outer forward, so beams aimed
+                    // at the body pass beside the rings inside them instead of into them
+                    if (known && Plugin.MirrorRingStagger.Value > 0f)
+                    {
+                        double sz = LocalSize(__instance.Spawn) * Mathf.Max(1f, Plugin.Spacing.Value);
+                        float mid = (Mathf.Max(1, Plugin.MirrorRings.Value) - 1) * 0.5f, dk = ringNo - mid;
+                        if (sz > 0 && Mathf.Abs(dk) > 1e-3f)
+                        {
+                            double r0 = baseRadii * ob.visR, rk = RingR(r0, sz, ringNo), rm = r0 + mid * sz * Math.Max(0.1f, Plugin.MirrorRingStep.Value);
+                            ringZ = (float)(dk * Plugin.MirrorRingStagger.Value * sz * (dk > 0 ? Math.Max(1.0, rk / rm) : 1.0));
+                        }
+                    }
                     float ang = 2f * Mathf.PI * (slot0 + ((ringNo & 1) == 1 ? 0.5f : 0f)) / onRing;
                     if (Plugin.MirrorOrbit.Value && known)
                     {
@@ -628,7 +644,8 @@ namespace MirrorStationKeeping
                 {
                     Vector3 off = spawn.position - center;
                     float d = db.visR * radii;
-                    if (off.sqrMagnitude > 1e-12f && Mathf.Abs(off.magnitude - d) > 1e-4f * d) spawn.position = center + off.normalized * d;
+                    if (ring && ringZ != 0f) off = Vector3.ProjectOnPlane(off, toSun);   // 1.4.2: radius measured in the ring's plane
+                    if (off.sqrMagnitude > 1e-12f && (ringZ != 0f || Mathf.Abs(off.magnitude - d) > 1e-4f * d)) spawn.position = center + off.normalized * d + toSun * ringZ;
                 }
 
                 // 1.3.0: tilt each mirror so its face bisects the Sun and the body (it bounces sunlight down onto it)

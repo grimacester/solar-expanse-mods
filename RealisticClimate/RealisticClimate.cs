@@ -56,13 +56,13 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.2.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.2.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<string> Model, GiantPlanets, Pairs, LandAlbedo, DarkIce, Clouds, Sulfuric, Haze;
         internal static ConfigEntry<double> Broadening, GiantMinAtm, GiantOpacity, GiantOpacityTempExp, LogChangeK, OceanAlbedo, IceAlbedo, MethaneBoilingK;
-        internal static ConfigEntry<bool> LogTemps, GiantsKeepGases, GiantsThaw, RealBoiling, CriticalPoint, DynamicAlbedo;
+        internal static ConfigEntry<bool> LogTemps, GiantsKeepGases, GiantsThaw, RealBoiling, CriticalPoint, DynamicAlbedo, SaturationNow;
         internal static readonly Dictionary<string, ConfigEntry<string>> GasEntries = new Dictionary<string, ConfigEntry<string>>();
         internal static bool Realistic => string.Equals(Model.Value, "Realistic", StringComparison.OrdinalIgnoreCase);
 
@@ -140,6 +140,11 @@ namespace RealisticClimate
                 "Realistic model: a gas above its critical temperature cannot be liquid or ice at any pressure " +
                 "(H2 33 K, N2 126 K, Ar 151 K, O2 155 K, CH4 191 K, CO2 304 K, water 647 K). The game condenses any gas above " +
                 "its saturation pressure.");
+            SaturationNow = Config.Bind("Phases", "SaturationFollowsTemperature", true,
+                "Realistic model: each gas's saturation pressure follows the current temperature at once. The game lets the stored " +
+                "value move only 10% per climate update (about a month), so after a big change (switching to this model, mirrors, " +
+                "shades) rain and evaporation wait for years: Luna, cooled from 296 C to 34 C, would hold its excess water vapour " +
+                "about 7 more years. The speed at which vapour then rains out or evaporates is still the game's.");
             LogTemps = Config.Bind("Debug", "LogTemperatures", true,
                 "Write each body's temperature (this mod's and the game's) to the BepInEx log after loading and whenever it " +
                 "moves by more than LogChangeK.");
@@ -165,7 +170,7 @@ namespace RealisticClimate
             catch (Exception e) { Log.LogError("UpdateDepositStates hook failed: " + e); }
             Log.LogInfo("Realistic Climate 1.2.0: " + ok + "/2 hooks; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
-                "; critical temperatures " + CriticalPoint.Value);
+                "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value);
         }
 
         static string GasNote(string id)
@@ -200,6 +205,7 @@ namespace RealisticClimate
         static readonly Dictionary<ObjectInfo, double> refAlbedo = new Dictionary<ObjectInfo, double>();
         static readonly Dictionary<ObjectInfo, string> keys = new Dictionary<ObjectInfo, string>();
         static readonly HashSet<ObjectInfo> giantLogged = new HashSet<ObjectInfo>(), thawLogged = new HashSet<ObjectInfo>();
+        static readonly HashSet<string> satLogged = new HashSet<string>();
         static readonly HashSet<string> errors = new HashSet<string>();
 
         // by resource id: molar mass g/mol, Rayleigh cross-section relative to air, critical temperature K
@@ -645,6 +651,7 @@ namespace RealisticClimate
                     }
                     if (hot.Count > 0) { Force(__instance, hot); __state = hot; }
                 }
+                if (Plugin.SaturationNow.Value) Resync(__instance, objectInfo, __state);
                 return true;
             }
             catch (Exception e)
@@ -652,6 +659,32 @@ namespace RealisticClimate
                 string key = "dep" + e.GetType().Name + e.Message;
                 if (errors.Count < 20 && errors.Add(key)) Plugin.Log.LogError("condensation check for " + SafeName(objectInfo) + " left to the game: " + e);
                 return true;
+            }
+        }
+
+        // 1.2.1: set each stored saturation pressure to the game's own target for the current temperature
+        // (p_sat = earthPressure exp(-L/R (1/T - 1/Tb)), the formula UpdateDepositStates clamps toward by 10% per update).
+        static void Resync(TerraformationConfig.HabitabilityParametersNew hp, ObjectInfo o, List<ResourceDefinition> skip)
+        {
+            var d = hp.saturationPressureForBoilingOld;
+            if (d == null || d.Count == 0) return;
+            var ts = AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.temperature;
+            double T = hp.temperature - ts.minKelwin, p0 = ts.earthPressure;
+            if (!(T > 1) || !(p0 > 0)) return;
+            foreach (var r in d.Keys.ToList())
+            {
+                if (r == null || (skip != null && skip.Contains(r))) continue;
+                var info = r.TerraformationInfo;
+                double L = info.vaporizationLatentHeat, Tb = info.baseTemperatureBoiling;
+                if (!(L > 0) || !(Tb > 0)) continue;
+                double want = p0 * Math.Exp(-L / 8.314 * (1 / T - 1 / Tb)), old = d[r];
+                if (double.IsNaN(want) || double.IsInfinity(want)) continue;
+                if (old > want * 1.25 || old < want / 1.25)
+                {
+                    d[r] = want;
+                    if (satLogged.Add(SafeName(o) + "/" + ResId(r)))
+                        Plugin.Log.LogInfo(string.Format("{0}: {1} saturation pressure {2:G3} -> {3:G3} atm (now matches {4:0.0} C)", SafeName(o), ResId(r), old, want, T + ts.minKelwin));
+                }
             }
         }
 
