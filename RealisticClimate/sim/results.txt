@@ -140,20 +140,20 @@ TITAN: no mirrors, methane removed                    -190 C | P 0.84 atm | A 0.
 TITAN: no mirrors, +5 Mt CO2                          -187 C | P 0.86 atm | A 0.20 | clouds 0% ice 99%  haze 1.00 CH4 gas 0.22 Mt
 
 ## 10. Shades and mirrors needed on the NASA save (air as it is now)
-VENUS: shade = 0.415% each; now 6.6% = 16.0 shades, 61 C
-   -10 C: 155 shades (64%) -> -11 C, A 0.38, clouds 0%, ice 0%
-   0 C: 141 shades (59%) -> -1 C, A 0.38, clouds 0%, ice 0%
-   15 C: 117 shades (49%) -> 15 C, A 0.38, clouds 0%, ice 0%
-   25 C: 98 shades (41%) -> 25 C, A 0.38, clouds 0%, ice 0%
-MARS: mirror = 1.316% each; now 0.0% = 0.0 mirrors, -54 C
-   -10 C: 65 mirrors (86%) -> -10 C, A 0.40, clouds 59%, ice 7%
-   0 C: 77 mirrors (101%) -> 0 C, A 0.40, clouds 66%, ice 3%
-   15 C: 96 mirrors (126%) -> 16 C, A 0.41, clouds 73%, ice 0%
-   25 C: 109 mirrors (143%) -> 25 C, A 0.41, clouds 76%, ice 0%
-TITAN: mirror = 2.280% each; now 0.0% = 0.0 mirrors, -187 C
-   -10 C: 2210 mirrors (5039%) -> -10 C, A 0.23, clouds 67%, ice 42%
-   0 C: 2365 mirrors (5393%) -> 0 C, A 0.22, clouds 72%, ice 0%
-   15 C: 2719 mirrors (6200%) -> 15 C, A 0.22, clouds 77%, ice 0%
-   25 C: 2967 mirrors (6766%) -> 25 C, A 0.22, clouds 79%, ice 0%
+VENUS: shade = 0.831% each; now 6.6% = 8.0 shades, 61 C
+   -10 C: 78 shades (65%) -> -11 C, A 0.38, clouds 0%, ice 0%
+   0 C: 71 shades (59%) -> -1 C, A 0.38, clouds 0%, ice 0%
+   15 C: 59 shades (49%) -> 14 C, A 0.38, clouds 0%, ice 0%
+   25 C: 49 shades (41%) -> 25 C, A 0.38, clouds 0%, ice 0%
+MARS: mirror = 2.631% each; now 0.0% = 0.0 mirrors, -54 C
+   -10 C: 33 mirrors (87%) -> -9 C, A 0.40, clouds 60%, ice 7%
+   0 C: 39 mirrors (103%) -> 1 C, A 0.40, clouds 66%, ice 3%
+   15 C: 48 mirrors (126%) -> 16 C, A 0.41, clouds 73%, ice 0%
+   25 C: 55 mirrors (145%) -> 26 C, A 0.41, clouds 76%, ice 0%
+TITAN: mirror = 4.561% each; now 0.0% = 0.0 mirrors, -187 C
+   -10 C: 1105 mirrors (5039%) -> -10 C, A 0.23, clouds 67%, ice 42%
+   0 C: 1183 mirrors (5395%) -> 0 C, A 0.22, clouds 72%, ice 0%
+   15 C: 1360 mirrors (6202%) -> 15 C, A 0.22, clouds 77%, ice 0%
+   25 C: 1484 mirrors (6768%) -> 25 C, A 0.22, clouds 79%, ice 0%
 
 RMS error, bodies with air: 4.9 K  (VENUS +0, EARTH -0, MARS +2, JUPITER +0, SATURN -0, TITAN +1, URANUS -1, NEPTUNE +1, TRITON -9, PLUTO -12)

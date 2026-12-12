@@ -13,6 +13,9 @@
 // 1.2.0: true size. Each model is scaled so its largest dimension is ShadeSizeKm / MirrorSizeKm at the scale the
 // body is drawn (body collider radius in world units / body radius in km), rechecked every 2 s.
 // 1.3.0: mirrors in one ring on the terminator, each tilted so its face bisects the Sun and body directions.
+// 1.3.9: shades and mirrors twice the area (Realistic Mirrors and Shades 1.3.0 doubles their strength): shade 978 km
+// square, mirror 1103 km. A mirror ring too small for its mirrors moves out until they fit side by side; a shade block
+// whose shades would sit more than 12 deg apart moves out from the body until they fit.
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -30,7 +33,7 @@ using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
 
 namespace MirrorStationKeeping
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.3.8")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorstationkeeping", "Mirror Station Keeping", "1.3.9")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -76,19 +79,19 @@ namespace MirrorStationKeeping
             VisualOrbitSeconds = Config.Bind("Orbit", "VisualOrbitSeconds", 60f, "Real seconds per orbit when OrbitClock = Visual.");
             BodyRadiusPick = Config.Bind("Size", "BodyRadiusPick", "Largest",
                 "Which of the planet's drawn meshes sets its on-screen size: Largest (default; aurora meshes skipped) or Smallest planet-sized one. Radius comes from the mesh itself, not its turned bounding box.");
-            FixedShadeUnits = Config.Bind("Size", "FixedShadeUnits", 1.03f,
-                "Drawn width of every shade in game units, the same at every body (1.03 = 691 km at Venus's drawing scale). 0 = scale to each body's true size (ShadeSizeKm).");
+            FixedShadeUnits = Config.Bind("Size", "FixedShadeUnits", 1.457f,
+                "Drawn width of every shade in game units, the same at every body (1.457 = 978 km at Venus's drawing scale). 0 = scale to each body's true size (ShadeSizeKm).");
             TrueSize = Config.Bind("Size", "TrueSize", true,
                 "Draw each shade and mirror at its real size next to its body (the game draws them at a fixed share of the body, so they look huge at small moons).");
-            ShadeSizeKm = Config.Bind("Size", "ShadeSizeKm", 691f, "Side of one shade, km. The shade model is a square: 691 km gives 478,000 km2, the same area as "
+            ShadeSizeKm = Config.Bind("Size", "ShadeSizeKm", 978f, "Side of one shade, km. The shade model is a square: 978 km gives 956,000 km2, the same area as "
                 + "Mirror Readout's realistic 780 km disc, so what you see blocks what the physics blocks (1.3.0-1.3.5 measured the corner-to-corner box, so shades were drawn at half this area).");
-            MirrorSizeKm = Config.Bind("Size", "MirrorSizeKm", 780f, "Width of one mirror, km (Mirror Readout's realistic mirrors: ~780 km).");
+            MirrorSizeKm = Config.Bind("Size", "MirrorSizeKm", 1103f, "Width of one mirror, km (Realistic Mirrors and Shades: 956,000 km2, ~1103 km across).");
             var h = new Harmony("com.grimacester.solarexpanse.mirrorstationkeeping");
             int ok = 0;
             ok += Try(h, "hold", () => h.CreateClassProcessor(typeof(HoldPatch)).Patch());
             ok += Try(h, "extra models", () => h.CreateClassProcessor(typeof(ExtraModelsPatch)).Patch());
             ok += Try(h, "model lookup", () => h.CreateClassProcessor(typeof(LookupPatch)).Patch());
-            Log.LogInfo("Mirror Station Keeping 1.3.8: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
+            Log.LogInfo("Mirror Station Keeping 1.3.9: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
                 + " at " + MirrorAngle.Value + " deg, one model per unit " + OnePerUnit.Value + " (max " + MaxModels.Value + ")"
                 + (MirrorRing.Value ? ", mirrors in a terminator ring" : "") + (MirrorFaceSun.Value ? ", tilted to the Sun" : "") + (ShadeFaceSun.Value ? ", shades square to the Sun" : "") + ", mirrors at " + MirrorOrbitRadii.Value + " radii" + (MirrorOrbit.Value ? " orbiting (" + OrbitClock.Value + " clock)" : "") + ", shades at " + ShadeDistanceRadii.Value + " radii" + (TrueSize.Value ? ", true size: shades " + ShadeSizeKm.Value + " km, mirrors " + MirrorSizeKm.Value + " km" : ""));
         }
@@ -262,6 +265,16 @@ namespace MirrorStationKeeping
         }
 
         // Angular size of one model seen from the body's centre, in radians.
+        // 1.3.9: mirror ring distance in body radii: the configured one, or farther if the mirrors would not fit side by side
+        static float RingRadii(SpawnPoinObjectOnOrbit sp, float visR, int count, float now)
+        {
+            float r = Plugin.MirrorOrbitRadii.Value > 0f ? Plugin.MirrorOrbitRadii.Value : (visR > 0f ? now / visR : 0f);
+            if (visR <= 0f || count < 2) return r;
+            float need = count * LocalSize(sp.Spawn) * Mathf.Max(1f, Plugin.Spacing.Value) / (2f * Mathf.PI * visR);
+            return Mathf.Max(r, need);
+        }
+        const float MaxShadeStep = 12f * Mathf.Deg2Rad;
+
         static float ModelAngle(SpawnPoinObjectOnOrbit sp, float dist)
         {
             float size = LocalSize(sp.Spawn) * (KindOf(sp) == Kind.Shade ? ShadeSide : 1f);   // 1.3.6: square side, not the diamond's box
@@ -416,7 +429,7 @@ namespace MirrorStationKeeping
             float wantKm = k == Kind.Shade ? Plugin.ShadeSizeKm.Value : Plugin.MirrorSizeKm.Value;
             float want = visR > 0f ? (float)(wantKm * visR / realKm) : 0f;
             // 1.3.7: every shade the same drawn size at every body, not scaled to the body (the game draws planets at
-            // different km per unit: Venus 1.49 units per 1000 km, Mercury ~3). FixedShadeUnits 1.03 = 691 km at Venus's scale.
+            // different km per unit: Venus 1.49 units per 1000 km, Mercury ~3). FixedShadeUnits 1.457 = 978 km at Venus's scale.
             if (k == Kind.Shade && Plugin.FixedShadeUnits.Value > 0f) { want = Plugin.FixedShadeUnits.Value; if (visR <= 0f) visR = 1f; }
             if (diagSizes.Add(parent.GetInstanceID()))
                 Plugin.Log.LogInfo(string.Format("True size at {0}: body {1} radius {2:0} km, drawn radius {3:0.####} (renderer '{4}' {5:0.####}, collider {6:0.####}), model {7:0.####} -> {8:0.####}",
@@ -539,7 +552,7 @@ namespace MirrorStationKeeping
                     if (Plugin.MirrorOrbit.Value && bodyInfo.TryGetValue(parent.GetInstanceID(), out ob))
                     {
                         // 1.3.2: dawn-dusk polar orbit, the ring turns along the day/night line
-                        double rKm = ob.realKm * (Plugin.MirrorOrbitRadii.Value > 0f ? Plugin.MirrorOrbitRadii.Value : radial.magnitude / ob.visR);
+                        double rKm = ob.realKm * RingRadii(__instance, ob.visR, g.members.Count, radial.magnitude);
                         double per;
                         ang += OrbitPhase(ob, rKm, out per);
                         if (orbitLogged.Add(parent.GetInstanceID()))
@@ -557,6 +570,16 @@ namespace MirrorStationKeeping
                 // 1.3.2: distance from the body, in body radii (0 = the game's own)
                 float radii = k == Kind.Mirror ? Plugin.MirrorOrbitRadii.Value : Plugin.ShadeDistanceRadii.Value;
                 BodyInfo db;
+                if (bodyInfo.TryGetValue(parent.GetInstanceID(), out db) && db.visR > 0f)
+                {
+                    // 1.3.9: room for the bigger models
+                    if (ring) radii = RingRadii(__instance, db.visR, g.members.Count, radial.magnitude);
+                    else if (k == Kind.Shade && radii > 0f)
+                    {
+                        float sz = LocalSize(__instance.Spawn) * ShadeSide * Mathf.Max(0.5f, Plugin.Spacing.Value);
+                        radii = Mathf.Max(radii, sz / (MaxShadeStep * db.visR));
+                    }
+                }
                 if (radii > 0f && bodyInfo.TryGetValue(parent.GetInstanceID(), out db))
                 {
                     Vector3 off = spawn.position - center;

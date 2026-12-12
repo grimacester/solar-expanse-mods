@@ -8,6 +8,7 @@
 // HabitabilityClass::mirrorsAndShadesInfluenceEstimationIterationsCount passes of
 // HabitabilityParametersNew::UpdateTemperature on a copy of the target's parameters. "Without" is done by
 // setting this target's allocatedCount to 0 for the calculation, then putting it back.
+// 1.3.0: mirrors and shades twice the area (twice the strength): 950,000 / 956,000 km2.
 // 1.2.1: published as "Realistic Mirrors and Shades" (plugin id and cfg file unchanged); Physics.Model default Realistic. Label is just "Temperature Change For <target>"; "5x, +6% sun  ~2°C" in the value column; the primary row is dropped when it has 0 mirrors and other targets have some.
 // 1.2.0: realistic shades (fixed area out of the body's disc). 1.1.0: optional realistic mirror physics (cfg Physics.Model = Realistic, default Game): see class Physics.
 using System;
@@ -27,7 +28,7 @@ using UnityEngine;
 
 namespace MirrorReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.2.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.3.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -42,11 +43,11 @@ namespace MirrorReadout
                 "reflects spreads at the Sun's apparent width, the part that hits the target is shared over the target's " +
                 "disc. Mirrors near their target deliver all their power (small bodies warm more); far mirrors (Mercury " +
                 "aimed at Jupiter's moons) deliver almost nothing.");
-            AreaKm2 = Config.Bind("Physics", "MirrorAreaKm2", 475000.0,
-                "Realistic model: reflecting area of one mirror, km2. 475000 (~780 km across) makes one mirror orbiting " +
-                "Europa give +6.2% sunlight, what one Mercury mirror gives Europa in the game's model.");
-            ShadeAreaKm2 = Config.Bind("Physics", "ShadeAreaKm2", 478000.0,
-                "Realistic model: blocking area of one shade, km2 (478000 = 780 km across). Each working shade blocks this " +
+            AreaKm2 = Config.Bind("Physics", "MirrorAreaKm2", 950000.0,
+                "Realistic model: reflecting area of one mirror, km2. 950000 (~1100 km across) makes one mirror orbiting " +
+                "Europa give +12% sunlight, twice what one Mercury mirror gives Europa in the game's model (1.2: 475000).");
+            ShadeAreaKm2 = Config.Bind("Physics", "ShadeAreaKm2", 956000.0,
+                "Realistic model: blocking area of one shade, km2 (956000 = a 978 km square; 1.2: 478000). Each working shade blocks this " +
                 "area out of its body's sunlit disc (pi R^2), so small bodies need fewer shades. Game rule: a flat 0.6% each.");
             var h = new Harmony("com.grimacester.solarexpanse.mirrorreadout");
             int ok = 0;
@@ -64,7 +65,7 @@ namespace MirrorReadout
                 ok++;
             }
             catch (Exception e) { Log.LogError("GetFinalStrengthForObject hook failed: " + e.Message); }
-            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.2.1: " + ok + "/2 hooks; mirror model " + Model.Value +
+            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.3.0: " + ok + "/2 hooks; mirror model " + Model.Value +
                 (Physics.Realistic ? ", " + AreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per mirror, " + ShadeAreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per shade" : ""));
         }
     }

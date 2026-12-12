@@ -57,7 +57,7 @@ module.exports = function (M, prm, BODIES, h) {
   opt('TITAN', 'no mirrors, methane removed', () => ({ mult: { fuel: 0 } }));
   opt('TITAN', 'no mirrors, +5 Mt CO2', () => ({ add: { co2: 5e6 } }));
 
-  // ## 10. Items needed (Realistic Mirrors and Shades: 478,000 km2 per shade out of pi R^2; 475,000 km2 per mirror in the target system)
+  // ## 10. Items needed (Realistic Mirrors and Shades: 956,000 km2 per shade out of pi R^2; 950,000 km2 per mirror in the target system)
   log("\n## 10. Shades and mirrors needed on the NASA save (air as it is now)");
   const tempOf = (name, mir, sh) => {
     const g = body(nasa, name);
@@ -67,7 +67,7 @@ module.exports = function (M, prm, BODIES, h) {
   };
   const per = name => 1 / (Math.PI * Math.pow(BODIES.find(x => x.name === name).R, 2));
   for (const [name, kind] of [["VENUS", "shade"], ["MARS", "mirror"], ["TITAN", "mirror"]]) {
-    const g = body(nasa, name), k = (kind === "shade" ? 478000 : 475000) * per(name);
+    const g = body(nasa, name), k = (kind === "shade" ? 956000 : 950000) * per(name);
     const now = kind === "shade" ? (g.s.sh || 0) : (g.s.mir || 0);
     const at = n => kind === "shade" ? tempOf(name, g.s.mir || 0, Math.min(0.99, n * k)) : tempOf(name, n * k, g.s.sh || 0);
     log(name + ": " + kind + " = " + (k * 100).toFixed(3) + "% each; now " + (now * 100).toFixed(1) + "% = " + (now / k).toFixed(1) + " " + kind + "s, " + C(at(now / k).T).trim());
