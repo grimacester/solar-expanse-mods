@@ -33,63 +33,110 @@ PLUTO      saved  -241 C  recomputed  -241 C  tau 1.06e-11
 
 ## 3. Realistic model on REAL air (game albedo, gravity, sunlight)
 Body       Real     Realistic  Game model  tau parts (Realistic)
-MERCURY      167 C    164 C      164 C     
-VENUS        464 C    459 C      396 C     co2 1.3e+2, nitrogen 6.4
-EARTH         15 C     15 C       62 C     nitrogen 0.016, co2 0.25, water 0.55 stable: Realistic 15 C | Game 63 C
-LUNA         -20 C     -3 C       -3 C     
-MARS         -63 C    -60 C      -62 C     co2 0.081 stable: Realistic -60 C | Game -62 C / 6 C / 62 C
-CERES       -105 C   -108 C     -108 C     
-JUPITER     -108 C   -108 C     4381 C     giant 2.8
-IO          -163 C   -178 C     -178 C     
-EUROPA      -171 C   -181 C     -181 C     
-GANYMEDE    -163 C   -167 C     -167 C     
-CALLISTO    -139 C   -158 C     -158 C     
-SATURN      -139 C   -139 C     2290 C     giant 4.1
-TITAN       -179 C   -180 C      -16 C     nitrogen 0.29, fuel 0.30 stable: Realistic -180 C | Game -16 C
-ENCELADUS   -198 C   -222 C     -222 C     
-URANUS      -197 C   -198 C     1802 C     giant 2.1
-NEPTUNE     -201 C   -200 C      858 C     giant 1.7
-TRITON      -235 C   -245 C     -245 C     
-PLUTO       -229 C   -241 C     -241 C     
+MERCURY      167 C    164 C      164 C     A 0.09 | 
+VENUS        464 C    464 C      396 C     A 0.76 | co2 1.4e+2, nitrogen 5.9
+EARTH         15 C     15 C       62 C     A 0.29 | nitrogen 0.028, oxygen 0.0019, co2 0.20, water 0.35, clouds 0.24 stable: Realistic 15 C | Game 63 C
+LUNA         -20 C     -3 C       -3 C     A 0.11 | 
+MARS         -63 C    -61 C      -62 C     A 0.25 | co2 0.065, clouds 0.0064 stable: Realistic -61 C | Game -62 C / 6 C / 62 C
+CERES       -105 C   -108 C     -108 C     A 0.04 | 
+JUPITER     -108 C   -108 C     4381 C     A 0.34 | giant 2.8
+IO          -163 C   -178 C     -178 C     A 0.63 | 
+EUROPA      -171 C   -181 C     -181 C     A 0.67 | 
+GANYMEDE    -163 C   -167 C     -167 C     A 0.43 | 
+CALLISTO    -139 C   -158 C     -158 C     A 0.20 | 
+SATURN      -139 C   -139 C     2290 C     A 0.34 | giant 4.1
+TITAN       -179 C   -178 C      -16 C     A 0.21 | nitrogen 1.0, fuel 0.73 stable: Realistic -178 C | Game -16 C
+ENCELADUS   -198 C   -222 C     -222 C     A 0.90 | 
+URANUS      -197 C   -198 C     1802 C     A 0.30 | giant 2.1
+NEPTUNE     -201 C   -200 C      858 C     A 0.29 | giant 1.7
+TRITON      -235 C   -245 C     -245 C     A 0.90 | 
+PLUTO       -229 C   -241 C     -241 C     A 0.72 | 
 
 ## 4. Realistic model on the NEW GAME air (Roscosmos 2021-01-04), water vapour allowed to settle
-Body       Real     Saved    Realistic  vapour kPa  stable points (Realistic)
-VENUS        464 C    395 C    465 C    -           
-EARTH         15 C     13 C     13 C    0.76        13 C
-MARS         -63 C    -60 C    -60 C    0.00054     -60 C
-JUPITER     -108 C   4381 C   -108 C    4.5e+2      
-SATURN      -139 C   2290 C   -139 C    2.0e+4      
-TITAN       -179 C    104 C   -180 C    8.0e-20     -180 C
-URANUS      -197 C   1802 C   -198 C    -           
-NEPTUNE     -201 C    859 C   -200 C    0.000019    
-PLUTO       -229 C   -241 C   -241 C    8.4e-23     -241 C
+Body       Real     Saved    Realistic  vapour kPa  stable points      albedo and surface
+VENUS        464 C    395 C    470 C    -           470 C              A 0.76 (game 0.76) clouds 0% ice 0% ocean 0% sulfuric deck R 0.87 P 92.2
+EARTH         15 C     13 C     13 C    0.74        13 C               A 0.29 (game 0.29) clouds 66% ice 11% ocean 71% P 0.998
+MARS         -63 C    -60 C    -61 C    0.00051     -61 C              A 0.25 (game 0.25) clouds 11% ice 3% ocean 0% P 0.00542
+JUPITER     -108 C   4381 C   -108 C    4.5e+2                         A 0.34 (game 0.34)  
+SATURN      -139 C   2290 C   -139 C    2.0e+4                         A 0.34 (game 0.34)  
+TITAN       -179 C    104 C   -179 C    2.0e-19     -178 C             A 0.21 (game 0.21) clouds 0% ice 100% ocean 0% haze 1.00 P 1.29
+URANUS      -197 C   1802 C   -198 C    -                              A 0.30 (game 0.3)  
+NEPTUNE     -201 C    859 C   -200 C    0.000019                       A 0.29 (game 0.29)  
+PLUTO       -229 C   -241 C   -241 C    -           -241 C             A 0.72 (game 0.72) clouds 0% ice 0% ocean 0% P 0.00000534
 
 ## 5. Earth tests (Realistic | Game), water vapour settles
 today (415 ppm)                       15 C |    62 C
-CO2 doubled (830 ppm)                 17 C |    63 C
-CO2 x4 (1660 ppm)                     19 C |    63 C
-CO2 1% (10000 ppm)                    24 C |    11 C
+CO2 doubled (830 ppm)                 18 C |    63 C
+CO2 x4 (1660 ppm)                     20 C |    63 C
+CO2 1% (10000 ppm)                    26 C |    11 C
 pre-industrial (280 ppm)              13 C |    62 C
-sunlight +10%                         27 C |    63 C
-sunlight +25%                         44 C |    64 C
-sunlight -10%                          1 C |    11 C
-CO2-doubling warming (Realistic): 2.18 K (real-world estimate 2-4.5 K)
-fixed points Realistic: 15 C stable, 148 C unstable
+sunlight +10%                         32 C |    63 C
+sunlight +25%                         54 C |    64 C
+sunlight -10%                         -8 C |    11 C
+sunlight -15%                        -32 C |     9 C
+sunlight -20%                        -36 C |     8 C
+today, starting frozen (-43 C)        15 C (snowball stays?)
+CO2-doubling warming (Realistic): 2.90 K (real-world estimate 2-4.5 K)
+fixed points Realistic: 15 C stable, 152 C unstable
 fixed points Game:      63 C stable, 159 C unstable
 
-## 6. Frank's NASA 2199-08-19 save under Realistic (where each body would settle)
-Body       Real     Saved    Realistic  vapour kPa  stable points (Realistic)
-MERCURY      167 C    133 C    133 C    -           
-VENUS        464 C     62 C     -3 C    -           
-EARTH         15 C     62 C     24 C    1.6         24 C
-LUNA         -20 C    294 C     55 C    11          55 C
-MARS         -63 C     88 C    -41 C    0.0057      -41 C
-CERES       -105 C   -108 C   -108 C    1.7e-7      -107 C / 158 C
-JUPITER     -108 C    135 C   -108 C    4.2         
-SATURN      -139 C    -33 C   -139 C    -           
-TITAN       -179 C     60 C   -183 C    1.5e-20     -182 C
-URANUS      -197 C   -153 C   -198 C    0.000011    
-NEPTUNE     -201 C   -227 C   -200 C    0.0000083   
-PLUTO       -229 C   -241 C   -241 C    8.5e-23     -241 C
+## 6. Frank's NASA save under Realistic (where each body would settle)
+Body       Real     Saved    Realistic  vapour kPa  stable points      albedo and surface
+MERCURY      167 C    126 C    125 C    -           126 C              A 0.09 (game 0.09) clouds 0% ice 0% ocean 0% P 0.00709
+VENUS        464 C     60 C     61 C    -           61 C               A 0.38 (game 0.76) clouds 0% ice 0% ocean 0% sulfuric deck R 0.23 P 3.91
+EARTH         15 C     62 C     26 C    1.9         26 C               A 0.28 (game 0.29) clouds 72% ice 0% ocean 73% P 1.07
+LUNA         -20 C    296 C     22 C    1.5         22 C               A 0.39 (game 0.11) clouds 78% ice 0% ocean 17% P 0.378
+MARS         -63 C     87 C    -54 C    0.0013      -54 C              A 0.36 (game 0.25) clouds 16% ice 17% ocean 0% P 0.843
+CERES       -105 C   -108 C   -108 C    1.7e-7      -108 C             A 0.04 (game 0.04) clouds 1% ice 0% ocean 0% P 2.09e-7
+JUPITER     -108 C    134 C   -108 C    4.2                            A 0.34 (game 0.34)  
+SATURN      -139 C    -34 C   -139 C    -                              A 0.34 (game 0.34)  
+TITAN       -179 C     58 C   -187 C    4.8e-22     -187 C             A 0.20 (game 0.21) clouds 0% ice 99% ocean 0% haze 1.00 P 0.861
+URANUS      -197 C   -154 C   -198 C    0.000011                       A 0.30 (game 0.3)  
+NEPTUNE     -201 C   -227 C   -200 C    0.0000081                      A 0.29 (game 0.29)  
+PLUTO       -229 C   -241 C   -241 C    -           -241 C             A 0.72 (game 0.72) clouds 0% ice 0% ocean 0% P 0.00000573
 
-RMS error, bodies with air: 5.1 K  (VENUS -5, EARTH -0, MARS +3, JUPITER +0, SATURN -0, TITAN -1, URANUS -1, NEPTUNE +1, TRITON -9, PLUTO -12)
+## 7. Earth feedbacks (CO2 415 -> 830 ppm)
+warming per CO2 doubling: full 2.90 K | albedo held fixed 2.24 K (real-world: 3 K, likely 2.5-4 K)
+Earth today: albedo 0.290 | clouds 67%, ice 8.7%, ocean 71%, cloud infrared tau 0.24
+
+## 8. Titan (real air 1.45 atm, 4.9% CH4; T fixed composition)
+real Titan                                    -178 C | A 0.21 haze share 0.63 | tau 1.75 (nitrogen 1.02, fuel 0.73)
+haze removed (methane kept)                   -168 C | A 0.21 haze share 0.00 | tau 1.75 (nitrogen 1.02, fuel 0.73)
+no methane (so no haze, no H2)                -186 C | A 0.41 haze share 0.00 | tau 0.65 (nitrogen 0.65)
+methane x2 (9.8%)                             -173 C | A 0.21 haze share 0.64 | tau 2.48 (nitrogen 1.34, fuel 1.13)
+new-game Titan fixed points: -178 C stable
+new game inventory, methane rains out         -178 C | P 1.295 atm, CH4 in air 0.61 of 2.85 Mt, A 0.21
+
+## 9. Terraforming options on the NASA save (Realistic, settled)
+(Venus now: shades 6.6%, 3.91 atm)
+VENUS: shades 0%, CO2 x0.5                              62 C | P 2.11 atm | A 0.31 | clouds 0% ice 0% sulfuric R 0.15  
+VENUS: shades 0%, CO2 x1                                67 C | P 3.91 atm | A 0.38 | clouds 0% ice 0% sulfuric R 0.23  
+VENUS: shades 0%, CO2 x2                                80 C | P 7.52 atm | A 0.48 | clouds 0% ice 0% sulfuric R 0.36  
+VENUS: shades as now, CO2 x0.5                          57 C | P 2.11 atm | A 0.31 | clouds 0% ice 0% sulfuric R 0.15  
+VENUS: shades as now, CO2 x1                            61 C | P 3.91 atm | A 0.38 | clouds 0% ice 0% sulfuric R 0.23  
+VENUS: shades as now, CO2 x2                            74 C | P 7.52 atm | A 0.48 | clouds 0% ice 0% sulfuric R 0.36  
+VENUS: shades 15%, CO2 x0.5                             49 C | P 2.11 atm | A 0.31 | clouds 0% ice 0% sulfuric R 0.15  
+VENUS: shades 15%, CO2 x1                               53 C | P 3.91 atm | A 0.38 | clouds 0% ice 0% sulfuric R 0.23  
+VENUS: shades 15%, CO2 x2                               66 C | P 7.52 atm | A 0.48 | clouds 0% ice 0% sulfuric R 0.36  
+VENUS: shades 30%, CO2 x0.5                             34 C | P 2.11 atm | A 0.31 | clouds 0% ice 0% sulfuric R 0.15  
+VENUS: shades 30%, CO2 x1                               38 C | P 3.91 atm | A 0.38 | clouds 0% ice 0% sulfuric R 0.23  
+VENUS: shades 30%, CO2 x2                               50 C | P 7.52 atm | A 0.48 | clouds 0% ice 0% sulfuric R 0.36  
+VENUS: shades 50%, CO2 x0.5                              9 C | P 2.11 atm | A 0.31 | clouds 0% ice 0% sulfuric R 0.15  
+VENUS: shades 50%, CO2 x1                               13 C | P 3.91 atm | A 0.38 | clouds 0% ice 0% sulfuric R 0.23  
+VENUS: shades 50%, CO2 x2                               24 C | P 7.52 atm | A 0.48 | clouds 0% ice 0% sulfuric R 0.36  
+MARS: mirrors +0%                                      -54 C | P 0.84 atm | A 0.36 | clouds 16% ice 17%   
+MARS: mirrors +30%                                     -39 C | P 0.84 atm | A 0.38 | clouds 30% ice 17%   
+MARS: mirrors +50%                                     -30 C | P 0.84 atm | A 0.39 | clouds 40% ice 17%   
+MARS: mirrors +70%                                     -20 C | P 0.84 atm | A 0.40 | clouds 50% ice 17%   
+MARS: mirrors +100%                                     -1 C | P 0.84 atm | A 0.40 | clouds 65% ice 3%   
+MARS: mirrors +50%, CO2 x2                             -27 C | P 1.23 atm | A 0.41 | clouds 43% ice 17%   
+TITAN: mirrors +0%                                    -187 C | P 0.86 atm | A 0.20 | clouds 0% ice 99%  haze 1.00 CH4 gas 0.22 Mt
+TITAN: mirrors +2000%                                  -69 C | P 0.97 atm | A 0.21 | clouds 10% ice 99%  haze 1.00 CH4 gas 1.48 Mt
+TITAN: mirrors +4000%                                  -30 C | P 0.97 atm | A 0.22 | clouds 51% ice 99%  haze 1.00 CH4 gas 1.48 Mt
+TITAN: mirrors +6000%                                   11 C | P 0.97 atm | A 0.22 | clouds 76% ice 0%  haze 1.00 CH4 gas 1.48 Mt
+TITAN: mirrors +8000%                                   46 C | P 1.01 atm | A 0.23 | clouds 82% ice 0%  haze 1.00 CH4 gas 1.48 Mt
+TITAN: mirrors +4000%, +5 Mt CO2                        -4 C | P 1.38 atm | A 0.23 | clouds 71% ice 0%  haze 1.00 CH4 gas 1.48 Mt
+TITAN: no mirrors, methane removed                    -190 C | P 0.84 atm | A 0.36 | clouds 0% ice 99%   CH4 gas 0.00 Mt
+TITAN: no mirrors, +5 Mt CO2                          -187 C | P 0.86 atm | A 0.20 | clouds 0% ice 99%  haze 1.00 CH4 gas 0.22 Mt
+
+RMS error, bodies with air: 4.9 K  (VENUS +0, EARTH -0, MARS +2, JUPITER +0, SATURN -0, TITAN +1, URANUS -1, NEPTUNE +1, TRITON -9, PLUTO -12)

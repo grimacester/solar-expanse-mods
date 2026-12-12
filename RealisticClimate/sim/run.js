@@ -5,9 +5,11 @@
 const fs = require('fs'), path = require('path');
 const M = require('./model.js');
 const BODIES = require('./bodies.js');
-const prm = process.argv[2] ? JSON.parse(fs.readFileSync(process.argv[2], 'utf8')) : M.DEFAULT;
+const fitted = path.join(__dirname, 'fitted.json');
+const prm = JSON.parse(JSON.stringify(M.DEFAULT));
+{ const fz = process.argv[2] || (fs.existsSync(fitted) ? fitted : null); if (fz) { const o = JSON.parse(fs.readFileSync(fz, 'utf8')); prm.gas = o.gas; prm.pairs = o.pairs; } }
 const load = f => { const p = path.join(__dirname, 'data', f); return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : []; };
-const ros = load('ros2021.json'), ros0 = load('ros2020.json'), nasa = load('nasa2199.json');
+const ros = load('ros2021.json'), ros0 = load('ros2020.json'), nasa = load(fs.existsSync(path.join(__dirname, 'data', 'nasa2201.json')) ? 'nasa2201.json' : 'nasa2199.json');
 const C = T => (T - M.KELVIN).toFixed(0).padStart(5) + ' C';
 const pad = (s, n) => String(s).padEnd(n);
 const molFrac = (gases) => { const tot = Object.entries(gases).reduce((a, [n, m]) => a + m / (M.MOLAR[n] || 30), 0); const o = {}; for (const [n, m] of Object.entries(gases)) o[n] = (m / (M.MOLAR[n] || 30)) / tot; return o; };
@@ -17,8 +19,8 @@ function gameBody(save, bd) {
   const S = M.S0 / (bd.a * bd.a) * (1 + (s.mir || 0)) * (1 - (s.sh || 0));
   const gases = Object.assign({}, s.gas); delete gases.volatile; delete gases.metal;
   const tot = Object.values(gases).reduce((a, b) => a + b, 0);
-  const waterAvail = Object.values(s.water || {}).reduce((a, b) => a + b, 0);
-  return { s, b: { name: bd.name, S, albedo: s.alb, g: s.g, internalFlux: s.int }, gases, P: s.P, ideal: tot > 0 && s.P > 0 ? tot / s.P : null, waterAvail };
+  const waterAvail = ((s.water || {}).s0 || 0) + ((s.water || {}).s1 || 0) + ((s.water || {}).s2 || 0); // not underground
+  return { s, b: { name: bd.name, S, albedo: s.alb, g: s.g, internalFlux: s.int, R: bd.R, sw: s.sw }, gases, P: s.P, ideal: tot > 0 && s.P > 0 ? tot / s.P : null, waterAvail };
 }
 const out = [];
 const log = (...a) => out.push(a.join(' '));
@@ -53,44 +55,47 @@ for (const bd of BODIES) {
     const dry = {}; for (const [n, x] of Object.entries(bd.realAir.x)) dry[n] = x * (M.MOLAR[n] || 30);
     const k = bd.realAir.P / Object.values(dry).reduce((a, b) => a + b, 0); for (const n in dry) dry[n] *= k;
     if (bd.water) {
-      const st = M.settle('real', g.b, dry, 1, 1e9, bd.realT, prm); real = st;
-      const eq = M.equilibria('real', g.b, dry, 1, 1e9, prm).filter(e => e.stable).map(e => C(e.T).trim()).join(' / ');
-      const eqG = M.equilibria('game', g.b, dry, 1, 1e9, prm).filter(e => e.stable).map(e => C(e.T).trim()).join(' / ');
-      gameM = M.settle('game', g.b, dry, 1, 1e9, bd.realT, prm);
+      const ref = prm.refs[bd.name], W = ref ? ref.liquid + ref.solid : 0;
+      const st = M.settle('real', g.b, dry, 1, W, bd.realT, prm); real = st;
+      const eq = M.equilibria('real', g.b, dry, 1, W, prm).filter(e => e.stable).map(e => C(e.T).trim()).join(' / ');
+      const eqG = M.equilibria('game', g.b, dry, 1, W, prm).filter(e => e.stable).map(e => C(e.T).trim()).join(' / ');
+      gameM = M.settle('game', g.b, dry, 1, W, bd.realT, prm);
       note = ' stable: Realistic ' + eq + ' | Game ' + eqG;
-    } else { real = M.realTemp(g.b, dry, bd.realAir.P, prm); gameM = M.gameTemp(g.b, M.partials(dry, bd.realAir.P)); }
+    } else { const ref = prm.refs[bd.name] || {}; real = M.realTemp(g.b, dry, bd.realAir.P, prm, { T: bd.realT, liquid: ref.liquid || 0, solid: ref.solid || 0 }); gameM = M.gameTemp(g.b, M.partials(dry, bd.realAir.P)); }
   } else { real = M.realTemp(g.b, {}, 0, prm); gameM = M.gameTemp(g.b, {}); }
   score.push({ name: bd.name, err: real.T - bd.realT, atm: !!(bd.realAir || bd.giant) });
-  log(pad(bd.name, 10), pad(C(bd.realT), 8), pad(C(real.T), 10), pad(C(gameM.T), 11), Object.entries(real.parts || {}).filter(([, v]) => v > 0.001).map(([k, v]) => k + ' ' + v.toPrecision(2)).join(', ') + note);
+  log(pad(bd.name, 10), pad(C(bd.realT), 8), pad(C(real.T), 10), pad(C(gameM.T), 11), 'A ' + (real.A !== undefined ? real.A.toFixed(2) : g.b.albedo) + ' | ' + Object.entries(real.parts || {}).filter(([, v]) => v > 0.001).map(([k, v]) => k + ' ' + v.toPrecision(2)).join(', ') + note);
 }
 
 // 4. Realistic on the new game's own air, water settling
 function settleSave(save, title) {
   log('\n## ' + title);
-  log(pad('Body', 10), pad('Real', 8), pad('Saved', 8), pad('Realistic', 10), pad('vapour kPa', 11), 'stable points (Realistic)');
+  log(pad('Body', 10), pad('Real', 8), pad('Saved', 8), pad('Realistic', 10), pad('vapour kPa', 11), pad('stable points', 18), 'albedo and surface');
   for (const bd of BODIES) {
     const g = gameBody(save, bd); if (!g) continue;
     if (!(g.P > 0) && !bd.giant) continue;
     let r, eqs = '';
-    if (g.waterAvail > 0 && g.ideal && !M.isGiant(g.gases, g.P, prm, bd.name)) {
+    if (g.ideal && !M.isGiant(g.gases, g.P, prm, bd.name)) {
       const dry = Object.assign({}, g.gases); const waterNow = dry.water || 0; delete dry.water;
       r = M.settle('real', g.b, dry, g.ideal, g.waterAvail, g.s.T + M.KELVIN, prm);
       eqs = M.equilibria('real', g.b, dry, g.ideal, g.waterAvail, prm).filter(e => e.stable).map(e => C(e.T).trim()).join(' / ');
       r.pw = (M.partials(Object.assign({}, dry, { water: r.vapour }), r.P).water || 0) / 1000;
     } else { r = M.realTemp(g.b, g.gases, g.P, prm); r.pw = ((M.partials(g.gases, g.P).water) || 0) / 1000; }
-    log(pad(bd.name, 10), pad(C(bd.realT), 8), pad(C(g.s.T + M.KELVIN), 8), pad(C(r.T), 10), pad(r.pw ? r.pw.toPrecision(2) : '-', 11), eqs);
+    const al = r.al || {};
+    log(pad(bd.name, 10), pad(C(bd.realT), 8), pad(C(g.s.T + M.KELVIN), 8), pad(C(r.T), 10), pad(r.pw ? r.pw.toPrecision(2) : '-', 11), pad(eqs, 18), 'A', (r.A !== undefined ? r.A : g.b.albedo).toFixed(2) + ' (game ' + g.b.albedo + ')', al.c !== undefined ? 'clouds ' + (al.c * 100).toFixed(0) + '% ice ' + (al.fi * 100).toFixed(0) + '% ocean ' + (al.fo * 100).toFixed(0) + '%' + (al.haze > 0.01 ? ' haze ' + al.haze.toFixed(2) : '') + (al.Rs > 0.01 ? ' sulfuric deck R ' + al.Rs.toFixed(2) : '') : '', r.P ? 'P ' + r.P.toPrecision(3) : '');
   }
 }
 settleSave(ros, '4. Realistic model on the NEW GAME air (Roscosmos 2021-01-04), water vapour allowed to settle');
 
-// 5. stability tests on Earth (real air, water free to evaporate)
+// 5. stability tests on Earth (real air, the game's water: 14.6 Mt ocean, 0.46 Mt ice)
+const EW = 14.64e6 + 0.4635e6;
 log('\n## 5. Earth tests (Realistic | Game), water vapour settles');
 {
   const bd = BODIES.find(x => x.name === 'EARTH'), g = gameBody(ros, bd);
   const mk = (co2) => { const x = Object.assign({}, bd.realAir.x, { co2 }); const dry = {}; for (const [n, v] of Object.entries(x)) dry[n] = v * (M.MOLAR[n] || 30); const k = 1 / Object.values(dry).reduce((a, b) => a + b, 0); for (const n in dry) dry[n] *= k; return dry; };
   const run = (label, co2, sMul) => {
     const b = Object.assign({}, g.b, { S: g.b.S * sMul });
-    const r = M.settle('real', b, mk(co2), 1, 1e9, 288, prm), q = M.settle('game', b, mk(co2), 1, 1e9, 288, prm);
+    const r = M.settle('real', b, mk(co2), 1, EW, 288, prm), q = M.settle('game', b, mk(co2), 1, EW, 288, prm);
     log(pad(label, 34), C(r.T), '|', C(q.T));
     return r.T;
   };
@@ -102,14 +107,18 @@ log('\n## 5. Earth tests (Realistic | Game), water vapour settles');
   run('sunlight +10%', 415e-6, 1.10);
   run('sunlight +25%', 415e-6, 1.25);
   run('sunlight -10%', 415e-6, 0.90);
+  run('sunlight -15%', 415e-6, 0.85);
+  run('sunlight -20%', 415e-6, 0.80);
+  { const b = Object.assign({}, g.b, { S: g.b.S }); const r = M.settle('real', b, mk(415e-6), 1, EW, 230, prm); log(pad('today, starting frozen (-43 C)', 34), C(r.T), '(snowball stays?)'); }
   log('CO2-doubling warming (Realistic):', (t1 - t0).toFixed(2), 'K (real-world estimate 2-4.5 K)');
-  const eqR = M.equilibria('real', g.b, mk(415e-6), 1, 1e9, prm), eqG = M.equilibria('game', g.b, mk(415e-6), 1, 1e9, prm);
+  const eqR = M.equilibria('real', g.b, mk(415e-6), 1, EW, prm), eqG = M.equilibria('game', g.b, mk(415e-6), 1, EW, prm);
   log('fixed points Realistic:', eqR.map(e => C(e.T).trim() + (e.stable ? ' stable' : ' unstable')).join(', '));
   log('fixed points Game:     ', eqG.map(e => C(e.T).trim() + (e.stable ? ' stable' : ' unstable')).join(', '));
 }
 
 // 6. Frank's long save
-settleSave(nasa, "6. Frank's NASA 2199-08-19 save under Realistic (where each body would settle)");
+settleSave(nasa, "6. Frank's NASA save under Realistic (where each body would settle)");
+require('./tests.js')(M, prm, BODIES, { ros, nasa, gameBody, log, C, pad });
 
 // score
 const atm = score.filter(s => s.atm), rms = Math.sqrt(atm.reduce((a, s) => a + s.err * s.err, 0) / atm.length);
