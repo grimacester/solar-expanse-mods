@@ -4,3 +4,4 @@ tools/
 *.pdb
 bin/
 obj/
+RealisticClimate/sim/data/
