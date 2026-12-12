@@ -15,10 +15,17 @@
 //   * the B term is pressure-induced (collision) absorption: what makes Venus 464 C and Titan 94 K.
 // Giant planets (no surface) report the temperature at the 1 bar level: T_eff from sunlight plus their real
 // internal heat, and the opacity of the gas column above 1 bar.
-// Water vapour keeps the game's own evaporation rule; with these numbers it is a feedback, not a runaway.
+// Water vapour keeps the game's own evaporation rule (vapour = saturation at the mean temperature with L = 50 kJ/mol,
+// about half of real saturation at 0-30 C: Earth's air-column average humidity); with these numbers it is a
+// feedback, not a runaway. Condensation (HabitabilityParametersNew::UpdateDepositStates) is the game's, except:
+//   * giant planets skip it: their gases are mixed through a hot interior. The game compares their million-atm
+//     partial pressures with each gas's saturation pressure and freezes them out (slowly even at the game's 4000 C;
+//     at real temperatures water, methane, nitrogen and hydrogen would all freeze);
+//   * Phases.RealBoilingPoints (default on): methane boils at 111.7 K (game 88 K, so it could never rain on Titan),
+//     melts at 90.7 K, triple point 0.115 atm; CO2 sublimes at 194.7 K at 1 atm (game used its 217 K triple point).
 // A test harness in sim\ (node sim\run.js) reproduces the game's model and this one on real and in-game air.
 // Gases this mod has no numbers for keep the game's own optical depth.
-// 1.0.0: first version.
+// 1.1.0: giants keep their gases (no condensation), real boiling points for methane and CO2. 1.0.0: first version.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -34,16 +41,17 @@ using Game.Info;
 using Game.UI.Windows.Elements.ObjectInfoElements;
 using Manager;
 using ScriptableObjectScripts;
+using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.1.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<string> Model, GiantPlanets;
         internal static ConfigEntry<double> Broadening, GiantMinAtm, GiantOpacity, GiantOpacityTempExp, LogChangeK;
-        internal static ConfigEntry<bool> LogTemps;
+        internal static ConfigEntry<bool> LogTemps, GiantsKeepGases, RealBoiling;
         internal static readonly Dictionary<string, ConfigEntry<string>> GasEntries = new Dictionary<string, ConfigEntry<string>>();
         internal static bool Realistic => string.Equals(Model.Value, "Realistic", StringComparison.OrdinalIgnoreCase);
 
@@ -82,22 +90,37 @@ namespace RealisticClimate
                 "Giant planets: optical depth above the 1 bar level = GiantOpacity x (1 atm / g) x (T_eff / 100 K)^GiantOpacityTempExp. " +
                 "Fitted to the measured 1 bar temperatures of Jupiter 165 K, Saturn 134 K, Uranus 76 K, Neptune 72 K.");
             GiantOpacityTempExp = Config.Bind("Giants", "GiantOpacityTempExp", 1.69, "See GiantOpacity.");
+            GiantsKeepGases = Config.Bind("Giants", "KeepGasesMixed", true,
+                "Realistic model: giant planets skip the game's condensation step. Their gases are mixed through a hot interior; " +
+                "the 1 bar temperature would otherwise freeze out their water, methane, nitrogen and hydrogen.");
+            RealBoiling = Config.Bind("Phases", "RealBoilingPoints", true,
+                "Realistic model: methane (the game's fuel gas) boils at 111.7 K, melts at 90.7 K, triple point 0.115 atm " +
+                "(game 88 K, 65 K, 0.15 atm: it could never rain or pool on Titan); CO2 sublimes at 194.7 K at 1 atm (game 217 K). " +
+                "Only the game's condensation step reads these numbers.");
             LogTemps = Config.Bind("Debug", "LogTemperatures", true,
                 "Write each body's temperature (this mod's and the game's) to the BepInEx log after loading and whenever it " +
                 "moves by more than LogChangeK.");
             LogChangeK = Config.Bind("Debug", "LogChangeK", 5.0, "See LogTemperatures.");
-            Config.SettingChanged += (s, e) => { Climate.Reload(); };
+            Config.SettingChanged += (s, e) => { Climate.Reload(); Phases.Apply(); };
             Climate.Reload();
 
             int ok = 0;
+            var h = new Harmony("com.grimacester.solarexpanse.realisticclimate");
             try
             {
                 var m = AccessTools.Method(typeof(TerraformationConfig.HabitabilityParametersNew), "UpdateTemperature");
-                new Harmony("com.grimacester.solarexpanse.realisticclimate").Patch(m, postfix: new HarmonyMethod(typeof(Climate), "Postfix"));
+                h.Patch(m, postfix: new HarmonyMethod(typeof(Climate), "Postfix"));
                 ok++;
             }
             catch (Exception e) { Log.LogError("UpdateTemperature hook failed: " + e); }
-            Log.LogInfo("Realistic Climate 1.0.0: " + ok + "/1 hooks; model " + Model.Value);
+            try
+            {
+                var m = AccessTools.Method(typeof(TerraformationConfig.HabitabilityParametersNew), "UpdateDepositStates");
+                h.Patch(m, prefix: new HarmonyMethod(typeof(Climate), "DepositPrefix"));
+                ok++;
+            }
+            catch (Exception e) { Log.LogError("UpdateDepositStates hook failed: " + e); }
+            Log.LogInfo("Realistic Climate 1.1.0: " + ok + "/2 hooks; model " + Model.Value + "; giants keep gases " + GiantsKeepGases.Value + "; real boiling points " + RealBoiling.Value);
         }
 
         static string GasNote(string id)
@@ -121,6 +144,7 @@ namespace RealisticClimate
         static Dictionary<string, double> giants = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         static readonly Dictionary<ObjectInfo, double?> giantHeat = new Dictionary<ObjectInfo, double?>();
         static readonly Dictionary<ObjectInfo, double> lastLogged = new Dictionary<ObjectInfo, double>();
+        static readonly HashSet<ObjectInfo> giantLogged = new HashSet<ObjectInfo>();
         static readonly HashSet<string> errors = new HashSet<string>();
 
         internal static void Reload()
@@ -148,6 +172,7 @@ namespace RealisticClimate
             giants = g;
             giantHeat.Clear();
             lastLogged.Clear();
+            giantLogged.Clear();
         }
 
         // Runs after the game's UpdateTemperature, which has already summed mirrors and shades into
@@ -155,12 +180,45 @@ namespace RealisticClimate
         public static void Postfix(TerraformationConfig.HabitabilityParametersNew __instance, ObjectInfo objectInfo)
         {
             if (!Plugin.Realistic || __instance == null || objectInfo == null) return;
+            Phases.Apply();
             try { Apply(__instance, objectInfo); }
             catch (Exception e)
             {
                 string key = e.GetType().Name + e.Message;
                 if (errors.Count < 20 && errors.Add(key)) Plugin.Log.LogError("temperature for " + SafeName(objectInfo) + " left to the game: " + e);
             }
+        }
+
+        // The game's condensation step. Giant planets skip it (see the header).
+        public static bool DepositPrefix(TerraformationConfig.HabitabilityParametersNew __instance, ObjectInfo objectInfo, ref bool __result)
+        {
+            if (!Plugin.Realistic || !Plugin.GiantsKeepGases.Value || __instance == null || objectInfo == null) return true;
+            try
+            {
+                Phases.Apply();
+                double? heat = GiantHeat(objectInfo, __instance, null, __instance.pressure);
+                if (!heat.HasValue) return true;
+                if (giantLogged.Add(objectInfo)) Plugin.Log.LogInfo(SafeName(objectInfo) + ": giant planet, gases stay mixed (condensation step skipped)");
+                __result = false;
+                return false;
+            }
+            catch (Exception e)
+            {
+                string key = "dep" + e.GetType().Name + e.Message;
+                if (errors.Count < 20 && errors.Add(key)) Plugin.Log.LogError("condensation check for " + SafeName(objectInfo) + " left to the game: " + e);
+                return true;
+            }
+        }
+
+        // Gases as the game collects them: rows in the gas state, grouped by resource.
+        static List<KeyValuePair<ResourceDefinition, double>> GasRows(ObjectInfo o)
+        {
+            var gases = new List<KeyValuePair<ResourceDefinition, double>>();
+            var rows = o.ListRowResourcesData;
+            if (rows != null)
+                foreach (var grp in rows.Where(r => r != null && r.ResourceState == RowResourcesData.EResourceState.Gas && r.Value > 0 && r.ResourcesType != null).GroupBy(r => r.ResourcesType))
+                    gases.Add(new KeyValuePair<ResourceDefinition, double>(grp.Key, grp.Sum(r => r.Value)));
+            return gases;
         }
 
         static void Apply(TerraformationConfig.HabitabilityParametersNew hp, ObjectInfo o)
@@ -176,16 +234,9 @@ namespace RealisticClimate
             double absorbed = (lum + lum * hp.mirrorsStrength) * (1 - hp.shadesStrength) / (4 * Math.PI * d * d) * (1 - hp.albedo);
             double P = hp.pressure;
 
-            // Gases as the game collects them: rows in the gas state, grouped by resource; partial pressure = mole fraction x P.
-            var gases = new List<KeyValuePair<ResourceDefinition, double>>();
+            // Partial pressure = mole fraction x P, as the game computes it.
             double atmMass = o.CurrentAtmosphereMass;
-            if (atmMass > 0)
-            {
-                var rows = o.ListRowResourcesData;
-                if (rows != null)
-                    foreach (var grp in rows.Where(r => r != null && r.ResourceState == RowResourcesData.EResourceState.Gas && r.Value > 0 && r.ResourcesType != null).GroupBy(r => r.ResourcesType))
-                        gases.Add(new KeyValuePair<ResourceDefinition, double>(grp.Key, grp.Sum(r => r.Value)));
-            }
+            var gases = atmMass > 0 ? GasRows(o) : new List<KeyValuePair<ResourceDefinition, double>>();
 
             double T, tau = 0, teff;
             string detail;
@@ -261,7 +312,9 @@ namespace RealisticClimate
                 giantHeat[o] = named;
             }
             if (named.HasValue) return named;
-            if (!(P > Plugin.GiantMinAtm.Value) || gases.Count == 0) return null;
+            if (!(P > Plugin.GiantMinAtm.Value)) return null;
+            if (gases == null) gases = GasRows(o);
+            if (gases.Count == 0) return null;
             double light = 0, all = 0;
             foreach (var kv in gases)
             {
@@ -275,7 +328,7 @@ namespace RealisticClimate
         }
 
         // the save id ("id_resource_co2") without its prefix; asset name as a fallback
-        static string ResId(ResourceDefinition r)
+        internal static string ResId(ResourceDefinition r)
         {
             string s = null;
             try { s = r.ID; } catch { }
@@ -286,6 +339,44 @@ namespace RealisticClimate
         static string SafeName(ObjectInfo o)
         {
             try { return o.ObjectName; } catch { return o.idTranslation ?? "?"; }
+        }
+    }
+
+    // Real boiling points for methane and CO2 (Phases.RealBoilingPoints, Realistic model only). Only the game's
+    // condensation step (UpdateDepositStates) reads these ResourceDefinition.terraformationInfo numbers; the
+    // originals are kept and put back when the option or the model is switched off.
+    static class Phases
+    {
+        static readonly Dictionary<ResourceDefinition, ResourceDefinition.TerraformationInfoDef> originals = new Dictionary<ResourceDefinition, ResourceDefinition.TerraformationInfoDef>();
+        static readonly System.Reflection.FieldInfo field = AccessTools.Field(typeof(ResourceDefinition), "terraformationInfo");
+        static bool? applied;
+        static bool failed;
+
+        internal static void Apply()
+        {
+            bool want = Plugin.Realistic && Plugin.RealBoiling.Value;
+            if (failed || applied == want || field == null) return;
+            try
+            {
+                int n = 0;
+                foreach (var r in Resources.FindObjectsOfTypeAll<ResourceDefinition>())
+                {
+                    if (r == null) continue;
+                    string id = Climate.ResId(r);
+                    if (id != "fuel" && id != "co2") continue;
+                    if (!originals.ContainsKey(r)) originals[r] = (ResourceDefinition.TerraformationInfoDef)field.GetValue(r);
+                    var info = originals[r];
+                    if (want && id == "fuel") { info.baseTemperatureBoiling = 111.7; info.temperatureMelting = 90.7; info.pressureTriplePoint = 0.115; }
+                    if (want && id == "co2") info.baseTemperatureBoiling = 194.7;
+                    field.SetValue(r, info);
+                    n++;
+                }
+                if (n == 0) return; // resources not loaded yet: try again next update
+                applied = want;
+                Plugin.Log.LogInfo(want ? "Real boiling points on: methane boils 111.7 K, melts 90.7 K, triple point 0.115 atm; CO2 sublimes at 194.7 K (" + n + " resources)"
+                                        : "Real boiling points off: the game's numbers are back (" + n + " resources)");
+            }
+            catch (Exception e) { failed = true; Plugin.Log.LogError("real boiling points not applied: " + e); }
         }
     }
 }
