@@ -31,6 +31,7 @@
 // 1.5.1: the real MARS -> LUNA cause: the leg asked to LOAD 1,224 t (burn ~51 t + leftover) from 1,072 t in storage. A cyclic
 // leg now loads what the storage holds when that covers the burn (see TrimToStock).
 // 1.5.2: near-zero legs no longer fail the tank check on a rounding of the minimum fuel (see TinyLegPatch).
+// 1.5.9: less log noise: 'Route tick' per ship (fleets no longer flip-flop), repeated fuel lines once per game day.
 // 1.5.8: a background cyclic leg whose picked cell has no transfer tries the next workable cell (see NoTransferRescuePatch).
 // 1.5.7: queue keeps a waiting route's place across the game's 30-day re-check (stale after 45 days, was 20); MaxHoldDays default 180; diagnostics log on change.
 // 1.5.6: route diagnostics: 'Cargo check' (game vs queue verdict, planned load) and 'Route tick' (status, ship location) lines.
@@ -52,7 +53,7 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace CyclicFastestFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.5.8")]
+    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.5.9")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -60,6 +61,27 @@ namespace CyclicFastestFix
         internal static ConfigEntry<int> RecheckDays, MaxHoldDays;
 
         void Update() { HoldShortLegPatch.Tick(); }
+
+        // 1.5.9: the same line (same leg, same numbers) is written at most once per game day. The planner runs its fuel
+        // checks several times per plan, which wrote 4-10 identical lines in a row.
+        static readonly Dictionary<string, DateTime> lastLine = new Dictionary<string, DateTime>();
+        internal static bool Fresh(string line)
+        {
+            try
+            {
+                var tc = MonoBehaviourSingleton<TimeController>.Instance;
+                var now = tc != null ? tc.CurrentTime : DateTime.MinValue;
+                lock (lastLine)
+                {
+                    DateTime t;
+                    if (lastLine.TryGetValue(line, out t) && (now - t).TotalDays < 1 && now >= t) return false;
+                    if (lastLine.Count > 2000) lastLine.Clear();
+                    lastLine[line] = now;
+                }
+            }
+            catch { }
+            return true;
+        }
 
         void Awake()
         {
@@ -69,7 +91,7 @@ namespace CyclicFastestFix
             RecheckDays = Config.Bind("CargoQueue", "RecheckDays", 5, "How often a waiting route re-checks the stock (the game alone waits 30 days).");
             MaxHoldDays = Config.Bind("CargoQueue", "MaxHoldDays", 180, "A waiting route holds later routes back for at most this many game days; after that, routes whose cargo is there load without it.");
             new Harmony("com.grimacester.solarexpanse.cyclicfastestfix").PatchAll();
-            Log.LogInfo("Cyclic Fastest Fix 1.5.8 active (no-transfer rescue, near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
+            Log.LogInfo("Cyclic Fastest Fix 1.5.9 active (no-transfer rescue, near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
         }
     }
 
@@ -388,8 +410,10 @@ namespace CyclicFastestFix
             static readonly AccessTools.FieldRef<SpaceCraftCyclicalMissionController, SpaceCraftCyclicalMissionController.CyclicalMissionStatus> fStatus =
                 AccessTools.FieldRefAccess<SpaceCraftCyclicalMissionController, SpaceCraftCyclicalMissionController.CyclicalMissionStatus>("cyclicalMissionStatus");
 
-            static readonly Dictionary<CycleMissionsData, DateTime> lastTick = new Dictionary<CycleMissionsData, DateTime>();
-            static readonly Dictionary<CycleMissionsData, string> lastTickState = new Dictionary<CycleMissionsData, string>();
+            // 1.5.9: keyed by the ship's controller, not the route. Keyed by route, a fleet's controllers (one flying, one
+            // idle) took turns and every tick looked like a change: 4,000 'Route tick' lines in 2 game years.
+            static readonly Dictionary<SpaceCraftCyclicalMissionController, DateTime> lastTick = new Dictionary<SpaceCraftCyclicalMissionController, DateTime>();
+            static readonly Dictionary<SpaceCraftCyclicalMissionController, string> lastTickState = new Dictionary<SpaceCraftCyclicalMissionController, string>();
             static int tickLogged;
 
             static void Postfix(SpaceCraftCyclicalMissionController __instance, CustomUpdate.Spacecraft __2)
@@ -411,17 +435,17 @@ namespace CyclicFastestFix
                             // 1.5.7: log on a status change, or every 180 days without one.
                             lock (lastTick)
                             {
-                                bool seen = lastTick.TryGetValue(cdx, out lx); lastTickState.TryGetValue(cdx, out lsx);
+                                bool seen = lastTick.TryGetValue(__instance, out lx); lastTickState.TryGetValue(__instance, out lsx);
                                 due = !seen || lsx != sx || (nowx - lx).TotalDays >= 180;
-                                if (due) { lastTick[cdx] = nowx; lastTickState[cdx] = sx; }
+                                if (due) { lastTick[__instance] = nowx; lastTickState[__instance] = sx; }
                             }
                             if (due)
                             {
                                 tickLogged++;
                                 var lt = fLastTry(__instance);
-                                Plugin.Log.LogInfo(string.Format("Route tick {0}: status {1}, ship's last stop {2}, last try {3}, plan-made flag {4}",
+                                Plugin.Log.LogInfo(string.Format("Route tick {0} (ship {5}): status {1}, ship's last stop {2}, last try {3}, plan-made flag {4}",
                                     cdx.customNameFromPlanMission, fStatus(__instance), sc.CurrentlyOnThisObject == null ? "none" : sc.CurrentlyOnThisObject.ObjectName,
-                                    lt.HasValue ? lt.Value.ToString("yyyy-MM-dd") : "none", __instance.CycleMissionPlanFlyWas));
+                                    lt.HasValue ? lt.Value.ToString("yyyy-MM-dd") : "none", __instance.CycleMissionPlanFlyWas, sc.ID));
                             }
                         }
                     }
@@ -483,8 +507,9 @@ namespace CyclicFastestFix
                 }
                 if (min > 1 || fNeed(par) >= 1)                               // only near-zero legs
                 {
-                    if (diag++ < 10) Plugin.Log.LogInfo(string.Format("Cyclic {0} -> {1}: fuel capacity check failed (load {2:0.###} t, min {3:0.###} t, need {4:0.###} t, start max {5:0.##} t, tank {6:0} t); left to the game",
-                        par.Start == null ? "?" : par.Start.ObjectName, par.Target == null ? "?" : par.Target.ObjectName, load, min, fNeed(par), max, tank));
+                    string line = string.Format("Cyclic {0} -> {1}: fuel capacity check failed (load {2:0.###} t, min {3:0.###} t, need {4:0.###} t, start max {5:0.##} t, tank {6:0} t); left to the game",
+                        par.Start == null ? "?" : par.Start.ObjectName, par.Target == null ? "?" : par.Target.ObjectName, load, min, fNeed(par), max, tank);
+                    if (diag < 30 && Plugin.Fresh(line)) { diag++; Plugin.Log.LogInfo(line); }
                     return;
                 }
                 // 1.5.3: the start holds no (or too little) propellant of the ship's type, so the slider maximum is 0 and
@@ -540,9 +565,9 @@ namespace CyclicFastestFix
             fLeft(par) = Math.Max(0, fLeft(par) - cut);
             if (par.CargoAll != null && par.CargoAll.cargoFuel != null && need > 0)
                 par.CargoAll.cargoFuel.cargoMassPotencjal = par.CargoAll.cargoFuel.cargoMassPotencjal * (float)(stock / need);
-            if (trimLogged++ < 50)
-                Plugin.Log.LogInfo(string.Format("Cyclic {0} -> {1}: propellant load {2:N0} t > {3:N0} t in storage; burn is {4:N0} t, so loading {3:N0} t (less leftover)",
-                    par.Start == null ? "?" : par.Start.ObjectName, par.Target == null ? "?" : par.Target.ObjectName, need, stock, cost));
+            string line = string.Format("Cyclic {0} -> {1}: propellant load {2:N0} t > {3:N0} t in storage; burn is {4:N0} t, so loading {3:N0} t (less leftover)",
+                par.Start == null ? "?" : par.Start.ObjectName, par.Target == null ? "?" : par.Target.ObjectName, need, stock, cost);
+            if (trimLogged < 50 && Plugin.Fresh(line)) { trimLogged++; Plugin.Log.LogInfo(line); }
         }
 
         static void Postfix(PMMissionParameter __instance)
@@ -560,9 +585,9 @@ namespace CyclicFastestFix
                 fNeed(par) = 0;
                 fLeft(par) = 0;
                 if (par.CargoAll != null && par.CargoAll.cargoFuel != null) par.CargoAll.cargoFuel.cargoMassPotencjal = 0;
-                if (logged++ < 30)
-                    Plugin.Log.LogInfo(string.Format("Sail {0} -> {1}: no fuel tank, fuel need {2:0.##} t set to 0",
-                        par.Start == null ? "?" : par.Start.ObjectName, par.Target == null ? "?" : par.Target.ObjectName, was));
+                string line = string.Format("Sail {0} -> {1}: no fuel tank, fuel need {2:0.##} t set to 0",
+                    par.Start == null ? "?" : par.Start.ObjectName, par.Target == null ? "?" : par.Target.ObjectName, was);
+                if (logged < 30 && Plugin.Fresh(line)) { logged++; Plugin.Log.LogInfo(line); }
             }
             catch (Exception e) { if (logged++ < 30) Plugin.Log.LogWarning("Tankless sail fix skipped: " + e.Message); }
         }

@@ -34,6 +34,8 @@
 //     0.115 atm; CO2 sublimes at 194.7 K at 1 atm (game used its 217 K triple point).
 // To force a gas to evaporate, the mod stores a huge saturation pressure for it before the game's condensation step
 // (the game lets a stored value fall only 10% per update, so the gas share goes to 100%) and removes it after.
+// 1.2.4: fuel (methane) liquid down to Phases.MethaneMeltingK 75 K, a methane-ethane-nitrogen lake mix (Titan's
+//        lakes froze solid at 86 K with pure methane's 90.7 K).
 // 1.2.3: WATER section in the Temperature tooltip; realistic day/night swing (WaterAndSwing.cs).
 // 1.2.0: albedo from air, clouds, haze, ice and oceans; gas pairs (N2-CH4); haze anti-greenhouse; critical
 //        temperatures; giant planets thaw their frozen gases; methane boils at 124 K.
@@ -57,12 +59,12 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.2.3")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.2.4")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<string> Model, GiantPlanets, Pairs, LandAlbedo, DarkIce, Clouds, Sulfuric, Haze;
-        internal static ConfigEntry<double> Broadening, GiantMinAtm, GiantOpacity, GiantOpacityTempExp, LogChangeK, OceanAlbedo, IceAlbedo, MethaneBoilingK;
+        internal static ConfigEntry<double> Broadening, GiantMinAtm, GiantOpacity, GiantOpacityTempExp, LogChangeK, OceanAlbedo, IceAlbedo, MethaneBoilingK, MethaneMeltingK;
         internal static ConfigEntry<bool> LogTemps, GiantsKeepGases, GiantsThaw, RealBoiling, CriticalPoint, DynamicAlbedo, SaturationNow;
         internal static ConfigEntry<double> RainSpeed, ThermalInertia, MaxSwingShare;
         internal static ConfigEntry<bool> DaySwing, WaterTooltip;
@@ -141,13 +143,17 @@ namespace RealisticClimate
                 "Realistic model, with KeepGasesMixed: gas the game froze out of a giant planet (its ice and liquid rows) goes " +
                 "back into its air at the next climate update.");
             RealBoiling = Config.Bind("Phases", "RealBoilingPoints", true,
-                "Realistic model: methane (the game's fuel gas) boils at MethaneBoilingK, melts at 90.7 K, triple point 0.115 atm " +
+                "Realistic model: methane (the game's fuel gas) boils at MethaneBoilingK, melts at MethaneMeltingK, triple point 0.115 atm " +
                 "(game 88 K, 65 K, 0.15 atm: it could never rain or pool on Titan); CO2 sublimes at 194.7 K at 1 atm (game 217 K). " +
                 "Only the game's condensation step reads these numbers.");
             MethaneBoilingK = Config.Bind("Phases", "MethaneBoilingK", 124.0,
                 "Methane boiling point the condensation step uses. 124 K holds methane at about half its real vapour pressure " +
                 "(0.08 atm at 94 K, real 0.16): the ~50% humidity of real air (Titan: 45-50%), as the game's water numbers do. " +
                 "Real boiling point 111.7 K.");
+            MethaneMeltingK = Config.Bind("Phases", "MethaneMeltingK", 75.0,
+                "Melting point the condensation step uses for the game's fuel (methane) liquid. Titan's lakes and rain are a " +
+                "methane-ethane-nitrogen mix that stays liquid well below pure methane's 90.7 K (eutectic about 72 K, " +
+                "lab studies 2016-2024), so 75 K. Set 90.7 for pure methane (lakes freeze below -182.5 C).");
             CriticalPoint = Config.Bind("Phases", "CriticalTemperatures", true,
                 "Realistic model: a gas above its critical temperature cannot be liquid or ice at any pressure " +
                 "(H2 33 K, N2 126 K, Ar 151 K, O2 155 K, CH4 191 K, CO2 304 K, water 647 K). The game condenses any gas above " +
@@ -221,7 +227,7 @@ namespace RealisticClimate
                 ok++;
             }
             catch (Exception e) { Log.LogError("Temperature tooltip hook failed: " + e); }
-            Log.LogInfo("Realistic Climate 1.2.3: " + ok + "/4 hooks; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.2.4: " + ok + "/4 hooks; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + "; water tooltip " + WaterTooltip.Value);
@@ -879,7 +885,8 @@ namespace RealisticClimate
             ApplyRain();
             bool want = Plugin.Realistic && Plugin.RealBoiling.Value;
             double tb = Plugin.MethaneBoilingK.Value > 20 ? Plugin.MethaneBoilingK.Value : 124;
-            string state = want ? "on " + tb.ToString(CultureInfo.InvariantCulture) : "off";
+            double tm = Plugin.MethaneMeltingK.Value > 20 && Plugin.MethaneMeltingK.Value < tb ? Plugin.MethaneMeltingK.Value : 75;
+            string state = want ? "on " + tb.ToString(CultureInfo.InvariantCulture) + "/" + tm.ToString(CultureInfo.InvariantCulture) : "off";
             if (failed || applied == state || field == null) return;
             try
             {
@@ -891,14 +898,14 @@ namespace RealisticClimate
                     if (id != "fuel" && id != "co2") continue;
                     if (!originals.ContainsKey(r)) originals[r] = (ResourceDefinition.TerraformationInfoDef)field.GetValue(r);
                     var info = originals[r];
-                    if (want && id == "fuel") { info.baseTemperatureBoiling = tb; info.temperatureMelting = 90.7; info.pressureTriplePoint = 0.115; }
+                    if (want && id == "fuel") { info.baseTemperatureBoiling = tb; info.temperatureMelting = tm; info.pressureTriplePoint = 0.115; }
                     if (want && id == "co2") info.baseTemperatureBoiling = 194.7;
                     field.SetValue(r, info);
                     n++;
                 }
                 if (n == 0) return; // resources not loaded yet: try again next update
                 applied = state;
-                Plugin.Log.LogInfo(want ? "Real boiling points on: methane boils at " + tb.ToString(CultureInfo.InvariantCulture) + " K (half the real vapour pressure), melts 90.7 K, triple point 0.115 atm; CO2 sublimes at 194.7 K (" + n + " resources)"
+                Plugin.Log.LogInfo(want ? "Real boiling points on: methane boils at " + tb.ToString(CultureInfo.InvariantCulture) + " K (half the real vapour pressure), liquid down to " + tm.ToString(CultureInfo.InvariantCulture) + " K (methane-ethane-nitrogen mix; pure methane 90.7 K), triple point 0.115 atm; CO2 sublimes at 194.7 K (" + n + " resources)"
                                         : "Real boiling points off: the game's numbers are back (" + n + " resources)");
             }
             catch (Exception e) { failed = true; Plugin.Log.LogError("real boiling points not applied: " + e); }
