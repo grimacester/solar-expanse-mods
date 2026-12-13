@@ -31,6 +31,11 @@
 // 1.5.1: the real MARS -> LUNA cause: the leg asked to LOAD 1,224 t (burn ~51 t + leftover) from 1,072 t in storage. A cyclic
 // leg now loads what the storage holds when that covers the burn (see TrimToStock).
 // 1.5.2: near-zero legs no longer fail the tank check on a rounding of the minimum fuel (see TinyLegPatch).
+// 1.6.0: cargo reserve. A cyclic route leaves CargoReserve.ReserveTonnes (10 t) of each of its cargo resources at the
+// pickup body, so industry there that uses the same resource is not starved. While the game works out a route's load
+// (ObjectInfoData.CreatedCargoToTakeNormal) the start's stock reads ReserveTonnes lower, so the game's own rules do the
+// rest: Fly with what is available takes stock minus the reserve; Wait for cargo waits until the load plus the reserve
+// is there. Propellant and life-support supplies are not held back (the near-zero legs' 1 t minimum is propellant).
 // 1.5.9: less log noise: 'Route tick' per ship (fleets no longer flip-flop), repeated fuel lines once per game day.
 // 1.5.8: a background cyclic leg whose picked cell has no transfer tries the next workable cell (see NoTransferRescuePatch).
 // 1.5.7: queue keeps a waiting route's place across the game's 30-day re-check (stale after 45 days, was 20); MaxHoldDays default 180; diagnostics log on change.
@@ -53,12 +58,13 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace CyclicFastestFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.5.9")]
+    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.6.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<bool> LogPicks, QueueOn;
         internal static ConfigEntry<int> RecheckDays, MaxHoldDays;
+        internal static ConfigEntry<double> ReserveTonnes;
 
         void Update() { HoldShortLegPatch.Tick(); }
 
@@ -90,8 +96,9 @@ namespace CyclicFastestFix
             QueueOn = Config.Bind("CargoQueue", "Enabled", true, "Wait-for-cargo routes at the same body load in the order they started waiting.");
             RecheckDays = Config.Bind("CargoQueue", "RecheckDays", 5, "How often a waiting route re-checks the stock (the game alone waits 30 days).");
             MaxHoldDays = Config.Bind("CargoQueue", "MaxHoldDays", 180, "A waiting route holds later routes back for at most this many game days; after that, routes whose cargo is there load without it.");
+            ReserveTonnes = Config.Bind("CargoReserve", "ReserveTonnes", 10.0, "Tonnes of each cargo resource a cyclic route always leaves at its pickup body, so local industry using it keeps running (0 = off). Propellant and life-support supplies are not held back.");
             new Harmony("com.grimacester.solarexpanse.cyclicfastestfix").PatchAll();
-            Log.LogInfo("Cyclic Fastest Fix 1.5.9 active (no-transfer rescue, near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
+            Log.LogInfo("Cyclic Fastest Fix 1.6.0 active (cargo reserve " + ReserveTonnes.Value.ToString("0.#") + " t, no-transfer rescue, near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
         }
     }
 
@@ -681,6 +688,76 @@ namespace CyclicFastestFix
             }
             catch (Exception e) { if (logged++ < 40) Plugin.Log.LogWarning("No-transfer rescue skipped: " + e.Message); }
             finally { busy = false; }
+        }
+    }
+
+    // 1.6.0: cargo reserve. ObjectInfoData.CreatedCargoToTakeNormal (only caller: SpaceCraftCyclicalMissionController
+    // .TryPlanCycleMission) builds a cyclic leg's cargo from ObjectInfoData.CheckResources(ResourceDefinition) at the start:
+    // ResourcePriceToLoad splits the hold between the route's resources (min of stock and share, shortfall moved onto the
+    // others), each cargo is min(share, stock, hold), and Wait-for-cargo routes wait while any stock < its share. While that
+    // call runs, the start's stock of every resource except life-support supplies reads ReserveTonnes lower, so the game's
+    // own rules then leave the reserve behind. Propellant is loaded elsewhere and is not touched.
+    [HarmonyPatch(typeof(ObjectInfoData), "CreatedCargoToTakeNormal")]
+    static class CargoReservePatch
+    {
+        [ThreadStatic] static ObjectInfoData active;
+        [ThreadStatic] static Dictionary<ScriptableObjectScripts.ResourceDefinition, double> raw;
+        static readonly Dictionary<CycleMissionsData, string> lastLog = new Dictionary<CycleMissionsData, string>();
+        static int logged;
+
+        static void Prefix(CycleMissionsData __1, ObjectInfo __2, CustomUpdate.Spacecraft __3)
+        {
+            active = null;
+            try
+            {
+                if (Plugin.ReserveTonnes.Value <= 0 || __1 == null || __2 == null || __3 == null) return;
+                var company = __3.GetCompany();
+                if (company == null || !company.IsPlayer) return;
+                active = __2.GetObjectInfoData(company);
+                if (raw == null) raw = new Dictionary<ScriptableObjectScripts.ResourceDefinition, double>(); else raw.Clear();
+            }
+            catch { active = null; }
+        }
+
+        static void Postfix(CycleMissionsData __1, ObjectInfo __2, CargoAll __result)
+        {
+            try
+            {
+                if (active == null || raw == null || __result == null || __result.listCargo == null || logged >= 200) return;
+                double R = Plugin.ReserveTonnes.Value;
+                string held = "";
+                foreach (var c in __result.listCargo)
+                {
+                    double stock;
+                    if (c == null || c.resourceType == null || !raw.TryGetValue(c.resourceType, out stock) || stock <= 0) continue;
+                    if (stock - c.cargoMass < R + 1) held += string.Format("{0} {1:N0} of {2:N0} t, ", c.resourceType.ID, c.cargoMass, stock);
+                }
+                if (held.Length == 0) return;
+                lock (lastLog)
+                {
+                    string last;
+                    if (lastLog.TryGetValue(__1, out last) && last == held) return;
+                    lastLog[__1] = held;
+                }
+                logged++;
+                Plugin.Log.LogInfo(string.Format("Cargo reserve {0} at {1}: leaves {2:0.#} t of each resource; load {3}",
+                    __1.customNameFromPlanMission, __2.ObjectName, R, held.TrimEnd(',', ' ')));
+            }
+            catch { }
+        }
+
+        static Exception Finalizer(Exception __exception) { active = null; return __exception; }
+
+        [HarmonyPatch(typeof(ObjectInfoData), "CheckResources", new Type[] { typeof(ScriptableObjectScripts.ResourceDefinition) })]
+        static class StockPatch
+        {
+            static void Postfix(ObjectInfoData __instance, ScriptableObjectScripts.ResourceDefinition __0, ref double __result)
+            {
+                if (active == null || !ReferenceEquals(__instance, active) || __0 == null) return;
+                if (__0.ID == "id_resource_supply") return;   // life support for the crew, not industry stock
+                if (raw != null && !raw.ContainsKey(__0)) raw[__0] = __result;
+                __result = Math.Max(0, __result - Plugin.ReserveTonnes.Value);
+            }
         }
     }
 }
