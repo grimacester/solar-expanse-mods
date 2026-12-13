@@ -1,4 +1,12 @@
-// No Queue Popup 1.1.0 - BepInEx 5 plugin for Solar Expanse.
+// No Queue Popup 1.2.0 - BepInEx 5 plugin for Solar Expanse.
+// 1.2.0: the construction queue no longer waits in strict order. The game only ever tries the FIRST
+// queued item each day (ObjectInfoData.AddToProductionFromQuery), so one item waiting for a resource
+// blocked everything behind it, even items whose resources were in stock (e.g. solar panels waiting
+// for glass in front of the glass kilns that make it). Now a later item whose resources are on hand
+// starts. Items that wait keep first claim: each one holds back what one unit of it costs, so a later
+// item can never take the resource an earlier one is short of. Queue order is unchanged. The
+// "awaiting resources" tooltip says when an item's resources are here and what holds them.
+// Code: QueueSkipAhead.cs; cfg [Queue].
 // 1.1.0: base-game gap fixed. When you order several (Shift+click = 10) and can afford only some,
 // the game builds the affordable ones and silently drops the rest. The rest now go into the
 // construction queue too. Space-station buildings and the space elevator keep the game's behaviour
@@ -20,7 +28,7 @@ using Game.UI.Windows.Windows;
 
 namespace NoQueuePopup
 {
-    [BepInPlugin("com.grimacester.solarexpanse.noqueuepopup", "No Queue Popup", "1.1.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.noqueuepopup", "No Queue Popup", "1.2.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.noqueuepopup";
@@ -34,12 +42,13 @@ namespace NoQueuePopup
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
             started = true;
             Log = Logger;
+            QueueSkipAhead.Init(Config, Log, new Harmony(HarmonyId + ".queue"));
             try
             {
                 var target = AccessTools.Method(typeof(ObjectInfoWindow), "FacilityListOnOnClickCreateFacilityPart1");
                 if (target == null) { Log.LogWarning("FacilityListOnOnClickCreateFacilityPart1 not found (game updated?); popup left on"); return; }
                 new Harmony(HarmonyId).Patch(target, transpiler: new HarmonyMethod(typeof(Plugin).GetMethod("Transpiler", BindingFlags.Static | BindingFlags.NonPublic)));
-                if (replaced == 1 && rest == 1) Log.LogInfo("No Queue Popup 1.1.0 active: confirmation skipped, " + rest + "/1 partial-order hook");
+                if (replaced == 1 && rest == 1) Log.LogInfo("No Queue Popup 1.2.0 active: confirmation skipped, " + rest + "/1 partial-order hook");
                 else Log.LogWarning("No Queue Popup: expected 1 popup call and 1 partial hook, got " + replaced + "/" + rest + " (game updated?)");
             }
             catch (Exception e) { Log.LogError("No Queue Popup failed to hook: " + e); }
