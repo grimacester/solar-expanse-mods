@@ -8,6 +8,8 @@
 // This counts every ship, and replaces the asteroid term with the total of its resource deposits, so a push
 // costs what moving that much material costs. Resources stored on it are still counted by the game.
 // The planner's cargo box shows the mass being pushed. Interstellar missions are left to the game.
+// 1.4.0: spawned asteroids get a mass and size from their deposit total, class and random junk rock, so the
+// pusher (Atlas) count follows what the rock holds instead of a dice roll (RealisticMass.cs, cfg PushMass).
 using System;
 using System.Diagnostics;
 using BepInEx;
@@ -22,7 +24,7 @@ using Game.UI.Windows.Windows;
 
 namespace AsteroidMassFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.asteroidmassfix", "Asteroid Mass Fix", "1.3.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.asteroidmassfix", "Asteroid Mass Fix", "1.4.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -41,8 +43,20 @@ namespace AsteroidMassFix
                 new AcceptableValueList<string>("Deposits", "Game")));
             Multiplier = Config.Bind("Fix", "Multiplier", 1.0, "Scales the asteroid mass (Deposits mode). 0.5 = half as heavy.");
             LogMasses = Config.Bind("Debug", "LogMasses", true, "Log the asteroid masses used (at most every few seconds).");
+            RealisticMass.Bind(Config);
+            RealisticMass.LoadStore();
             new Harmony("com.grimacester.solarexpanse.asteroidmassfix").PatchAll();
-            Log.LogInfo("Asteroid Mass Fix active: all ships " + CountAllShips.Value + ", asteroid mass " + RockMass.Value + " x" + Multiplier.Value);
+            Log.LogInfo("Asteroid Mass Fix active: all ships " + CountAllShips.Value + ", asteroid mass " + RockMass.Value + " x" + Multiplier.Value + "; push mass " + RealisticMass.Model.Value);
+        }
+
+        float nextTick;
+        static int tickWarned;
+        void Update()
+        {
+            if (UnityEngine.Time.realtimeSinceStartup < nextTick) return;
+            nextTick = UnityEngine.Time.realtimeSinceStartup + 5f;
+            try { RealisticMass.Tick(); }
+            catch (Exception e) { if (tickWarned++ < 3) Log.LogWarning("Push mass tick failed: " + e); }
         }
 
         internal static double Deposits(ObjectInfo ast)

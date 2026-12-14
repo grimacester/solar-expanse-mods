@@ -29,7 +29,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.4.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.4.3")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -455,6 +455,14 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             catch (Exception e) { if (warned++ < 3) Plugin.Log.LogWarning("mass for " + o.idTranslation + ": " + e.Message); return -1; }
             finally { nb.mass = keep; }
         }
+        // Asteroid Mass Fix 1.4.0+ (PushMass.Model = Realistic) sets masses for every spawned asteroid, ours included.
+        static bool otherLogged;
+        static bool OtherSetsMass()
+        {
+            bool on = AppDomain.CurrentDomain.GetData("se.asteroidmassfix.realistic") is bool b && b;
+            if (on && !otherLogged) { otherLogged = true; Plugin.Log.LogInfo("Masses left to Asteroid Mass Fix (realistic push mass)"); }
+            return on;
+        }
         static void ApplyMasses()
         {
             var all = All();
@@ -751,7 +759,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             if (Plugin.UpdateOld.Value) UpdateOldDeposits();
             CheckSearchRows();
             ApplyRoundModels();
-            if (Plugin.ScaleMass.Value) ApplyMasses();
+            if (Plugin.ScaleMass.Value && !OtherSetsMass()) ApplyMasses();
             MirrorPushable();
             ApplySpin();
             if (Plugin.Rings.Value) ApplyRings();
