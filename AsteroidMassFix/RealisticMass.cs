@@ -242,12 +242,9 @@ namespace AsteroidMassFix
             if (rows != null) foreach (var d in rows) if (d != null && d.Value > 0) { sum += d.Value; object mfo = d.MiningFactor; double mf = mfo == null ? 0 : Convert.ToDouble(mfo); good += d.Value * Math.Min(1.0, Math.Max(0.0, mf / FullMiningFactor.Value)); }
             double g = sum > 0 ? good / sum : 0;
             double q = g * rock;
-            string grade = q >= 0.5 ? "rich" : q >= 0.25 ? "fair" : q >= 0.1 ? "poor" : "mostly junk";
-            return string.Format(
-                "\n<size=85%>Quality: <color=white>{0:0}%</color> ({1}) = deposit grade {2:0}% x deposit-bearing rock {3:0}%." +
-                "\nDeposit grade: how easy the deposits are to get at (mining factor vs {4:0.##}). The rest of the mass is junk rock with nothing usable." +
-                "\nDeposit total <color=white>{5:N0} t</color>, {6} rock {7:0.0} t/m3, diameter <color=white>{8:0.#} km</color>, mass <color=white>{9:0.##E+0} kg</color>.</size>",
-                q * 100, grade, g * 100, rock * 100, FullMiningFactor.Value, i.deposit, i.type, i.rho / 1000, 2 * i.radius / 1000, i.mass);
+            string grade = q >= 0.5 ? "RICH" : q >= 0.25 ? "FAIR" : q >= 0.1 ? "POOR" : "JUNK";
+            string col = q >= 0.5 ? "#6BD66B" : q >= 0.25 ? "#E8D44D" : q >= 0.1 ? "#E89A3C" : "#E05555";
+            return string.Format("\n<color={0}>Quality {1:0}% [{2}]</color>", col, q * 100, grade);
         }
     }
 
