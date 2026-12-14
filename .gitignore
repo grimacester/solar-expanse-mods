@@ -5,3 +5,4 @@ tools/
 bin/
 obj/
 RealisticClimate/sim/data/
+build.local.ps1

@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Station Receiver Fix 1.0.0 - BepInEx 5 plugin for Solar Expanse.
 //
 // Bug 1 (Teddit conflict, makes station receivers useless):
@@ -31,7 +32,7 @@ using Game.UI.Windows.Elements.EnergyTransferElements;
 
 namespace StationReceiverFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.stationreceiverfix", "Station Receiver Fix", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.stationreceiverfix", "Station Receiver Fix", "1.0.1")]
     [BepInDependency("com.teddit.teddit", BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
@@ -45,6 +46,7 @@ namespace StationReceiverFix
         void Awake()
         {
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
             bool tick = Config.Bind("Fixes", "RunReceiverModuleTick", true, "Run the game's own station receiver/transmitter module code when another mod (Teddit) skips it").Value;
@@ -78,7 +80,7 @@ namespace StationReceiverFix
                     }
                     else Log.LogWarning("EnergyTransferRow fields not found (game updated?); warning fix off");
                 }
-                Log.LogInfo("Station Receiver Fix 1.0.0 active: tick=" + tick + ", warning=" + warn + ", " + n + " hooks");
+                Log.LogInfo("Station Receiver Fix 1.0.1 active: tick=" + tick + ", warning=" + warn + ", " + n + " hooks");
             }
             catch (Exception e) { Log.LogError("Station Receiver Fix failed to hook: " + e); }
         }

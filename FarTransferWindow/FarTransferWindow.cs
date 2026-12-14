@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Far Transfer Window 1.0.0 - BepInEx 5 plugin for Solar Expanse.
 // Impulse missions from far bodies (Pluto, Orcus, ...) down to the inner planets cannot be planned: "Can't plan
 // mission with impulse propulsion". The planner's launch/arrival chart only covers flights of about 2.5 years,
@@ -17,17 +18,18 @@ using HarmonyLib;
 
 namespace FarTransferWindow
 {
-    [BepInPlugin("com.grimacester.solarexpanse.fartransferwindow", "Far Transfer Window", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.fartransferwindow", "Far Transfer Window", "1.0.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<double> ReachHohmann;
         void Awake()
         {
+            Logger.LogInfo(ModCredit.Line);
             Log = Logger;
             ReachHohmann = Config.Bind("Window", "ReachHohmann", 1.2, "Longest flight the planner chart covers for far-body pairs, in minimum-energy (Hohmann) transfer times.");
             new Harmony("com.grimacester.solarexpanse.fartransferwindow").PatchAll();
-            Log.LogInfo("Far Transfer Window 1.0.0 active (planner chart reaches " + ReachHohmann.Value + "x Hohmann time for far-body pairs)");
+            Log.LogInfo("Far Transfer Window 1.0.1 active (planner chart reaches " + ReachHohmann.Value + "x Hohmann time for far-body pairs)");
         }
     }
 

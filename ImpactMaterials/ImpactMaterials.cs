@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Impact Materials
 // When an asteroid is crashed into a body (ObjectInfo.ImpactAsteroid), the game copies the asteroid's deposits
 // to the target as-is (doubling their mining factor) and silently deletes everything stored on the asteroid.
@@ -27,7 +28,7 @@ using ScriptableObjectScripts;
 
 namespace ImpactMaterials
 {
-    [BepInPlugin("com.grimacester.solarexpanse.impactmaterials", "Impact Materials", "1.2.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.impactmaterials", "Impact Materials", "1.2.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -38,6 +39,7 @@ namespace ImpactMaterials
 
         void Awake()
         {
+            Logger.LogInfo(ModCredit.Line);
             Log = Logger;
             Vaporize = Config.Bind("Impact", "VaporizeVolatiles", true,
                 "Volatile resources (deposits and stored) go into the target's atmosphere as gas.");

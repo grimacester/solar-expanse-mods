@@ -1,4 +1,5 @@
-﻿// Catapult Cadence
+﻿// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
+// Catapult Cadence
 // A magnetic catapult on a cyclic route fires one pod and then sits idle until that pod lands, which is
 // about once a year on an asteroid -> Mars run. With this mod each catapult route can fire again 30 days
 // (configurable) after its last shot: the pod in flight is released from the route and flies on as an
@@ -28,7 +29,7 @@ namespace CatapultCadence
 {
     public enum PodLayerChoice { Missions, Hidden, Cyclic }
 
-    [BepInPlugin("com.grimacester.solarexpanse.catapultcadence", "Catapult Cadence", "2.6.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.catapultcadence", "Catapult Cadence", "2.6.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -43,6 +44,7 @@ namespace CatapultCadence
 
         void Awake()
         {
+            Logger.LogInfo(ModCredit.Line);
             Log = Logger;
             Enabled = Config.Bind("General", "Enabled", true, "Let cyclic catapult routes fire again after the cooldown, using extra pods.");
             CooldownDays = Config.Bind("General", "CooldownDays", 30f, "Days after a shot before the route may fire again.");

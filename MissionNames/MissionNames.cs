@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Mission Names 1.4.0 - BepInEx 5 plugin for Solar Expanse.
 // 1.4.0: a plain orbit is named by its body alone (MARS ORBIT = MARS): only where a ship comes from and
 // goes to matters, not ground vs orbit. Names.ShowOrbit=true brings the ORBIT word back. If both ends
@@ -69,6 +70,7 @@ namespace MissionNames
         void Awake()
         {
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
             cfgOverrides = Config.Bind("Names", "Overrides", "EARTH TRANSFER=ET,EARTH ELECTRONICS=EE,MARS TRANSFER=MT", "Place name = short name, comma separated (names in caps, as the game shows them)");

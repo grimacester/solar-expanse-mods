@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Planner Auto Select 1.2.1 - BepInEx 5 plugin for Solar Expanse.
 // 1.2.1: keeps a ship you dragged onto a body selected (1.2.0 replaced it with the first ship).
 // 1.2.0: spacecraft step selects the first ship whenever no row is ticked (not only when the mission
@@ -33,7 +34,7 @@ using EStage = Game.UI.Windows.Windows.PlanMissionWindow.EStageWindow;
 
 namespace PlannerAutoSelect
 {
-    [BepInPlugin("com.grimacester.solarexpanse.plannerautoselect", "Planner Auto Select", "1.2.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.plannerautoselect", "Planner Auto Select", "1.2.2")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.plannerautoselect";
@@ -58,6 +59,7 @@ namespace PlannerAutoSelect
         void Awake()
         {
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
             cfgSelect = Config.Bind("Planner", "SelectFirstOption", true, "Select the first spacecraft / launch vehicle when none is selected");
@@ -68,7 +70,7 @@ namespace PlannerAutoSelect
             n += Hook(h, AccessTools.Method(typeof(PlanMissionWindow), "ChangeStage"), "ChangeStagePre", true);
             n += Hook(h, AccessTools.Method(typeof(PMTabSelectSC), "ActiveTab"), "ScActivePost", false);
             n += Hook(h, AccessTools.Method(typeof(PMTabSelectLV), "ActiveTab"), "LvActivePost", false);
-            Log.LogInfo("Planner Auto Select 1.2.1: select=" + cfgSelect.Value + ", advance=" + cfgAdvance.Value + ", " + n + "/3 hooks");
+            Log.LogInfo("Planner Auto Select 1.2.2: select=" + cfgSelect.Value + ", advance=" + cfgAdvance.Value + ", " + n + "/3 hooks");
         }
 
         int Hook(Harmony h, MethodBase target, string name, bool prefix)

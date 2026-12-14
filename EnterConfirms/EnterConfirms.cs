@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Enter Confirms 1.1.0 - BepInEx 5 plugin for Solar Expanse.
 // 1.1.0: with no popup open, Enter presses Next in the plan-mission (and cyclic route) windows, i.e.
 // whatever button sits in the Next spot on the current page (the game's own tutorial lookup finds it).
@@ -19,7 +20,7 @@ using UnityEngine.UI;
 
 namespace EnterConfirms
 {
-    [BepInPlugin("com.grimacester.solarexpanse.enterconfirms", "Enter Confirms", "1.2.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.enterconfirms", "Enter Confirms", "1.2.1")]
     public class Plugin : BaseUnityPlugin
     {
         static bool started;
@@ -33,6 +34,7 @@ namespace EnterConfirms
         void Awake()
         {
             if (started) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
             started = true;
             fYes = AccessTools.Field(typeof(PopUpWindowYesNo), "btnYes");
             fNo = AccessTools.Field(typeof(PopUpWindowYesNo), "btnNo");
@@ -41,7 +43,7 @@ namespace EnterConfirms
             cfgNext = Config.Bind("PlanMission", "EnterPressesNext", true, "With no popup open, Enter presses Next in the plan-mission windows");
             mNext = AccessTools.Method(typeof(Game.UI.Windows.Windows.PlanMissionWindow), "ForTutorialFunctionGetNextButton", new[] { typeof(bool) });
             if (fYes == null || fNo == null) { Logger.LogWarning("Enter Confirms: popup buttons not found (game updated?); not active"); enabled = false; return; }
-            Logger.LogInfo("Enter Confirms 1.2.0 active: Enter = Yes in popups, Next in mission planning");
+            Logger.LogInfo("Enter Confirms 1.2.1 active: Enter = Yes in popups, Next in mission planning");
         }
 
         static bool Usable(Button b) { return b != null && b.gameObject.activeInHierarchy && b.interactable; }

@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Contract Station Retarget 1.0.0 - BepInEx 5 plugin for Solar Expanse.
 // Vanilla: a contract objective that says "on your space station" (e.g. have a solar panel on the Mars
 // station) is tied to the station you built for the contract. If that station is scrapped or destroyed,
@@ -49,6 +50,7 @@ namespace ContractStationRetarget
         void Awake()
         {
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
             inst = this;

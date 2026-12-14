@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // More Favorites 1.0.0 - BepInEx 5 plugin for Solar Expanse.
 // The game hard-codes a cap on favourite bodies (the add button greys out at 9 and adding stops
 // past that). This replaces both hard-coded limits with MaxFavorites from the config file
@@ -15,7 +16,7 @@ using HarmonyLib;
 
 namespace MoreFavorites
 {
-    [BepInPlugin("com.grimacester.solarexpanse.morefavorites", "More Favorites", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.morefavorites", "More Favorites", "1.0.1")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.morefavorites";
@@ -27,6 +28,7 @@ namespace MoreFavorites
         void Awake()
         {
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
             cfgMax = Config.Bind("Favorites", "MaxFavorites", 25, "Most favourite bodies allowed (game default is 9)");
@@ -36,7 +38,7 @@ namespace MoreFavorites
             var btn = AccessTools.Method(typeof(Game.UI.Windows.Elements.ObjectInfoElements.UIObjectName), "EnableDisableAddFavorite");
             if (add != null) h.Patch(add, transpiler: tp);
             if (btn != null) h.Patch(btn, transpiler: tp);
-            if (replaced == 2) Log.LogInfo("More Favorites 1.0.0 active: up to " + cfgMax.Value);
+            if (replaced == 2) Log.LogInfo("More Favorites 1.0.1 active: up to " + cfgMax.Value);
             else Log.LogWarning("More Favorites: expected 2 limits, replaced " + replaced + " (game updated?)");
         }
 

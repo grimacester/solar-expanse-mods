@@ -1,4 +1,5 @@
-﻿// Outer Belts
+﻿// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
+// Outer Belts
 // The game's asteroid belts all sit between Mars and Jupiter, and almost nothing carries nitrogen or other inert
 // gases, so there is no realistic way to build a breathable buffer gas into a terraformed atmosphere.
 // This adds three new asteroid groups, filled with real named bodies and smaller random ones:
@@ -28,7 +29,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.4.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.4.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -40,6 +41,7 @@ namespace OuterBelts
 
         void Awake()
         {
+            Logger.LogInfo(ModCredit.Line);
             Instance = this;
             Log = Logger;
             Populate = Config.Bind("General", "Populate", true, "Create the named bodies and small asteroids of the new groups when a game is loaded or started.");

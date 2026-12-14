@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Realistic Climate
 // Replaces the greenhouse part of the game's temperature model, and its fixed albedo, so planets settle at their
 // real temperatures (Earth 15 C instead of 62 C, Venus 464 C, Mars -61 C, Titan -178 C, giant planets at their 1 bar
@@ -59,7 +60,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.2.4")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.2.5")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -95,6 +96,7 @@ namespace RealisticClimate
 
         void Awake()
         {
+            Logger.LogInfo(ModCredit.Line);
             Log = Logger;
             Model = Config.Bind("Climate", "Model", "Realistic",
                 "Realistic = greenhouse effect and albedo fitted to real planets (Earth 15 C, Venus 464 C, Mars -61 C, Titan -178 C, " +
@@ -227,7 +229,7 @@ namespace RealisticClimate
                 ok++;
             }
             catch (Exception e) { Log.LogError("Temperature tooltip hook failed: " + e); }
-            Log.LogInfo("Realistic Climate 1.2.4: " + ok + "/4 hooks; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.2.5: " + ok + "/4 hooks; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + "; water tooltip " + WaterTooltip.Value);

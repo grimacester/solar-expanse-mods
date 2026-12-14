@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Cyclic Fastest Fix
 // Cyclic routes set to FASTEST fly fast only on the leg you plan by hand. Every later leg is planned in the
 // background, and the game's Fastest pick there is limited by the planner's "effective delta-v", which the
@@ -91,6 +92,7 @@ namespace CyclicFastestFix
 
         void Awake()
         {
+            Logger.LogInfo(ModCredit.Line);
             Log = Logger;
             LogPicks = Config.Bind("Debug", "LogPicks", true, "Log the delta-v used for the first background Fastest picks.");
             QueueOn = Config.Bind("CargoQueue", "Enabled", true, "Wait-for-cargo routes at the same body load in the order they started waiting.");

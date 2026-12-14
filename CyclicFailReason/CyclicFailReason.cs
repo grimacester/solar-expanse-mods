@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Cyclic Fail Reason 1.0.0 - BepInEx 5 plugin for Solar Expanse.
 // "Cyclical mission could not be created" said nothing about which route or why.
 // The game already knows: its plan check returns a set of reasons (e.g. "needs more fuel than the tanks
@@ -18,7 +19,7 @@ using ScriptableObjectScripts;
 
 namespace CyclicFailReason
 {
-    [BepInPlugin("com.grimacester.solarexpanse.cyclicfailreason", "Cyclic Fail Reason", "1.1.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.cyclicfailreason", "Cyclic Fail Reason", "1.1.1")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.cyclicfailreason";
@@ -35,6 +36,7 @@ namespace CyclicFailReason
         void Awake()
         {
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
             var h = new Harmony(HarmonyId);
@@ -43,7 +45,7 @@ namespace CyclicFailReason
             var show2 = AccessTools.Method(typeof(Manager.NotificationManager), "ShowNotification2");
             if (show != null) { h.Patch(show, prefix: new HarmonyMethod(typeof(Plugin), "ShowPre"), finalizer: new HarmonyMethod(typeof(Plugin), "ShowFin")); n++; }
             if (show2 != null) { h.Patch(show2, prefix: new HarmonyMethod(typeof(Plugin), "Show2Pre")); n++; }
-            Log.LogInfo("Cyclic Fail Reason 1.1.0 active: " + n + "/2 hooks");
+            Log.LogInfo("Cyclic Fail Reason 1.1.1 active: " + n + "/2 hooks");
         }
 
         static readonly KeyValuePair<PMMissionParameter.EPlanMissionResult, string>[] Words =

@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Porkchop Probe 1.0.0 - diagnostic only, changes nothing in play.
 // Far outer bodies (Pluto, Orcus, ...) cannot plan impulse transfers to the inner planets: every cell of the
 // planner's 200x200 launch/arrival chart comes back empty ("Can't plan mission with impulse propulsion").
@@ -20,6 +21,7 @@ namespace PorkchopProbe
         internal static ManualLogSource Log;
         void Awake()
         {
+            Logger.LogInfo(ModCredit.Line);
             Log = Logger;
             new Harmony("com.grimacester.solarexpanse.porkchopprobe").PatchAll();
             Log.LogInfo("Porkchop Probe 1.0.0 active (diagnostic: logs planner chart window and solver codes for far-body pairs)");

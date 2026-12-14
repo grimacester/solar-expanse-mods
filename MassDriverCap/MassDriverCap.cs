@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Mass Driver Cap 1.0.0 - BepInEx 5 plugin for Solar Expanse.
 // On low-gravity bodies a mass driver's (electromagnetic catapult's) full load is huge, so cyclic routes
 // set to "wait for cargo to fill" sat idle for ages, while "fly with what is available" keeps draining
@@ -23,7 +24,7 @@ using Game.UI.Windows.Elements.SpaceCraftConstructElements;
 
 namespace MassDriverCap
 {
-    [BepInPlugin("com.grimacester.solarexpanse.massdrivercap", "Mass Driver Cap", "1.5.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.massdrivercap", "Mass Driver Cap", "1.5.1")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.massdrivercap";
@@ -41,6 +42,7 @@ namespace MassDriverCap
         void Awake()
         {
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
             cfgMax = Config.Bind("MassDriver", "MaxFullLoadTonnes", 5000.0, "Largest load a mass driver waits for / launches (tonnes, all resources together); 0 = game default");
@@ -52,7 +54,7 @@ namespace MassDriverCap
             var target = AccessTools.Method(typeof(ObjectInfoData), "ResourcePriceToLoad");
             if (target == null) { Log.LogWarning("Mass Driver Cap: game method not found (game updated?); not active"); return; }
             new Harmony(HarmonyId).Patch(target, postfix: new HarmonyMethod(typeof(Plugin).GetMethod("Post", BindingFlags.Static | BindingFlags.NonPublic)));
-            Log.LogInfo("Mass Driver Cap 1.5.0 active: full load capped at " + cfgMax.Value + " t" + (cfgOnlyWait.Value ? " (wait-for-full routes only)" : ""));
+            Log.LogInfo("Mass Driver Cap 1.5.1 active: full load capped at " + cfgMax.Value + " t" + (cfgOnlyWait.Value ? " (wait-for-full routes only)" : ""));
         }
 
         static readonly System.Collections.Generic.HashSet<string> seenLv = new System.Collections.Generic.HashSet<string>();

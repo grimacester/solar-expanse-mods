@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Outer Belts Probe (research tool, changes nothing in the game)
 // Logs the data an outer-belt / Kuiper Belt mod needs: asteroid groups (belts) with their distance and spawn flags,
 // the asteroid sub-types and their resource randomisation, the dynamic-asteroid spawn settings, and the
@@ -24,6 +25,7 @@ namespace OuterBeltsProbe
 
         void Awake()
         {
+            Logger.LogInfo(ModCredit.Line);
             Log = Logger;
             Log.LogInfo("Outer Belts Probe active: dumps once after a save loads, Ctrl+F11 to repeat");
         }

@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Mirror Readout
 // The orbital mirror tooltip and Facility Info panel show one line, "Temperature Change For Primary Body".
 // The game works it out for the first row of the mirror's target list only (the default row, which often
@@ -32,7 +33,7 @@ using UnityEngine;
 
 namespace MirrorReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.4.3")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.4.4")]
     [BepInDependency(OldStationKeeping, BepInDependency.DependencyFlags.SoftDependency)] // so it loads first when present
     public class Plugin : BaseUnityPlugin
     {
@@ -42,6 +43,7 @@ namespace MirrorReadout
         const string OldStationKeeping = "com.grimacester.solarexpanse.mirrorstationkeeping";
         void Awake()
         {
+            Logger.LogInfo(ModCredit.Line);
             Log = Logger;
             Model = Config.Bind("Physics", "Model", "Realistic",
                 "How strongly a mirror heats its target. Game = the game's own rule (a share of the target's sunlight, " +
@@ -71,7 +73,7 @@ namespace MirrorReadout
                 ok++;
             }
             catch (Exception e) { Log.LogError("GetFinalStrengthForObject hook failed: " + e.Message); }
-            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.4.1: " + ok + "/2 hooks; mirror model " + Model.Value +
+            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.4.4: " + ok + "/2 hooks; mirror model " + Model.Value +
                 (Physics.Realistic ? ", " + AreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per mirror, " + ShadeAreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per shade" : ""));
 
             if (BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(OldStationKeeping))

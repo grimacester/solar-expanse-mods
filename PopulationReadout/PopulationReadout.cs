@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Population Readout
 // 1. Human resource tooltip: "Population Growth: 35023%" is the expected births per year times 100 (the
 //    yearly tick adds floor(chance) people plus one more at random for the fraction), not a growth rate.
@@ -22,12 +23,13 @@ using ScriptableObjectScripts;
 
 namespace PopulationReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.populationreadout", "Population Readout", "1.1.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.populationreadout", "Population Readout", "1.1.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         void Awake()
         {
+            Logger.LogInfo(ModCredit.Line);
             Log = Logger;
             new Harmony("com.grimacester.solarexpanse.populationreadout").PatchAll();
             Log.LogInfo("Population Readout active");

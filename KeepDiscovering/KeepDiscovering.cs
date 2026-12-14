@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Keep Discovering 1.2.0 - BepInEx 5 plugin for Solar Expanse.
 // Observatories in asteroid-discovery mode switch themselves off when nothing is left to find, and
 // never come back on when new undiscovered asteroids appear later (e.g. after you delete one).
@@ -36,7 +37,7 @@ using Manager;
 
 namespace KeepDiscovering
 {
-    [BepInPlugin("com.grimacester.solarexpanse.keepdiscovering", "Keep Discovering", "1.2.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.keepdiscovering", "Keep Discovering", "1.2.1")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.keepdiscovering";
@@ -57,6 +58,7 @@ namespace KeepDiscovering
         void Awake()
         {
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
             cfgDays = Config.Bind("Discovery", "CheckEveryDays", 5.0, "In-game days between checks for idle observatories");
@@ -74,7 +76,7 @@ namespace KeepDiscovering
             n += Guard(h, "FindNextTargetRecurrently", "FindDepthPre", "FindDepthFin", ref want);
             n += Hook(h, "FindNextObjectForExplorationFromObjectInfoGroups", "PruneGroupPre", null, ref want);
             if (mObservable == null || mTargetData == null) Log.LogWarning("Observation helpers not found (game updated?); observation part off");
-            Log.LogInfo("Keep Discovering 1.2.0: " + n + "/" + want + " hooks, check every " + cfgDays.Value + " days, observation " + (cfgObserve.Value ? "on" : "off"));
+            Log.LogInfo("Keep Discovering 1.2.1: " + n + "/" + want + " hooks, check every " + cfgDays.Value + " days, observation " + (cfgObserve.Value ? "on" : "off"));
         }
 
         static int Hook(Harmony h, string method, string pre, string post, ref int want)

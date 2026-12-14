@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Station Removal Redirect 1.0.0 - BepInEx 5 plugin for Solar Expanse.
 // Vanilla: scrapping a space station deletes every route that uses it, but ships already flying a leg
 // to it keep going, "arrive" at an object that no longer exists and are lost with their cargo.
@@ -25,7 +26,7 @@ using Manager;
 
 namespace StationRemovalRedirect
 {
-    [BepInPlugin("com.grimacester.solarexpanse.stationremovalredirect", "Station Removal Redirect", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.stationremovalredirect", "Station Removal Redirect", "1.0.1")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.stationremovalredirect";
@@ -48,6 +49,7 @@ namespace StationRemovalRedirect
         void Awake()
         {
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
             inst = this;
@@ -55,7 +57,7 @@ namespace StationRemovalRedirect
             if (target == null || fA == null || fB == null || fEnd == null || fRoutes == null) { Log.LogWarning("Station Removal Redirect: game code not found (game updated?); not active"); return; }
             new Harmony(HarmonyId).Patch(target, prefix: new HarmonyMethod(typeof(Plugin).GetMethod("DestroyPre", BindingFlags.Static | BindingFlags.NonPublic)));
             try { LoadSaveManager.StaticOnSaveStateLoaded += OnLoaded; } catch (Exception e) { Log.LogWarning("Load hook not set: " + e.Message); }
-            Log.LogInfo("Station Removal Redirect 1.0.0 active");
+            Log.LogInfo("Station Removal Redirect 1.0.1 active");
         }
 
         static bool Loading()

@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Station Solar Fix 1.0.0 - BepInEx 5 plugin for Solar Expanse.
 // Split out of Electrolysis Fix 1.3.0 (same code, now its own plugin and config file).
 // Game bug: SpaceStationConstructionFacility.OnLoadState calls CreateStartBuilding on every save
@@ -16,7 +17,7 @@ using Game.ObjectInfoDataScripts;
 
 namespace StationSolarFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.stationsolarfix", "Station Solar Fix", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.stationsolarfix", "Station Solar Fix", "1.0.1")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.stationsolarfix";
@@ -30,11 +31,12 @@ namespace StationSolarFix
         void Awake()
         {
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
             bool on = Config.Bind("StationSolar", "StopDuplicateOnLoad", true, "Stop the game adding another hidden station solar panel every time a save is loaded").Value;
             bool cap = Config.Bind("StationSolar", "CapExistingHiddenPanels", true, "Reduce stations that already have extra hidden panels back to 1 (saved on your next save)").Value;
-            if (!on && !cap) { Log.LogInfo("Station Solar Fix 1.0.0 disabled in config"); return; }
+            if (!on && !cap) { Log.LogInfo("Station Solar Fix 1.0.1 disabled in config"); return; }
             try
             {
                 var h = new Harmony(HarmonyId);
@@ -62,7 +64,7 @@ namespace StationSolarFix
                     }
                     else Log.LogWarning("Station cap: game fields not found, cap disabled");
                 }
-                Log.LogInfo("Station Solar Fix 1.0.0 active: stopDuplicate=" + on + ", capExisting=" + cap + ", " + n + " hooks");
+                Log.LogInfo("Station Solar Fix 1.0.1 active: stopDuplicate=" + on + ", capExisting=" + cap + ", " + n + " hooks");
             }
             catch (Exception e) { Log.LogError("Station Solar Fix failed to hook: " + e); }
         }

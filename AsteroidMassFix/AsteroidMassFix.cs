@@ -1,4 +1,5 @@
-﻿// Asteroid Mass Fix
+﻿// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
+// Asteroid Mass Fix
 // Moving an entire asteroid ("Cargo: entire asteroid") was far cheaper than carrying a fraction of it as cargo.
 // In the game's fuel mass (PMMissionParameter.GetMassToCalculateFuel):
 //  - only ONE spacecraft's mass is counted, however many ships fly (cargo missions count all of them);
@@ -21,7 +22,7 @@ using Game.UI.Windows.Windows;
 
 namespace AsteroidMassFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.asteroidmassfix", "Asteroid Mass Fix", "1.3.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.asteroidmassfix", "Asteroid Mass Fix", "1.3.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -31,6 +32,7 @@ namespace AsteroidMassFix
 
         void Awake()
         {
+            Logger.LogInfo(ModCredit.Line);
             Log = Logger;
             CountAllShips = Config.Bind("Fix", "CountAllShips", true,
                 "Count the dry mass of every ship pushing the asteroid (the game counts only one).");

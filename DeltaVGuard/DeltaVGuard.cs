@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Delta-V Guard 1.0.1 - BepInEx 5 plugin for Solar Expanse.
 // Seen in a 2181-04 save: a hop from MARS [ORBIT] to the MARS ROTARY station (which sits in Mars low orbit) showed
 // "required delta-v -2.1B", a 13.9 kt flight cost and a fuel bar stuck full. The planner works such a hop with
@@ -15,7 +16,7 @@ using Game.UI.Windows.Elements.PlanMissionElements;
 
 namespace DeltaVGuard
 {
-    [BepInPlugin("com.grimacester.solarexpanse.deltavguard", "Delta-V Guard", "1.0.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.deltavguard", "Delta-V Guard", "1.0.2")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.deltavguard";
@@ -26,12 +27,13 @@ namespace DeltaVGuard
         void Awake()
         {
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
             var h = new Harmony(HarmonyId);
             var m = AccessTools.Method(typeof(PMMissionParameter), "SetDeltaV", new[] { typeof(double), typeof(double) });
             if (m != null) h.Patch(m, prefix: new HarmonyMethod(typeof(Plugin), "SetPre"));
-            Log.LogInfo("Delta-V Guard 1.0.1 active: " + (m != null ? "1/1 hooks" : "0/1 hooks (SetDeltaV not found)"));
+            Log.LogInfo("Delta-V Guard 1.0.2 active: " + (m != null ? "1/1 hooks" : "0/1 hooks (SetDeltaV not found)"));
         }
 
         static bool Bad(double x) { return double.IsNaN(x) || double.IsInfinity(x) || x < 0 || x > 1e6; }

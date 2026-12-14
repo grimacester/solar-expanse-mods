@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Lag Fix 1.0.1 - BepInEx 5 plugin for Solar Expanse.
 // 1.0.1: load after the two trackers (1.0.0 loaded first and could not find them).
 // Cuts background work other mods do for nothing :
@@ -18,7 +19,7 @@ using UnityEngine;
 
 namespace LagFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.lagfix", "Lag Fix", "1.0.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.lagfix", "Lag Fix", "1.0.2")]
     [BepInDependency("com.mod.solarexpanse.lifesupporttracker", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("com.mod.solarexpanse.powertracker", BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
@@ -36,6 +37,7 @@ namespace LagFix
         void Awake()
         {
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
             var cfgTrackers = Config.Bind("Trackers", "RefreshOnlyWhenOpen", true, "Life Support Tracker and Power Tracker refresh only while their panel is open");
@@ -62,7 +64,7 @@ namespace LagFix
                 var log = AccessTools.Method(typeof(ManualLogSource), "Log", new[] { typeof(LogLevel), typeof(object) });
                 if (log != null) { h.Patch(log, prefix: new HarmonyMethod(typeof(Plugin).GetMethod("LogPre", BindingFlags.Static | BindingFlags.NonPublic))); n++; }
             }
-            Log.LogInfo("Lag Fix 1.0.1 active: " + n + " hooks");
+            Log.LogInfo("Lag Fix 1.0.2 active: " + n + " hooks");
         }
 
         static bool LogPre(ManualLogSource __instance, LogLevel __0, object __1)

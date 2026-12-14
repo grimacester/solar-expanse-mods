@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // No Queue Popup 1.3.0 - BepInEx 5 plugin for Solar Expanse.
 // 1.3.0: a waiting item's tooltip always lists what it needs, what is missing here, and how much of that the
 // surface below (for an orbit) or the low orbit above (for a planet) holds. The game shows no resources in some cases.
@@ -42,6 +43,7 @@ namespace NoQueuePopup
         void Awake()
         {
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
             QueueSkipAhead.Init(Config, Log, new Harmony(HarmonyId + ".queue"));

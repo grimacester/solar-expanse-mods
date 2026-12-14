@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Deposit Selector Fix 1.2.0 - BepInEx 5 plugin for Solar Expanse.
 // 1.2.0: after un-selecting the last deposit, one deposit is marked for mining again (1.1.0 left none marked, so mines stopped).
 // 1.1.0: un-selecting the last selected deposit of a resource now returns it to normal mining (Deposit
@@ -21,7 +22,7 @@ using Game.UI.Windows.Elements.ObjectInfoElements;
 
 namespace DepositSelectorFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.depositselectorfix", "Deposit Selector Fix", "1.2.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.depositselectorfix", "Deposit Selector Fix", "1.2.1")]
     [BepInDependency("local.depositselector", BepInDependency.DependencyFlags.HardDependency)]
     public class Plugin : BaseUnityPlugin
     {
@@ -34,6 +35,7 @@ namespace DepositSelectorFix
         void Awake()
         {
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
             started = true;
             getter = AccessTools.PropertyGetter(typeof(ObjectInfo), "ListRowResourcesData");
             var t = AccessTools.TypeByName("DepositSelector.Plugin");
@@ -57,7 +59,7 @@ namespace DepositSelectorFix
             }
             else Logger.LogWarning("Deposit Selector click logic not found (mod updated?); none-selected still means none mined");
             Log = Logger;
-            Logger.LogInfo("Deposit Selector Fix 1.2.0 active: " + replaced + " deposit-list reads made null-safe in Deposit Selector's save; none selected = normal mining: " + autoBack);
+            Logger.LogInfo("Deposit Selector Fix 1.2.1 active: " + replaced + " deposit-list reads made null-safe in Deposit Selector's save; none selected = normal mining: " + autoBack);
         }
 
         static BepInEx.Logging.ManualLogSource Log;

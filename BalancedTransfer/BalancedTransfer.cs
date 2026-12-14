@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // 2.4.1: a Fastest route never gets the Balanced pick, even when a Balanced route links the same two bodies.
 // 2.4.0: moon <-> planet (moon case) and orbit legs show one Flight line; no Optimal/Balanced pick (the plot doesn't apply there).
 // 2.3.0: sails and constant-thrust ships (no transfer plot) show one Flight line with their real plan, and no Optimal/Balanced pick is applied to them.
@@ -52,7 +53,7 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace BalancedTransfer
 {
-    [BepInPlugin("com.grimacester.solarexpanse.balancedtransfer", "Balanced Transfer", "2.4.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.balancedtransfer", "Balanced Transfer", "2.4.2")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.balancedtransfer";
@@ -78,6 +79,7 @@ namespace BalancedTransfer
         void Awake()
         {
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
             cfgMult = Config.Bind("Transfer", "MaxFuelMultiplier", 4.0, "Balanced = earliest arrival using at most this many times the Optimal fuel");
@@ -98,7 +100,7 @@ namespace BalancedTransfer
             n += Hook(h, AccessTools.Method(typeof(PlanCyclicalMissionWindow), "SetMode"), "SetModePost", false);
             n += Hook(h, AccessTools.Method(typeof(PlanCyclicalMissionWindow), "OnClickSchedule"), "SchedulePre", true);
             n += Hook(h, AccessTools.Method(typeof(SpaceCraftCyclicalMissionController), "TryPlanCycleMission"), "ReplanPre", true);
-            Log.LogInfo("Balanced Transfer 2.4.0 active: " + n + "/7 hooks, fuel cap " + cfgMult.Value + "x, " + routes.Count + " Balanced routes");
+            Log.LogInfo("Balanced Transfer 2.4.2 active: " + n + "/7 hooks, fuel cap " + cfgMult.Value + "x, " + routes.Count + " Balanced routes");
         }
 
         int Hook(Harmony h, MethodBase target, string name, bool prefix)

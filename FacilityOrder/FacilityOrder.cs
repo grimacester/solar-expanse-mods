@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Facility Order 1.5.0 - BepInEx 5 plugin for Solar Expanse.
 // 1.5.0: group order, modules-first and the per-building log are config options (BepInEx\config).
 // 1.4.0: buildings under construction or waiting for resources are no longer re-sorted by group. Their
@@ -38,7 +39,7 @@ using Game.UI.Windows.Windows;
 
 namespace FacilityOrder
 {
-    [BepInPlugin("com.grimacester.solarexpanse.facilityorder", "Facility Order", "1.5.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.facilityorder", "Facility Order", "1.5.1")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.facilityorder";
@@ -65,6 +66,7 @@ namespace FacilityOrder
         void Awake()
         {
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
             // 1.5.0: the group order, the modules-first split and the per-building log are config options.
@@ -89,7 +91,7 @@ namespace FacilityOrder
             var setData = AccessTools.Method(typeof(Game.UI.Windows.Elements.ObjectInfoElements.UIFacilityList), "SetData", new[] { typeof(List<Facility>) });
             if (setData != null) new Harmony(HarmonyId).Patch(setData, postfix: new HarmonyMethod(typeof(Plugin).GetMethod("SetDataPost", BindingFlags.Static | BindingFlags.NonPublic)));
             else Log.LogWarning("UIFacilityList.SetData not found; tile positions not fixed");
-            if (replaced == 1) Log.LogInfo("Facility Order 1.5.0 active");
+            if (replaced == 1) Log.LogInfo("Facility Order 1.5.1 active");
             else Log.LogWarning("Facility Order: expected 1 sort step, found " + replaced + " (game updated?)");
         }
 

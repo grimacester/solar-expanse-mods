@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Route Save Fix 1.0.0 - BepInEx 5 plugin for Solar Expanse.
 // Base-game bug: when saving, CycleMissionManager.GeListPMMissionParameterDataSave copies each route's
 // live state (name, mission count, pause, ends progress, fuel storage) from the first live route whose
@@ -17,7 +18,7 @@ using Game.UI.Windows.Elements.PlanMissionElements;
 
 namespace RouteSaveFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.routesavefix", "Route Save Fix", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.routesavefix", "Route Save Fix", "1.0.1")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.routesavefix";
@@ -31,13 +32,14 @@ namespace RouteSaveFix
         void Awake()
         {
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
             fObjId = AccessTools.Field(typeof(ObjectInfo), "id");
             var target = AccessTools.Method(typeof(CycleMissionManager), "GeListPMMissionParameterDataSave");
             if (target == null || fObjId == null) { Log.LogWarning("Route Save Fix: game method not found (game updated?); not active"); return; }
             new Harmony(HarmonyId).Patch(target, postfix: new HarmonyMethod(typeof(Plugin).GetMethod("Post", BindingFlags.Static | BindingFlags.NonPublic)));
-            Log.LogInfo("Route Save Fix 1.0.0 active");
+            Log.LogInfo("Route Save Fix 1.0.1 active");
         }
 
         static int Id(ObjectInfo o) { try { return o == null ? int.MinValue : (int)fObjId.GetValue(o); } catch { return int.MinValue; } }

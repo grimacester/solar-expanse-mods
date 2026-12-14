@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Teddit Orbit Fix 1.0.0 - BepInEx 5 plugin for Solar Expanse.
 // Teddit 1.14.7's "removeOrbit" (used by the Orbit Remover mod: small moons such as Phobos and Deimos
 // lose their [ORBIT] and ships dock with the body directly, like an asteroid) has one patch that no
@@ -17,7 +18,7 @@ using Game.UI.Windows.Elements.PlanMissionElements;
 
 namespace TedditOrbitFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.tedditorbitfix", "Teddit Orbit Fix", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.tedditorbitfix", "Teddit Orbit Fix", "1.0.1")]
     [BepInDependency("com.teddit.teddit", BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
@@ -30,6 +31,7 @@ namespace TedditOrbitFix
         void Awake()
         {
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
             var bp = AccessTools.TypeByName("Teddit.BodyPatcher");
@@ -37,7 +39,7 @@ namespace TedditOrbitFix
             var target = AccessTools.Method(typeof(PMTabSchedule), "CalculateCostStart", new[] { typeof(PMMissionParameter), typeof(double), typeof(bool).MakeByRefType() });
             if (hasRemovedOrbit == null || target == null) { Log.LogWarning("Teddit Orbit Fix: Teddit or the game method not found; not active"); return; }
             new Harmony(HarmonyId).Patch(target, postfix: new HarmonyMethod(typeof(Plugin).GetMethod("Post", BindingFlags.Static | BindingFlags.NonPublic)));
-            Log.LogInfo("Teddit Orbit Fix 1.0.0 active (replaces Teddit's skipped CalculateCostStart patch)");
+            Log.LogInfo("Teddit Orbit Fix 1.0.1 active (replaces Teddit's skipped CalculateCostStart patch)");
         }
 
         // Same rule as Teddit's own postfix: start body has its orbit removed, no launch vehicle, and the

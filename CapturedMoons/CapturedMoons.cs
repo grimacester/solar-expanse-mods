@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Captured Moons
 // An asteroid or comet moved into orbit around a body becomes that body's child (the game adds it to the
 // body's moon list), but the bottom bar's moon popup only shows moons and orbits, so it never appears there.
@@ -18,7 +19,7 @@ using Game.Info;
 
 namespace CapturedMoons
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.2.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.2.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -27,6 +28,7 @@ namespace CapturedMoons
 
         void Awake()
         {
+            Logger.LogInfo(ModCredit.Line);
             Log = Logger;
             var cfg = Config.Bind("General", "MoonOrbits", "Luna",
                 "Moons whose orbit is listed in their planet's bottom-bar popup, right after the moon. Comma-separated names, * for every moon, empty for none.").Value ?? "";

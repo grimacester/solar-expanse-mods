@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Orbital Gas Boost 1.0.0 - BepInEx 5 plugin for Solar Expanse.
 // The Orbital Gas Extractor mines 0.1 t per day at most, for all gases together, scaled down by the body's
 // pressure (10% at 1 atm, 100% at 200 atm and above). At Jupiter that is about 28 t a year, so it takes
@@ -27,6 +28,7 @@ namespace OrbitalGasBoost
         void Awake()
         {
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
             Multiplier = Config.Bind("Rate", "Multiplier", 4f, "Orbital Gas Extractor output is multiplied by this (1 = the game's own rate).");

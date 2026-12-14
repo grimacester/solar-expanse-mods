@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Transmitter Fix 1.0.0 - BepInEx 5 plugin for Solar Expanse.
 // The remote power transmitter (planet facility or station module) behaved oddly:
 //   - each target's percentage was a share of whatever power was left on the body (capped at the
@@ -19,7 +20,7 @@ using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
 
 namespace TransmitterFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.transmitterfix", "Transmitter Fix", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.transmitterfix", "Transmitter Fix", "1.0.1")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.transmitterfix";
@@ -30,6 +31,7 @@ namespace TransmitterFix
         void Awake()
         {
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
             var h = new Harmony(HarmonyId);
@@ -38,7 +40,7 @@ namespace TransmitterFix
             var xfer = AccessTools.Method(typeof(EnergyTransferFacility), "TransferEnergyStatic");
             if (max != null) { h.Patch(max, postfix: new HarmonyMethod(typeof(Plugin), "MaxPost")); n++; }
             if (xfer != null) { h.Patch(xfer, prefix: new HarmonyMethod(typeof(Plugin), "TransferPre")); n++; }
-            Log.LogInfo("Transmitter Fix 1.0.0 active: " + n + "/2 hooks");
+            Log.LogInfo("Transmitter Fix 1.0.1 active: " + n + "/2 hooks");
         }
 
         static double RatioSum(IEnergyTransferFacilityOrModule t)

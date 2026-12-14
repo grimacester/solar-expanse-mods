@@ -1,3 +1,4 @@
+// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Station ID Fix 1.0.0 - BepInEx 5 plugin for Solar Expanse.
 // Vanilla bug: a new space station gets id = body id + 11000 + 1000 * (number of stations at that body).
 // After a station is scrapped, the count drops, so the next station built there gets the id of a
@@ -20,7 +21,7 @@ using Manager;
 
 namespace StationIdFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.stationidfix", "Station ID Fix", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.stationidfix", "Station ID Fix", "1.0.1")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.stationidfix";
@@ -32,6 +33,7 @@ namespace StationIdFix
         void Awake()
         {
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
             fAll = AccessTools.Field(typeof(ObjectInfoManager), "allObjectInfos");
@@ -47,7 +49,7 @@ namespace StationIdFix
                 n += 2;
             }
             if (create != null && fAll != null) { h.Patch(create, postfix: M("CreatePost")); n++; }
-            Log.LogInfo("Station ID Fix 1.0.0 active: " + n + "/3 hooks");
+            Log.LogInfo("Station ID Fix 1.0.1 active: " + n + "/3 hooks");
         }
 
         static HarmonyMethod M(string name) { return new HarmonyMethod(typeof(Plugin).GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic)); }
