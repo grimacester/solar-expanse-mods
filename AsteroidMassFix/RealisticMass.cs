@@ -176,6 +176,7 @@ namespace AsteroidMassFix
                 if (fCopyRadius(o).HasValue) fCopyRadius(o) = r;
                 if (o.SolarBody != null) o.SolarBody.radiusKm = (float)(r / 1000.0);
                 done.Add(o);
+                info[o] = new Info { deposit = dep, rho = rho, junk = junk, radius = r, mass = mass, type = ShortType(o, subType) };
 
                 if (LogBodies.Value && logged++ < 600)
                 {
@@ -223,7 +224,45 @@ namespace AsteroidMassFix
             if (done.Count > before && LogBodies.Value) Plugin.Log.LogInfo("Push mass: " + (done.Count - before) + " asteroids checked (" + done.Count + " this session)");
         }
 
-        internal static void Reset() { done.Clear(); createdCount = -1; company = null; }
+        internal static void Reset() { done.Clear(); info.Clear(); createdCount = -1; company = null; }
+
+        internal class Info { public double deposit, rho, junk, radius, mass; public string type; }
+        internal static readonly Dictionary<ObjectInfo, Info> info = new Dictionary<ObjectInfo, Info>();
+
+        // Lines added under the game's mass tooltip on the asteroid page.
+        internal static string TooltipLines(ObjectInfo o)
+        {
+            Info i;
+            if (!On || o == null || !info.TryGetValue(o, out i)) return null;
+            double q = 1.0 / (1.0 + i.junk);
+            string grade = q >= 0.8 ? "rich" : q >= 0.5 ? "fair" : q >= 0.33 ? "poor" : "mostly junk";
+            return string.Format(
+                "\n<size=85%>Quality: <color=white>{0:0}%</color> ({1}): {0:0}% of the mass is deposit-bearing rock, {2:0}% junk rock with nothing usable." +
+                "\nDeposit total <color=white>{3:N0} t</color>, {4} rock {5:0.0} t/m3, diameter <color=white>{6:0.#} km</color>, mass <color=white>{7:0.##E+0} kg</color>.</size>",
+                q * 100, grade, (1 - q) * 100, i.deposit, i.type, i.rho / 1000, 2 * i.radius / 1000, i.mass);
+        }
+    }
+
+    [HarmonyPatch(typeof(Game.UI.Windows.Elements.ObjectInfoElements.UIBasicInfo), "UpdateToolTip")]
+    static class MassTooltipPatch
+    {
+        static int warned;
+        static void Postfix(Game.UI.Windows.Elements.ObjectInfoElements.UIBasicInfo __instance)
+        {
+            try
+            {
+                var t = Traverse.Create(__instance);
+                var o = t.Field("objectInfo").GetValue<ObjectInfo>();
+                var extra = RealisticMass.TooltipLines(o);
+                if (extra == null) return;
+                var tip = t.Field("showToolTipMass").GetValue();
+                if (tip == null) return;
+                var p = Traverse.Create(tip).Property("CustomTextFromCode");
+                var text = p.GetValue<string>() ?? "";
+                if (!text.Contains("Quality:")) p.SetValue(text + extra);
+            }
+            catch (Exception e) { if (warned++ < 3) Plugin.Log.LogWarning("Mass tooltip skipped: " + e.Message); }
+        }
     }
 
     // The pusher count and the push check: make sure the mass is ours before the game reads it.
