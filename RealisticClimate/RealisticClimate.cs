@@ -35,6 +35,7 @@
 //     0.115 atm; CO2 sublimes at 194.7 K at 1 atm (game used its 217 K triple point).
 // To force a gas to evaporate, the mod stores a huge saturation pressure for it before the game's condensation step
 // (the game lets a stored value fall only 10% per update, so the gas share goes to 100%) and removes it after.
+// 1.2.6: GASES section in the Pressure tooltip, each gas by volume and mass (GasList.cs).
 // 1.2.4: fuel (methane) liquid down to Phases.MethaneMeltingK 75 K, a methane-ethane-nitrogen lake mix (Titan's
 //        lakes froze solid at 86 K with pure methane's 90.7 K).
 // 1.2.3: WATER section in the Temperature tooltip; realistic day/night swing (WaterAndSwing.cs).
@@ -60,7 +61,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.2.5")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.2.6")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -68,7 +69,7 @@ namespace RealisticClimate
         internal static ConfigEntry<double> Broadening, GiantMinAtm, GiantOpacity, GiantOpacityTempExp, LogChangeK, OceanAlbedo, IceAlbedo, MethaneBoilingK, MethaneMeltingK;
         internal static ConfigEntry<bool> LogTemps, GiantsKeepGases, GiantsThaw, RealBoiling, CriticalPoint, DynamicAlbedo, SaturationNow;
         internal static ConfigEntry<double> RainSpeed, ThermalInertia, MaxSwingShare;
-        internal static ConfigEntry<bool> DaySwing, WaterTooltip;
+        internal static ConfigEntry<bool> DaySwing, WaterTooltip, GasTooltip;
         internal static ConfigEntry<string> SolarDays, ReleaseMt;
         internal static IEnumerable<double> ReleaseAmounts()
         {
@@ -190,6 +191,9 @@ namespace RealisticClimate
             WaterTooltip = Config.Bind("Tooltip", "WaterSection", true,
                 "Realistic model: a WATER section in the Temperature tooltip: melting and boiling points at this pressure, the vapour the " +
                 "air holds, and where the temperature settles if you release water (ReleaseAmountsMt), with how much stays liquid.");
+            GasTooltip = Config.Bind("Tooltip", "GasesSection", true,
+                "A GASES section in the Pressure tooltip: each gas in the air with its share by volume (as real air is described: " +
+                "Earth N2 78%, O2 21%) and by mass in brackets. Shown with either climate model.");
             ReleaseMt = Config.Bind("Tooltip", "ReleaseAmountsMt", "1, 10", "Water releases the WATER section forecasts, in Mt.");
             LogTemps = Config.Bind("Debug", "LogTemperatures", true,
                 "Write each body's temperature (this mod's and the game's) to the BepInEx log after loading and whenever it " +
@@ -229,10 +233,17 @@ namespace RealisticClimate
                 ok++;
             }
             catch (Exception e) { Log.LogError("Temperature tooltip hook failed: " + e); }
-            Log.LogInfo("Realistic Climate 1.2.5: " + ok + "/4 hooks; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            try
+            {
+                var m = AccessTools.Method(typeof(UIBasicInfoHabitabilityParameters), "FillInfo");
+                h.Patch(m, postfix: new HarmonyMethod(typeof(Climate), "GasListPostfix"));
+                ok++;
+            }
+            catch (Exception e) { Log.LogError("Pressure tooltip hook failed: " + e); }
+            Log.LogInfo("Realistic Climate 1.2.6: " + ok + "/5 hooks; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
-                "; realistic day/night swing " + DaySwing.Value + "; water tooltip " + WaterTooltip.Value);
+                "; realistic day/night swing " + DaySwing.Value + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);
         }
 
         static string GasNote(string id)
