@@ -24,13 +24,13 @@ using Game.UI.Windows.Windows;
 
 namespace AsteroidMassFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.asteroidmassfix", "Asteroid Mass Fix", "1.4.4")]
+    [BepInPlugin("com.grimacester.solarexpanse.asteroidmassfix", "Asteroid Mass Fix", "1.4.5")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<bool> CountAllShips, LogMasses;
         internal static ConfigEntry<string> RockMass;
-        internal static ConfigEntry<double> Multiplier;
+        internal static ConfigEntry<double> Multiplier, FuelPushScale;
 
         void Awake()
         {
@@ -38,10 +38,11 @@ namespace AsteroidMassFix
             Log = Logger;
             CountAllShips = Config.Bind("Fix", "CountAllShips", true,
                 "Count the dry mass of every ship pushing the asteroid (the game counts only one).");
-            RockMass = Config.Bind("Fix", "AsteroidMass", "Deposits", new ConfigDescription(
-                "What the asteroid itself weighs for fuel: Deposits = total of its resource deposits (default); Game = the game's value.",
-                new AcceptableValueList<string>("Deposits", "Game")));
-            Multiplier = Config.Bind("Fix", "Multiplier", 1.0, "Scales the asteroid mass (Deposits mode). 0.5 = half as heavy.");
+            RockMass = Config.Bind("Fix", "AsteroidMass", "Realistic", new ConfigDescription(
+                "What the asteroid itself weighs for fuel: Realistic = from its real mass, with pushers throwing local rock as extra reaction mass (default); Deposits = total of its resource deposits; Game = the game's value.",
+                new AcceptableValueList<string>("Realistic", "Deposits", "Game")));
+            Multiplier = Config.Bind("Fix", "Multiplier", 1.0, "Scales the asteroid mass for fuel (Realistic and Deposits modes). 0.5 = half as heavy.");
+            FuelPushScale = Config.Bind("Fix", "FuelPushScale", 0.943, "Realistic mode: fuel weight (t) = this x cube root of the real mass (kg). 0.943 = about 20% more fuel than the deposit total for an average rock.");
             LogMasses = Config.Bind("Debug", "LogMasses", true, "Log the asteroid masses used (at most every few seconds).");
             RealisticMass.Bind(Config);
             RealisticMass.LoadStore();
@@ -97,13 +98,23 @@ namespace AsteroidMassFix
                 double before = __result, r = __result;
                 int n = __instance.SCCount;
                 if (Plugin.CountAllShips.Value && n > 1) r += (double)sc.GetMass() * (n - 1);
+                RealisticMass.Ensure(ast);
                 double gameRock = ast.MassToCalculateFuel, deposits = Plugin.Deposits(ast), newRock = gameRock;
-                if (Plugin.RockMass.Value == "Deposits" && deposits > 0)
+                if (Plugin.RockMass.Value == "Realistic" && ast.Mass > 1)
+                {
+                    // Pushers throw local rock off the asteroid as extra reaction mass, so fuel moves far more than its
+                    // own mass would in open space. Net effect: the rock weighs FuelPushScale x cube root of its real mass (kg).
+                    newRock = Plugin.FuelPushScale.Value * Math.Pow(ast.Mass, 1.0 / 3.0) * Plugin.Multiplier.Value;
+                    r += newRock - gameRock;
+                    __result = Math.Max(r, 1);
+                }
+                else if (Plugin.RockMass.Value == "Deposits" && deposits > 0)
                 {
                     newRock = deposits * Plugin.Multiplier.Value;
                     r += newRock - gameRock;
+                    if (r > before) __result = r;
                 }
-                if (r > before) __result = r;
+                else if (r > before) __result = r;
 
                 if (Plugin.LogMasses.Value && (DateTime.Now - lastLog).TotalSeconds > 3)
                 {
