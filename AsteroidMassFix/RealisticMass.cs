@@ -25,7 +25,7 @@ namespace AsteroidMassFix
     static class RealisticMass
     {
         internal static ConfigEntry<string> Model;
-        internal static ConfigEntry<double> DepositPerKm, JunkMin, JunkMax, MinDeposit, FullMiningFactor;
+        internal static ConfigEntry<double> DepositPerKm, JunkMin, JunkMax, MinDeposit, FullMiningFactor, PushPerAtlas;
         internal static ConfigEntry<double> DIcy, DCarbon, DStone, DMetal, DVestoid, DDark, DHelium3, DOther;
         internal static ConfigEntry<bool> LogBodies;
 
@@ -48,6 +48,7 @@ namespace AsteroidMassFix
             DDark = c.Bind("Density", "Dark", 1300.0, "kg/m3, D-type.");
             DHelium3 = c.Bind("Density", "Helium3", 1500.0, "kg/m3, helium-3 asteroids (volatile-rich).");
             DOther = c.Bind("Density", "Other", 2000.0, "kg/m3, anything else.");
+            PushPerAtlas = c.Bind("PushMass", "PushPerAtlas", 443.0, "How much more mass each pusher (Atlas, asteroid engine) moves than in the base game, for every asteroid. 443 = what needed 19 Atlas needs 12. 1 = the game's value.");
             FullMiningFactor = c.Bind("PushMass", "QualityFullMiningFactor", 0.5, "Mining factor that counts as a 100% deposit grade in the Quality line (best surface deposits are 0.3-0.5).");
             LogBodies = c.Bind("Debug", "LogBodies", true, "Log one line per asteroid when its mass is set.");
             if (On) AppDomain.CurrentDomain.SetData("se.asteroidmassfix.realistic", true);   // Outer Belts then leaves masses alone
@@ -274,8 +275,28 @@ namespace AsteroidMassFix
     [HarmonyPatch(typeof(ObjectInfo), "AsteroidCanBePushHowMuch")]
     static class HowMuchPatch { static void Prefix(ObjectInfo __instance) { RealisticMass.Ensure(__instance); } }
 
+    // Same check as the game (p1 x n x p2^clamp(n/2) / mass > p3), with each pusher moving PushPerAtlas times more.
     [HarmonyPatch(typeof(ObjectInfo), "AsteroidCanBePush")]
-    static class CanPushPatch { static void Prefix(ObjectInfo __instance) { RealisticMass.Ensure(__instance); } }
+    static class CanPushPatch
+    {
+        static int warned;
+        static bool Prefix(ObjectInfo __instance, Data.ScriptableObject.SpacecraftType __1, int __2, ref bool __result)
+        {
+            RealisticMass.Ensure(__instance);
+            double k = RealisticMass.PushPerAtlas == null ? 1 : RealisticMass.PushPerAtlas.Value;
+            if (k == 1 || __1 == null) return true;
+            try
+            {
+                int type = (int)Traverse.Create(__instance).Field("objectTypes").GetValue<Data.EObjectTypes>();
+                if (type != 2 && type != 7) { __result = false; return false; }
+                float ex = Mathf.Clamp(__2 / 2f, __1.asteroidPullingParameterMin, __1.asteroidPullingParameterMax);
+                double mass = __instance.Mass;
+                __result = __1.asteroidPullingParameter1 * k * __2 * Math.Pow(__1.asteroidPullingParameter2, ex) / mass > __1.asteroidPullingParameter3;
+                return false;
+            }
+            catch (Exception e) { if (warned++ < 3) Plugin.Log.LogWarning("Push check left to the game: " + e.Message); return true; }
+        }
+    }
 
     // Deposits are swapped in while a save loads; wait until it is done.
     [HarmonyPatch(typeof(Manager.ObjectInfoManager), "BeforeLoadState")]
