@@ -21,6 +21,10 @@
 // objects, the step does), and the game died of a stack overflow with nothing in the log. Destroyed
 // objects leave the group before the pick, and nested OrderExploration / FindNextTargetRecurrently
 // calls are capped and logged.
+//
+// 1.3.0 adds one line to the telescope/observatory descriptions (build list tooltips): telescopes at
+// one place work on one target together, speed 2*(1-0.5^n) (ObservatoryFacility::MyUpdate), so past
+// about 8 they add nothing; more places run more targets. Option Tooltip.StackingHint.
 // Delete the folder to undo.
 using System;
 using System.Collections.Generic;
@@ -37,7 +41,7 @@ using Manager;
 
 namespace KeepDiscovering
 {
-    [BepInPlugin("com.grimacester.solarexpanse.keepdiscovering", "Keep Discovering", "1.2.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.keepdiscovering", "Keep Discovering", "1.3.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.keepdiscovering";
@@ -76,7 +80,36 @@ namespace KeepDiscovering
             n += Guard(h, "FindNextTargetRecurrently", "FindDepthPre", "FindDepthFin", ref want);
             n += Hook(h, "FindNextObjectForExplorationFromObjectInfoGroups", "PruneGroupPre", null, ref want);
             if (mObservable == null || mTargetData == null) Log.LogWarning("Observation helpers not found (game updated?); observation part off");
-            Log.LogInfo("Keep Discovering 1.2.1: " + n + "/" + want + " hooks, check every " + cfgDays.Value + " days, observation " + (cfgObserve.Value ? "on" : "off"));
+            cfgHint = Config.Bind("Tooltip", "StackingHint", true,
+                "Add a line to the telescope and observatory descriptions: up to 8 per place add speed (max 2x), more places run more targets.");
+            if (cfgHint.Value)
+            {
+                want++;
+                try
+                {
+                    var m = AccessTools.Method(typeof(Language.LEManager), "GetLocString");
+                    if (m == null) Log.LogWarning("Hook not found (game updated?): LEManager.GetLocString");
+                    else { h.Patch(m, postfix: new HarmonyMethod(typeof(Plugin).GetMethod("HintPost", BindingFlags.Static | BindingFlags.NonPublic))); n++; }
+                }
+                catch (Exception e) { Log.LogWarning("Tooltip hook failed: " + e.Message); }
+            }
+            Log.LogInfo("Keep Discovering 1.3.0: " + n + "/" + want + " hooks, check every " + cfgDays.Value + " days, observation " + (cfgObserve.Value ? "on" : "off") + ", stacking hint " + (cfgHint.Value ? "on" : "off"));
+        }
+
+        // Description keys of the ground observatory, the telescope facility and the space telescope module.
+        static readonly HashSet<string> HintKeys = new HashSet<string> {
+            "build_observatory_Description", "build_space_telescope_Description", "module_hubel_telescope_Description",
+            "ToolTip_build_observatory", "ToolTip_build_space_telescope", "ToolTip_module_hubel_telescope" };
+        const string HintText = "\n\nStacking: telescopes at one location share one target. Up to 8 add speed (1 = 1x, 2 = 1.5x, 8 = 2x max); more locations run more targets at once.";
+        static ConfigEntry<bool> cfgHint;
+
+        static void HintPost(string __0, ref string __1, bool __result)
+        {
+            try
+            {
+                if (__result && __0 != null && HintKeys.Contains(__0) && __1 != null && !__1.EndsWith(HintText)) __1 += HintText;
+            }
+            catch { }
         }
 
         static int Hook(Harmony h, string method, string pre, string post, ref int want)
