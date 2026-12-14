@@ -25,7 +25,7 @@ namespace AsteroidMassFix
     static class RealisticMass
     {
         internal static ConfigEntry<string> Model;
-        internal static ConfigEntry<double> DepositPerKm, JunkMin, JunkMax, MinDeposit;
+        internal static ConfigEntry<double> DepositPerKm, JunkMin, JunkMax, MinDeposit, FullMiningFactor;
         internal static ConfigEntry<double> DIcy, DCarbon, DStone, DMetal, DVestoid, DDark, DHelium3, DOther;
         internal static ConfigEntry<bool> LogBodies;
 
@@ -48,6 +48,7 @@ namespace AsteroidMassFix
             DDark = c.Bind("Density", "Dark", 1300.0, "kg/m3, D-type.");
             DHelium3 = c.Bind("Density", "Helium3", 1500.0, "kg/m3, helium-3 asteroids (volatile-rich).");
             DOther = c.Bind("Density", "Other", 2000.0, "kg/m3, anything else.");
+            FullMiningFactor = c.Bind("PushMass", "QualityFullMiningFactor", 0.5, "Mining factor that counts as a 100% deposit grade in the Quality line (best surface deposits are 0.3-0.5).");
             LogBodies = c.Bind("Debug", "LogBodies", true, "Log one line per asteroid when its mass is set.");
             if (On) AppDomain.CurrentDomain.SetData("se.asteroidmassfix.realistic", true);   // Outer Belts then leaves masses alone
         }
@@ -234,12 +235,19 @@ namespace AsteroidMassFix
         {
             Info i;
             if (!On || o == null || !info.TryGetValue(o, out i)) return null;
-            double q = 1.0 / (1.0 + i.junk);
-            string grade = q >= 0.8 ? "rich" : q >= 0.5 ? "fair" : q >= 0.33 ? "poor" : "mostly junk";
+            double rock = 1.0 / (1.0 + i.junk);   // deposit-bearing rock vs junk rock
+            // Deposit grade: how easy the deposits are to get at (mining factor, deposit-weighted, vs the best surface deposits).
+            double sum = 0, good = 0;
+            var rows = o.ListRowResourcesData;
+            if (rows != null) foreach (var d in rows) if (d != null && d.Value > 0) { sum += d.Value; object mfo = d.MiningFactor; double mf = mfo == null ? 0 : Convert.ToDouble(mfo); good += d.Value * Math.Min(1.0, Math.Max(0.0, mf / FullMiningFactor.Value)); }
+            double g = sum > 0 ? good / sum : 0;
+            double q = g * rock;
+            string grade = q >= 0.5 ? "rich" : q >= 0.25 ? "fair" : q >= 0.1 ? "poor" : "mostly junk";
             return string.Format(
-                "\n<size=85%>Quality: <color=white>{0:0}%</color> ({1}): {0:0}% of the mass is deposit-bearing rock, {2:0}% junk rock with nothing usable." +
-                "\nDeposit total <color=white>{3:N0} t</color>, {4} rock {5:0.0} t/m3, diameter <color=white>{6:0.#} km</color>, mass <color=white>{7:0.##E+0} kg</color>.</size>",
-                q * 100, grade, (1 - q) * 100, i.deposit, i.type, i.rho / 1000, 2 * i.radius / 1000, i.mass);
+                "\n<size=85%>Quality: <color=white>{0:0}%</color> ({1}) = deposit grade {2:0}% x deposit-bearing rock {3:0}%." +
+                "\nDeposit grade: how easy the deposits are to get at (mining factor vs {4:0.##}). The rest of the mass is junk rock with nothing usable." +
+                "\nDeposit total <color=white>{5:N0} t</color>, {6} rock {7:0.0} t/m3, diameter <color=white>{8:0.#} km</color>, mass <color=white>{9:0.##E+0} kg</color>.</size>",
+                q * 100, grade, g * 100, rock * 100, FullMiningFactor.Value, i.deposit, i.type, i.rho / 1000, 2 * i.radius / 1000, i.mass);
         }
     }
 
