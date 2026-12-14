@@ -231,6 +231,63 @@ namespace NoQueuePopup
             try { return def.Name; } catch { return def == null ? "?" : def.ToString(); }
         }
 
+        const string ResFormat = "<nobr><link=\"ResourceDefinition:{2}\">{0} <sprite index={1} color=white></link></nobr>";
+        static FieldInfo fBuildCost;
+
+        // Copy of price x n with each resource set by f(def, amount); money left out. null when all zero.
+        static ResourcePrice Derive(ResourcePrice unit, double n, Func<ResourceDefinition, double, double> f)
+        {
+            var p = unit * n;
+            bool any = false;
+            foreach (var one in p.ListResources)
+            {
+                double v = one.ResourceDefinition == null ? 0 : Math.Max(0, f(one.ResourceDefinition, one.Price));
+                one.Price = v;
+                if (v > 1e-7) any = true;
+            }
+            try { (fBuildCost = fBuildCost ?? AccessTools.Field(typeof(ResourcePrice), "buildCost"))?.SetValue(p, 0d); } catch { }
+            return any ? p : null;
+        }
+
+        static string Fmt(ResourcePrice p) { try { return p.ToStringTranslation("  ", ResFormat, true); } catch { return ""; } }
+
+        // "Needs for 3: ..." / "Missing here: ..." / "On MERCURY: ..." (the surface below an orbit, or the planet's low orbit).
+        static string NeedsText(ObjectInfoData d, MyIDScriptableObjectProductionItemCountToBuild item, ResourcePrice unit, Dictionary<ResourceDefinition, double> stock)
+        {
+            int n = Math.Max(1, item.countToBuild);
+            var lines = new List<string>();
+            var all = Derive(unit, n, (def, v) => v);
+            if (all != null) lines.Add("Needs" + (n > 1 ? " for " + n : "") + ": " + Fmt(all));
+            Func<ResourceDefinition, double, double> missing = (def, v) => stock.TryGetValue(def, out double h) ? v - h : v;
+            var miss = Derive(unit, n, missing);
+            if (miss == null) return lines.Count == 0 ? null : "<color=#FFD24D>" + string.Join(Environment.NewLine, lines) + "</color>";
+            lines.Add("Missing here: " + Fmt(miss));
+            if (n > 1)
+            {
+                var miss1 = Derive(unit, 1, missing);
+                if (miss1 == null) lines.Add("Enough here to start part of the order");
+            }
+            try
+            {
+                var oi = fObjectInfo.GetValue(d) as Game.Info.ObjectInfo;
+                Game.Info.ObjectInfo other = null;
+                if (oi != null)
+                {
+                    if ((int)oi.objectTypes == 4) other = oi.parentObjectInfo;
+                    else if (oi.LowOrbitCustom != null) other = oi.LowOrbitCustom.GetObjectInfo();
+                }
+                var od = other == null ? null : other.GetObjectInfoData(As(fCompany.GetValue(d), MonoBehaviourSingleton<Manager.GameManager>.Instance.Player));
+                if (od != null)
+                {
+                    var os = Stock(od);
+                    var there = Derive(unit, n, (def, v) => Math.Min(missing(def, v), os.TryGetValue(def, out double h) ? h : 0));
+                    lines.Add("On " + other.ObjectName + ": " + (there == null ? "none of it" : Fmt(there)));
+                }
+            }
+            catch { }
+            return "<color=#FFD24D>" + string.Join(Environment.NewLine, lines) + "</color>";
+        }
+
         static void TipPost(UIRowFacility __instance, ref ValueTuple<string, List<ValueTuple<string, string>>, string> __result)
         {
             if (!enabled.Value || !tooltip.Value) return;
@@ -248,7 +305,13 @@ namespace NoQueuePopup
                 if (price == null) return;
                 var stock = Stock(d);
                 var none = new Dictionary<ResourceDefinition, double>();
-                if (!Fits(stock, none, price, out _)) return; // really short: the game's text is right
+                if (!Fits(stock, none, price, out _))
+                {
+                    // 1.3.0: the game names no resources in several branches (e.g. only "Launch Vehicle lacks ...").
+                    string needs = NeedsText(d, item, price, stock);
+                    if (!string.IsNullOrEmpty(needs)) __result.Item1 = (__result.Item1 ?? "") + Environment.NewLine + needs;
+                    return;
+                }
                 if (Walk(d, q, idx, out var held, out var by, stock) == -2) return;
                 string line;
                 if (Fits(stock, held, price, out _))

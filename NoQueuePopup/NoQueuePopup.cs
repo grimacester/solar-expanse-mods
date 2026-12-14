@@ -1,4 +1,6 @@
-// No Queue Popup 1.2.0 - BepInEx 5 plugin for Solar Expanse.
+// No Queue Popup 1.3.0 - BepInEx 5 plugin for Solar Expanse.
+// 1.3.0: a waiting item's tooltip always lists what it needs, what is missing here, and how much of that the
+// surface below (for an orbit) or the low orbit above (for a planet) holds. The game shows no resources in some cases.
 // 1.2.0: the construction queue no longer waits in strict order. The game only ever tries the FIRST
 // queued item each day (ObjectInfoData.AddToProductionFromQuery), so one item waiting for a resource
 // blocked everything behind it, even items whose resources were in stock (e.g. solar panels waiting
@@ -28,7 +30,7 @@ using Game.UI.Windows.Windows;
 
 namespace NoQueuePopup
 {
-    [BepInPlugin("com.grimacester.solarexpanse.noqueuepopup", "No Queue Popup", "1.2.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.noqueuepopup", "No Queue Popup", "1.3.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.noqueuepopup";
@@ -48,7 +50,7 @@ namespace NoQueuePopup
                 var target = AccessTools.Method(typeof(ObjectInfoWindow), "FacilityListOnOnClickCreateFacilityPart1");
                 if (target == null) { Log.LogWarning("FacilityListOnOnClickCreateFacilityPart1 not found (game updated?); popup left on"); return; }
                 new Harmony(HarmonyId).Patch(target, transpiler: new HarmonyMethod(typeof(Plugin).GetMethod("Transpiler", BindingFlags.Static | BindingFlags.NonPublic)));
-                if (replaced == 1 && rest == 1) Log.LogInfo("No Queue Popup 1.2.0 active: confirmation skipped, " + rest + "/1 partial-order hook");
+                if (replaced == 1 && rest == 1) Log.LogInfo("No Queue Popup 1.3.0 active: confirmation skipped, " + rest + "/1 partial-order hook");
                 else Log.LogWarning("No Queue Popup: expected 1 popup call and 1 partial hook, got " + replaced + "/" + rest + " (game updated?)");
             }
             catch (Exception e) { Log.LogError("No Queue Popup failed to hook: " + e); }
