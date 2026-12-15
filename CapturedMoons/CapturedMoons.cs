@@ -6,6 +6,7 @@
 // and redraws the bar as soon as something changes parent, instead of only on load.
 // 1.1.0: an asteroid captured around a moon is listed under that moon's planet as well.
 // 1.2.0: a chosen moon's orbit (cfg MoonOrbits, default Luna) is listed under its planet, right after the moon.
+// 1.2.2: a body used up as a space elevator counterweight, or destroyed, leaves the popup at once (and stays out on load).
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -19,7 +20,7 @@ using Game.Info;
 
 namespace CapturedMoons
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.2.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.2.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -51,6 +52,20 @@ namespace CapturedMoons
             else Log.LogWarning("Captured Moons: per-body hook not found; objects orbiting moons and moon orbits won't be listed");
             var change = AccessTools.Method(typeof(Manager.ObjectInfoManager), "ChangeParent");
             if (change != null) { h.Patch(change, postfix: new HarmonyMethod(typeof(Plugin), nameof(ChangePost))); n++; }
+            try
+            {
+                var built = AccessTools.Method(typeof(Game.ObjectInfoDataScripts.CustomFacilitiesAndModules.FacilityBonus), "SpaceElevatorPrefab3dViewAfterBuild");
+                if (built != null) h.Patch(built, postfix: new HarmonyMethod(typeof(Plugin), nameof(ElevatorPost)));
+                else Log.LogWarning("Captured Moons: space elevator hook not found; a counterweight asteroid stays in the popup until reload");
+            }
+            catch (Exception e) { Log.LogWarning("Captured Moons: space elevator hook failed: " + e.Message); }
+            try
+            {
+                var gone = AccessTools.Method(typeof(ObjectInfo), "VirtualDestroy", new[] { typeof(ObjectInfo) });
+                if (gone != null) h.Patch(gone, postfix: new HarmonyMethod(typeof(Plugin), nameof(DestroyPost)));
+                else Log.LogWarning("Captured Moons: destroy hook not found; a destroyed asteroid stays in the popup until reload");
+            }
+            catch (Exception e) { Log.LogWarning("Captured Moons: destroy hook failed: " + e.Message); }
             if (n == 2) Log.LogInfo("Captured Moons active; moon orbits listed for: "
                 + (allMoonOrbits ? "every moon" : (orbitMoons.Count > 0 ? string.Join(", ", orbitMoons.ToArray()) : "none")));
             else Log.LogWarning("Captured Moons: only " + n + "/2 hooks found (game updated?)");
@@ -66,9 +81,18 @@ namespace CapturedMoons
             }
         }
 
+        // 1.2.2: gone from play: used as a space elevator counterweight, or destroyed (impact, scrap).
+        static bool Gone(ObjectInfo o)
+        {
+            if (o == null) return true;
+            try { return o.IsUseInSpaceElevator || o.IsInGameDestroy; }
+            catch { return false; }
+        }
+
         static void FilterPost(ObjectInfo __0, ref bool __result)
         {
-            if (!__result && Captured(__0)) __result = true;
+            if (!Captured(__0)) return;
+            __result = !Gone(__0);
         }
 
         // 1.2.0: is this moon one whose orbit goes in the planet's popup?
@@ -106,7 +130,7 @@ namespace CapturedMoons
                     foreach (var g in m.mounsObjectInfo)
                     {
                         if (g == null || moons.Contains(g) || tail.Contains(g)) continue;
-                        if (Captured(g)) tail.Add(g);
+                        if (Captured(g)) { if (!Gone(g)) tail.Add(g); }
                         else if (wantOrbit && IsPlainOrbit(g)) orbitsHere.Add(g);
                     }
                     if (orbitsHere.Count > 0)
@@ -141,13 +165,50 @@ namespace CapturedMoons
 
         static void ChangePost(ObjectInfo __0, ObjectInfo __1)
         {
+            if (logged++ < 20) Log.LogInfo((__0 != null ? __0.ObjectName : "?") + " now orbits " + (__1 != null ? __1.ObjectName : "?") + "; redrawing the bottom bar");
+            Redraw(__0);
+        }
+
+        static void Redraw(ObjectInfo o)
+        {
             try
             {
-                if (logged++ < 20) Log.LogInfo((__0 != null ? __0.ObjectName : "?") + " now orbits " + (__1 != null ? __1.ObjectName : "?") + "; redrawing the bottom bar");
                 var bar = UnityEngine.Object.FindObjectOfType<MajorObjectsDynamic>();
-                if (bar != null && mRedraw != null) mRedraw.Invoke(bar, new object[] { __0 });
+                if (bar != null && mRedraw != null) mRedraw.Invoke(bar, new object[] { o });
             }
             catch (Exception e) { Log.LogWarning("Bottom bar redraw skipped: " + e.Message); }
+        }
+
+        // 1.2.2: the game takes the counterweight asteroid out of the planet's moon list but never redraws the
+        // popup (vanilla never shows asteroids there). Take it out of any moon list it is still in, then redraw.
+        // Runs on build and again on load (FacilityBonus.OnLoadState calls it too).
+        static readonly FieldInfo fAsteroid = AccessTools.Field(typeof(Game.ObjectInfoDataScripts.CustomFacilitiesAndModules.FacilityBonus), "asteroid");
+        static void ElevatorPost(object __instance)
+        {
+            try
+            {
+                var a = fAsteroid != null ? fAsteroid.GetValue(__instance) as ObjectInfo : null;
+                if (a == null) return;
+                int removed = 0;
+                for (var p = a.parentObjectInfo; p != null; p = p.parentObjectInfo)
+                    if (p.mounsObjectInfo != null) while (p.mounsObjectInfo.Remove(a)) removed++;
+                Log.LogInfo(a.ObjectName + " is a space elevator counterweight; left out of the bottom-bar popup"
+                    + (removed > 0 ? " (" + removed + " stale moon-list entries removed)" : ""));
+                Redraw(a);
+            }
+            catch (Exception e) { Log.LogWarning("Space elevator counterweight cleanup skipped: " + e.Message); }
+        }
+
+        // 1.2.2: an asteroid destroyed in play (impact, scrap) leaves the popup without waiting for a reload.
+        static void DestroyPost(ObjectInfo __instance)
+        {
+            try
+            {
+                if (!Captured(__instance) || Manager.LoadSaveManager.OnExtractAllFromSaveData) return;
+                Log.LogInfo(__instance.ObjectName + " destroyed; redrawing the bottom bar");
+                Redraw(__instance);
+            }
+            catch (Exception e) { Log.LogWarning("Destroy redraw skipped: " + e.Message); }
         }
     }
 }
