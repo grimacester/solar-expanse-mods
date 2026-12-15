@@ -19,6 +19,9 @@
 // 1.5.0: first ring at 7.5 radii (Mars: 25,400 km, just outside Deimos at 6.9 radii; circular orbits at other radii never cross).
 // MirrorRings 0 = no limit: a body gets only the rings its mirrors fill (Mars 137 per ring, Titan 104). The stagger
 // centres on the rings in use, so a single ring sits on the terminator and only multi-ring bodies step along the Sun line.
+// 1.5.1: first ring at 1.75 radii. One ring until it is half full, then the mirrors alternate lower, upper, lower ... at one
+// equal spacing, both rings turning at the same angular rate (the upper ring faster in km/s) so they stay interleaved.
+// Visual orbit 40 s (50% faster). Shades at 2.5 radii (1.5 hit the Venus space elevator).
 // 1.3.9: shades and mirrors twice the area (Realistic Mirrors and Shades 1.3.0 doubles their strength): shade 978 km
 // square, mirror 1103 km. A mirror ring too small for its mirrors moves out until they fit side by side; a shade block
 // whose shades would sit more than 12 deg apart moves out from the body until they fit.
@@ -81,10 +84,10 @@ namespace MirrorStationKeeping
                 "Which side of the shades faces the Sun (all shades always show the same side). 1.3.1 showed the back: true fixes that.");
             FlipMirrors = Config.Bind("Station keeping", "FlipMirrors", false,
                 "Which side of the mirrors faces the Sun and the body (all mirrors always show the same side).");
-            MirrorOrbitRadii = Config.Bind("Orbit", "MirrorOrbitRadii", 7.5f,
+            MirrorOrbitRadii = Config.Bind("Orbit", "MirrorOrbitRadii", 1.75f,
                 "First mirror ring's distance from the body's centre, in body radii (0 = the game's own distance, about 1.2). "
-                + "7.5 = Mars 25,400 km, just outside Deimos (23,460 km = 6.9 radii); Titan 19,300 km (its Hill sphere is 52,000 km). 1.4.x used 1.5.");
-            ShadeDistanceRadii = Config.Bind("Orbit", "ShadeDistanceRadii", 1.5f,
+                + "1.75 = Mars 5,930 km, well inside Phobos (2.77 radii). 1.4.x used 1.5, 1.5.0 used 7.5.");
+            ShadeDistanceRadii = Config.Bind("Orbit", "ShadeDistanceRadii", 2.5f,
                 "Shade array distance sunward of the body, in body radii (0 = the game's own distance). A real shade sits at the Sun-body L1 point: "
                 + "Venus ~1,011,000 km = 167 radii, Mercury ~220,000 km = 90 radii. That far they are too small to see, so the default is a display distance.");
             MirrorOrbit = Config.Bind("Orbit", "MirrorOrbit", true,
@@ -92,7 +95,7 @@ namespace MirrorStationKeeping
             OrbitClock = Config.Bind("Orbit", "OrbitClock", "Visual",
                 "Visual = one orbit every VisualOrbitSeconds of real time while the game runs (calm at any time warp). "
                 + "Game = true orbital period from the body's mass and the ring distance (Titan at 1.5 radii: 4.4 h; 2 radii: 6.8 h; 4 radii: 19.3 h), which spins fast under time warp.");
-            VisualOrbitSeconds = Config.Bind("Orbit", "VisualOrbitSeconds", 60f, "Real seconds per orbit when OrbitClock = Visual.");
+            VisualOrbitSeconds = Config.Bind("Orbit", "VisualOrbitSeconds", 40f, "Real seconds per orbit when OrbitClock = Visual (1.5.1: 40, was 60).");
             BodyRadiusPick = Config.Bind("Size", "BodyRadiusPick", "Largest",
                 "Which of the planet's drawn meshes sets its on-screen size: Largest (default; aurora meshes skipped) or Smallest planet-sized one. Radius comes from the mesh itself, not its turned bounding box.");
             FixedShadeUnits = Config.Bind("Size", "FixedShadeUnits", 1.457f,
@@ -322,27 +325,22 @@ namespace MirrorStationKeeping
         static int RingCap(double r0, double s, int k) { return Math.Max(1, (int)Math.Floor(2 * Math.PI * RingR(r0, s, k) / s)); }
         // 1.5.0: MirrorRings 0 = no limit (only the rings the mirrors fill; hard stop at 100 rings)
         static int MaxRings { get { int n = Plugin.MirrorRings.Value; return n <= 0 ? 100 : Math.Min(n, 100); } }
-        internal static int RingCapacity(double r0, double s)
+        // 1.5.1: every ring holds what fits on the first (inner) ring, since the rings share one angular spacing.
+        internal static int RingCapacity(double r0, double s) { return RingCap(r0, s, 0) * MaxRings; }
+        // 1.5.1: how many rings are in use. One ring until it is half full; past that the mirrors spread over two rings
+        // (more only when the inner ring can't hold its share).
+        static int RingsUsed(int total, double r0, double s)
         {
-            int n = 0;
-            for (int k = 0; k < MaxRings; k++) n += RingCap(r0, s, k);
-            return n;
+            int cap0 = RingCap(r0, s, 0);
+            if (MaxRings <= 1 || total <= Math.Max(1, cap0 / 2)) return 1;
+            return Math.Min(MaxRings, Math.Max(2, (total + cap0 - 1) / cap0));
         }
-        // ring of the index-th mirror, its slot on that ring and how many mirrors share the ring
+        // 1.5.1: ring of the index-th mirror. All mirrors share one equal angular spacing (360 deg / total) and take
+        // turns between the rings (lower, upper, lower ...), so slot = index and onRing = total for the angle.
         static int RingOf(int index, int total, double r0, double s, out int slot, out int onRing)
         {
-            int start = 0, rings = MaxRings;
-            for (int k = 0; ; k++)
-            {
-                int cap = RingCap(r0, s, k);
-                if (index < start + cap || k == rings - 1 || k > 200)
-                {
-                    slot = index - start;
-                    onRing = k == rings - 1 ? Math.Max(1, total - start) : Math.Min(cap, total - start);
-                    return k;
-                }
-                start += cap;
-            }
+            slot = index; onRing = Math.Max(1, total);
+            return index % RingsUsed(total, r0, s);
         }
         const float MaxShadeStep = 12f * Mathf.Deg2Rad;
 
@@ -630,7 +628,7 @@ namespace MirrorStationKeeping
                         if (sz > 0)
                         {
                             ringNo = RingOf(index, g.members.Count, baseRadii * ob.visR, sz, out slot0, out onRing); ringRadii = (float)(RingR(baseRadii * ob.visR, sz, ringNo) / ob.visR);
-                            int s1, o1; ringsUsed = RingOf(Mathf.Max(0, g.members.Count - 1), g.members.Count, baseRadii * ob.visR, sz, out s1, out o1) + 1;
+                            ringsUsed = RingsUsed(g.members.Count, baseRadii * ob.visR, sz);
                         }
                     }
                     if (ringRadii <= 0f) ringRadii = baseRadii;
@@ -646,13 +644,14 @@ namespace MirrorStationKeeping
                             ringZ = (float)(dk * Plugin.MirrorRingStagger.Value * sz * (dk > 0 ? Math.Max(1.0, rk / rm) : 1.0));
                         }
                     }
-                    float ang = 2f * Mathf.PI * (slot0 + ((ringNo & 1) == 1 ? 0.5f : 0f)) / onRing;
+                    float ang = 2f * Mathf.PI * slot0 / onRing;   // 1.5.1: one equal spacing shared by all rings (1.4.1: per ring, odd rings half a slot on)
                     if (Plugin.MirrorOrbit.Value && known)
                     {
-                        // 1.3.2: dawn-dusk polar orbit, the ring turns along the day/night line; outer rings slower (Kepler)
-                        double rKm = ob.realKm * ringRadii;
+                        // 1.3.2: dawn-dusk polar orbit, the ring turns along the day/night line. 1.5.1: every ring turns at the
+                        // same rate as the first, so the interleaved mirrors stay in step (outer rings move faster in km/s)
+                        double rKm = ob.realKm * baseRadii;
                         double per;
-                        ang += OrbitPhase(ob, rKm, out per, Math.Pow(ringRadii / baseRadii, 1.5));
+                        ang += OrbitPhase(ob, rKm, out per);
                         if (ringNo == 0 && orbitLogged.Add(parent.GetInstanceID()))
                             Plugin.Log.LogInfo(string.Format("Mirror orbit at {0}: {1:0} km ({2:0.0} radii), true period {3:0.0} h, clock {4}{5}",
                                 ob.name, rKm, rKm / ob.realKm, per / 3600.0, Plugin.OrbitClock.Value,
