@@ -213,6 +213,18 @@ namespace MirrorStationKeeping
                     if (rKm > 0 && sKm > 0) cap = HoldPatch.RingCapacity(rKm * (Plugin.MirrorOrbitRadii.Value > 0f ? Plugin.MirrorOrbitRadii.Value : 1.2), sKm);
                 }
                 int want = (int)Math.Max(1L, Math.Min(Math.Min(built, cap), 5000L));
+                // 1.5.2: once the mirrors spread over several rings, draw only a multiple of the ring count (two rings: an even
+                // number), so every ring holds the same number and the lower/upper alternation closes all the way round.
+                // The odd one out still works; it is drawn when the next mirror is built.
+                if (desc.specialAbilityParameter >= 0 && Plugin.MirrorRing.Value)
+                {
+                    double rKm = body.Radius / 1000.0, sKm = Plugin.MirrorSizeKm.Value * Math.Max(1f, Plugin.Spacing.Value);
+                    if (rKm > 0 && sKm > 0)
+                    {
+                        int rings = HoldPatch.RingsUsed(want, rKm * (Plugin.MirrorOrbitRadii.Value > 0f ? Plugin.MirrorOrbitRadii.Value : 1.2), sKm);
+                        if (rings > 1) want = Math.Max(1, want - want % rings);
+                    }
+                }
                 if (want == have) return;
                 if (want < have)
                 {
@@ -329,7 +341,7 @@ namespace MirrorStationKeeping
         internal static int RingCapacity(double r0, double s) { return RingCap(r0, s, 0) * MaxRings; }
         // 1.5.1: how many rings are in use. One ring until it is half full; past that the mirrors spread over two rings
         // (more only when the inner ring can't hold its share).
-        static int RingsUsed(int total, double r0, double s)
+        internal static int RingsUsed(int total, double r0, double s)
         {
             int cap0 = RingCap(r0, s, 0);
             if (MaxRings <= 1 || total <= Math.Max(1, cap0 / 2)) return 1;
