@@ -94,6 +94,7 @@ namespace MirrorStationKeeping
                 "Mirrors fly a dawn-dusk polar orbit: the ring turns along the day/night line, so they never pass into the body's shadow.");
             OrbitClock = Config.Bind("Orbit", "OrbitClock", "Visual",
                 "Visual = one orbit every VisualOrbitSeconds of real time while the game runs (calm at any time warp). "
+                + "Scaled = VisualOrbitSeconds at the slowest game speed, and faster in step with the speed buttons (10x the game speed = 10x the spin). "
                 + "Game = true orbital period from the body's mass and the ring distance (Titan at 1.5 radii: 4.4 h; 2 radii: 6.8 h; 4 radii: 19.3 h), which spins fast under time warp.");
             VisualOrbitSeconds = Config.Bind("Orbit", "VisualOrbitSeconds", 40f, "Real seconds per orbit when OrbitClock = Visual (1.5.1: 40, was 60).");
             BodyRadiusPick = Config.Bind("Size", "BodyRadiusPick", "Largest",
@@ -410,10 +411,30 @@ namespace MirrorStationKeeping
             if (visualFrame != Time.frameCount)
             {
                 visualFrame = Time.frameCount;
-                if (tc == null || tc.CurrentTimeScale > 0f) visualClock += Time.unscaledDeltaTime;   // stands still while paused
+                if (tc == null || tc.CurrentTimeScale > 0f) visualClock += Time.unscaledDeltaTime * SpeedFactor(tc);   // stands still while paused
             }
             double p = Math.Max(1f, Plugin.VisualOrbitSeconds.Value) * visualScale;
             return (float)(2 * Math.PI * ((visualClock % p) / p));
+        }
+        // 1.5.3: OrbitClock Scaled. Game speed relative to the slowest speed button: TimeController::SetTime1 sets
+        // Economic::baseTimeScale x Economic::multiTime2 (5000 game seconds per real second in Frank's game).
+        static double refScale; static bool refLogged;
+        static double SpeedFactor(Manager.TimeController tc)
+        {
+            if (tc == null || !string.Equals(Plugin.OrbitClock.Value, "Scaled", StringComparison.OrdinalIgnoreCase)) return 1.0;
+            if (refScale <= 0)
+            {
+                try
+                {
+                    var eco = Traverse.Create(Manager.GameManager.Instance).Property("Economic");
+                    double b = Convert.ToDouble(eco.Field("baseTimeScale").GetValue()), m = Convert.ToDouble(eco.Field("multiTime2").GetValue());
+                    refScale = (int)(b * m);
+                }
+                catch { }
+                if (refScale <= 0) refScale = 5000;
+                if (!refLogged) { refLogged = true; Plugin.Log.LogInfo("Mirror orbit clock Scaled: slowest game speed = " + refScale + " game s per real s"); }
+            }
+            return Math.Max(0.0, tc.CurrentTimeScale / refScale);
         }
         static readonly Dictionary<int, float> sizeCheckAt = new Dictionary<int, float>();
         // The body that owns a model: usually an ancestor; otherwise the ObjectInfo whose dictionaryObjectOnOrbit holds it.
