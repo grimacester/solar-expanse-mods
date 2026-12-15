@@ -16,6 +16,9 @@
 // 1.4.1 (Realistic Mirrors and Shades): mirrors fill up to MirrorRings rings (default 3), the first at MirrorOrbitRadii,
 // each next one a mirror width (x MirrorRingStep) farther out; outer rings turn slower, as real orbits do. Every shade is
 // drawn (MaxShadeModels 0). MaxModelsPerBody is no longer used.
+// 1.5.0: first ring at 7.5 radii (Mars: 25,400 km, just outside Deimos at 6.9 radii; circular orbits at other radii never cross).
+// MirrorRings 0 = no limit: a body gets only the rings its mirrors fill (Mars 137 per ring, Titan 104). The stagger
+// centres on the rings in use, so a single ring sits on the terminator and only multi-ring bodies step along the Sun line.
 // 1.3.9: shades and mirrors twice the area (Realistic Mirrors and Shades 1.3.0 doubles their strength): shade 978 km
 // square, mirror 1103 km. A mirror ring too small for its mirrors moves out until they fit side by side; a shade block
 // whose shades would sit more than 12 deg apart moves out from the body until they fit.
@@ -57,14 +60,14 @@ namespace MirrorStationKeeping
                 "Draw one model for every shade or mirror built (the game draws one per body, company and type).");
             MaxShadeModels = Config.Bind("Formation", "MaxShadeModels", 0,
                 "Most shade models drawn per body, company and type. 0 = one for every shade built.");
-            MirrorRings = Config.Bind("Formation", "MirrorRings", 3,
-                "Most rings of mirrors per body. The first ring is at MirrorOrbitRadii; each further ring is one mirror width (x MirrorRingStep) " +
+            MirrorRings = Config.Bind("Formation", "MirrorRings", 0,
+                "Most rings of mirrors per body (0 = no limit: only as many rings as the mirrors fill). The first ring is at MirrorOrbitRadii; each further ring is one mirror width (x MirrorRingStep) " +
                 "farther out and holds the mirrors that fit around it side by side. Mirrors past the last ring are not drawn (they still work).");
             MirrorRingStep = Config.Bind("Formation", "MirrorRingStep", 1.0f,
                 "Gap between mirror rings, in mirror widths (x Spacing). 1 = rings just clear each other.");
             MirrorRingStagger = Config.Bind("Formation", "MirrorRingStagger", 1.0f,
                 "How far the rings step along the Sun line so each ring's beam clears the rings inside it, in mirror widths (x Spacing). " +
-                "The middle ring sits on the day/night line, inner rings sit back toward the night side, outer rings sit forward toward the Sun " +
+                "Only where a body needs more than one ring. The middle ring in use sits on the day/night line, inner rings sit back toward the night side, outer rings sit forward toward the Sun " +
                 "(outer steps grow with the ring's radius so the slanted beam still clears). 0 = all rings flat on the day/night line.");
             Spacing = Config.Bind("Formation", "Spacing", 1.05f,
                 "Gap between models in the array, as a multiple of one model's size (1 = touching).");
@@ -78,9 +81,9 @@ namespace MirrorStationKeeping
                 "Which side of the shades faces the Sun (all shades always show the same side). 1.3.1 showed the back: true fixes that.");
             FlipMirrors = Config.Bind("Station keeping", "FlipMirrors", false,
                 "Which side of the mirrors faces the Sun and the body (all mirrors always show the same side).");
-            MirrorOrbitRadii = Config.Bind("Orbit", "MirrorOrbitRadii", 1.5f,
-                "Mirror ring distance from the body's centre, in body radii (0 = the game's own distance, about 1.2). "
-                + "1.5 = Titan 3,860 km, 1,290 km up, at the top of its haze (2 = 5,150 km; 4 = 10,300 km; stable orbits reach ~17,000 km, 1/3 of its 52,000 km Hill sphere).");
+            MirrorOrbitRadii = Config.Bind("Orbit", "MirrorOrbitRadii", 7.5f,
+                "First mirror ring's distance from the body's centre, in body radii (0 = the game's own distance, about 1.2). "
+                + "7.5 = Mars 25,400 km, just outside Deimos (23,460 km = 6.9 radii); Titan 19,300 km (its Hill sphere is 52,000 km). 1.4.x used 1.5.");
             ShadeDistanceRadii = Config.Bind("Orbit", "ShadeDistanceRadii", 1.5f,
                 "Shade array distance sunward of the body, in body radii (0 = the game's own distance). A real shade sits at the Sun-body L1 point: "
                 + "Venus ~1,011,000 km = 167 radii, Mercury ~220,000 km = 90 radii. That far they are too small to see, so the default is a display distance.");
@@ -105,7 +108,7 @@ namespace MirrorStationKeeping
             ok += Try(h, "extra models", () => h.CreateClassProcessor(typeof(ExtraModelsPatch)).Patch());
             ok += Try(h, "model lookup", () => h.CreateClassProcessor(typeof(LookupPatch)).Patch());
             Log.LogInfo("Station keeping: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
-                + " at " + MirrorAngle.Value + " deg, one model per unit " + OnePerUnit.Value + " (shades " + (MaxShadeModels.Value > 0 ? "max " + MaxShadeModels.Value : "all") + ", mirrors up to " + MirrorRings.Value + " rings)"
+                + " at " + MirrorAngle.Value + " deg, one model per unit " + OnePerUnit.Value + " (shades " + (MaxShadeModels.Value > 0 ? "max " + MaxShadeModels.Value : "all") + ", mirrors " + (MirrorRings.Value > 0 ? "up to " + MirrorRings.Value + " rings" : "in as many rings as needed") + ")"
                 + (MirrorRing.Value ? ", mirrors in a terminator ring" : "") + (MirrorFaceSun.Value ? ", tilted to the Sun" : "") + (ShadeFaceSun.Value ? ", shades square to the Sun" : "") + ", mirrors at " + MirrorOrbitRadii.Value + " radii" + (MirrorOrbit.Value ? " orbiting (" + OrbitClock.Value + " clock)" : "") + ", shades at " + ShadeDistanceRadii.Value + " radii" + (TrueSize.Value ? ", true size: shades " + ShadeSizeKm.Value + " km, mirrors " + MirrorSizeKm.Value + " km" : ""));
         }
 
@@ -317,16 +320,18 @@ namespace MirrorStationKeeping
         // 1.4.1: mirror rings. r0 = first ring radius, s = one mirror width with its gap (same units).
         static double RingR(double r0, double s, int k) { return r0 + k * s * Math.Max(0.1f, Plugin.MirrorRingStep.Value); }
         static int RingCap(double r0, double s, int k) { return Math.Max(1, (int)Math.Floor(2 * Math.PI * RingR(r0, s, k) / s)); }
+        // 1.5.0: MirrorRings 0 = no limit (only the rings the mirrors fill; hard stop at 100 rings)
+        static int MaxRings { get { int n = Plugin.MirrorRings.Value; return n <= 0 ? 100 : Math.Min(n, 100); } }
         internal static int RingCapacity(double r0, double s)
         {
             int n = 0;
-            for (int k = 0; k < Math.Max(1, Plugin.MirrorRings.Value); k++) n += RingCap(r0, s, k);
+            for (int k = 0; k < MaxRings; k++) n += RingCap(r0, s, k);
             return n;
         }
         // ring of the index-th mirror, its slot on that ring and how many mirrors share the ring
         static int RingOf(int index, int total, double r0, double s, out int slot, out int onRing)
         {
-            int start = 0, rings = Math.Max(1, Plugin.MirrorRings.Value);
+            int start = 0, rings = MaxRings;
             for (int k = 0; ; k++)
             {
                 int cap = RingCap(r0, s, k);
@@ -618,11 +623,15 @@ namespace MirrorStationKeeping
                     BodyInfo ob;
                     bool known = bodyInfo.TryGetValue(parent.GetInstanceID(), out ob) && ob.visR > 0f;
                     float baseRadii = Plugin.MirrorOrbitRadii.Value > 0f ? Plugin.MirrorOrbitRadii.Value : (known ? radial.magnitude / ob.visR : 1.2f);
-                    int slot0 = index, onRing = Mathf.Max(1, g.members.Count), ringNo = 0;
+                    int slot0 = index, onRing = Mathf.Max(1, g.members.Count), ringNo = 0, ringsUsed = 1;
                     if (known)
                     {
                         double sz = LocalSize(__instance.Spawn) * Mathf.Max(1f, Plugin.Spacing.Value);
-                        if (sz > 0) { ringNo = RingOf(index, g.members.Count, baseRadii * ob.visR, sz, out slot0, out onRing); ringRadii = (float)(RingR(baseRadii * ob.visR, sz, ringNo) / ob.visR); }
+                        if (sz > 0)
+                        {
+                            ringNo = RingOf(index, g.members.Count, baseRadii * ob.visR, sz, out slot0, out onRing); ringRadii = (float)(RingR(baseRadii * ob.visR, sz, ringNo) / ob.visR);
+                            int s1, o1; ringsUsed = RingOf(Mathf.Max(0, g.members.Count - 1), g.members.Count, baseRadii * ob.visR, sz, out s1, out o1) + 1;
+                        }
                     }
                     if (ringRadii <= 0f) ringRadii = baseRadii;
                     // 1.4.2: stagger the rings along the Sun line: inner back, middle on the terminator, outer forward, so beams aimed
@@ -630,7 +639,7 @@ namespace MirrorStationKeeping
                     if (known && Plugin.MirrorRingStagger.Value > 0f)
                     {
                         double sz = LocalSize(__instance.Spawn) * Mathf.Max(1f, Plugin.Spacing.Value);
-                        float mid = (Mathf.Max(1, Plugin.MirrorRings.Value) - 1) * 0.5f, dk = ringNo - mid;
+                        float mid = (ringsUsed - 1) * 0.5f, dk = ringNo - mid;   // 1.5.0: centred on the rings in use (1.4.2: on MirrorRings)
                         if (sz > 0 && Mathf.Abs(dk) > 1e-3f)
                         {
                             double r0 = baseRadii * ob.visR, rk = RingR(r0, sz, ringNo), rm = r0 + mid * sz * Math.Max(0.1f, Plugin.MirrorRingStep.Value);

@@ -9,6 +9,8 @@
 // HabitabilityClass::mirrorsAndShadesInfluenceEstimationIterationsCount passes of
 // HabitabilityParametersNew::UpdateTemperature on a copy of the target's parameters. "Without" is done by
 // setting this target's allocatedCount to 0 for the calculation, then putting it back.
+// 1.5.0: mirror ring at 7.5 body radii (just outside Deimos at Mars); only as many rings as the mirrors need
+//        (MirrorRings 0 = no limit), and the ring stagger centres on the rings in use, so a single ring sits on the terminator.
 // 1.4.1: mirrors in up to 3 rings (Formation.MirrorRings), every shade drawn (Formation.MaxShadeModels 0).
 // 1.4.0: Mirror Station Keeping merged in (StationKeeping.cs): one model per shade/mirror, held sunward / in a
 //        terminator ring at true size. Its settings move into this config (copied once from its old file, which is
@@ -33,7 +35,7 @@ using UnityEngine;
 
 namespace MirrorReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.4.4")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.5.0")]
     [BepInDependency(OldStationKeeping, BepInDependency.DependencyFlags.SoftDependency)] // so it loads first when present
     public class Plugin : BaseUnityPlugin
     {
@@ -73,7 +75,7 @@ namespace MirrorReadout
                 ok++;
             }
             catch (Exception e) { Log.LogError("GetFinalStrengthForObject hook failed: " + e.Message); }
-            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.4.4: " + ok + "/2 hooks; mirror model " + Model.Value +
+            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.5.0: " + ok + "/2 hooks; mirror model " + Model.Value +
                 (Physics.Realistic ? ", " + AreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per mirror, " + ShadeAreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per shade" : ""));
 
             if (BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(OldStationKeeping))
