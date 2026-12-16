@@ -608,7 +608,7 @@ namespace RealisticClimate
                             c.pop, c.shields > 0 ? string.Format(CultureInfo.InvariantCulture, ", magnetic shields cover {0:0}%", c.coverage * 100) : "");
                 }
                 if (!(mult > 0)) return;
-                __result = __result / used * mult;
+                __result = __result / used * mult * Math.Max(0, Plugin.SupplyMult.Value); // colonies need more than food: see SupplyMultiplier
             }
             catch (Exception ex) { if (habErrors++ < 5) Plugin.Log.LogWarning("habitability supply left to the game: " + ex); }
         }

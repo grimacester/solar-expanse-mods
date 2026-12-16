@@ -1,0 +1,10 @@
+enabled: true
+
+# Habitability Rework: water recycling. Realistic Climate 1.7.0+ multiplies colony supply use (SupplyMultiplier, default 5).
+# Real habitats recover 90-98% of their water, so each supply eaten returns 0.8 water to the colony's storage
+# (a supply is made from 1 water + 0.2 volatiles). Net new water stays near the base game's.
+humanLifeSupport:
+  byproducts:
+    - resource: id_resource_water
+      rate: 0.8
+      target: Storage
