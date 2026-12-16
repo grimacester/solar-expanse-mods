@@ -173,6 +173,12 @@ namespace RealisticClimate
                     if (id == FacLavaTube && (hp.gravity < 0.08 || hp.pressure > 30)) ok = false;
                     Housing kind = id == "build_habitatunder" ? Housing.Underground : id == FacLavaTube ? Housing.LavaTube : zeroG ? Housing.Spin : Housing.Surface;
                     if (ok && ScoreOf(e, kind, CountShields(__0, o) > 0, Done(__0.company)).blocked) ok = false;
+                    if (ok && (kind == Housing.Underground || kind == Housing.LavaTube))
+                    {
+                        // digging in only where the sky is a problem: enough radiation, or a surface nobody can live on
+                        var surf = ScoreOf(e, Housing.Surface, false, Done(__0.company));
+                        if (!surf.blocked && surf.indoor < Plugin.UndergroundMinDose.Value) ok = false;
+                    }
                 }
                 __result = ok;
                 return false;
