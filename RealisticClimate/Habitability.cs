@@ -183,7 +183,7 @@ namespace RealisticClimate
         // Crews cannot land where outdoor work is lethal, until a magnetic shield is on the surface.
         static void LandingPostfix(PMMissionParameter __instance, bool __0, ref bool __result)
         {
-            if (!HabOn || !__result || __0 || __instance == null || pmTarget == null || pmCargo == null) return;
+            if (!HabOn || __0 || __instance == null || pmTarget == null || pmCargo == null) return;
             try
             {
                 var target = pmTarget.GetValue(__instance) as ObjectInfo;
@@ -195,8 +195,22 @@ namespace RealisticClimate
                 var e = EnvOf(target, target.HabitabilityParameters);
                 var done = Done(player);
                 bool shielded = CountShields(d, target) > 0;
-                bool livable = !ScoreOf(e, Housing.Surface, shielded, done).blocked || (done.Contains(ResCloud) && e.cloudOk);
-                if (livable) return;
+                bool floating = false;
+                var facs = d != null ? oidFacilities(d) : null;
+                if (facs != null) foreach (var f in facs) if (f != null && f.facilityDescriptor != null && f.facilityDescriptor.ID == FacCloud && f.Enabled > 0) floating = true;
+                bool livable = !ScoreOf(e, Housing.Surface, shielded, done).blocked || (e.cloudOk && (floating || done.Contains(ResCloud)));
+                if (livable)
+                {
+                    // the game's own fixed-radiation/heat check may have said no: our model says yes
+                    if (!__result && pmCrewReason != null && Convert.ToBoolean(pmCrewReason.GetValue(__instance)))
+                    {
+                        pmCrewReason.SetValue(__instance, false);
+                        __result = true;
+                        if (landLogged.Add(target)) Plugin.Log.LogInfo("habitability: crewed landing on " + SafeName(target) + " allowed" + (floating ? " (floating city)" : ""));
+                    }
+                    return;
+                }
+                if (!__result) return;
                 if (pmCrewReason != null) pmCrewReason.SetValue(__instance, true);
                 __result = false;
                 if (landLogged.Add(target)) Plugin.Log.LogInfo("habitability: crewed landing on " + SafeName(target) + " blocked (outdoor work lethal; ship a magnetic shield first)");
@@ -268,10 +282,19 @@ namespace RealisticClimate
             try { return o.SpaceStationConstructionFacility || o.InterstellarConstructionFacilityOrSpaceStationConstructionFacility; } catch { return false; }
         }
 
+        // Stations, plain orbits and other non-surface objects: people there live in open space.
+        static bool IsSpace(ObjectInfo o)
+        {
+            if (o == null) return false;
+            if (IsStation(o)) return true;
+            var t = o.objectTypes;
+            return t == EObjectTypes.Orbit || t == EObjectTypes.Other || t == EObjectTypes.Spacecraft || t == EObjectTypes.SolarOrbit;
+        }
+
         static ObjectInfo HostBody(ObjectInfo o)
         {
             var p = o;
-            for (int i = 0; i < 6 && p != null && (p.objectTypes == EObjectTypes.Orbit || IsStation(p)); i++) p = p.ParentObjectInfo;
+            for (int i = 0; i < 6 && p != null && IsSpace(p); i++) p = p.ParentObjectInfo;
             return p;
         }
 
@@ -301,7 +324,7 @@ namespace RealisticClimate
         static Env EnvOf(ObjectInfo o, TerraformationConfig.HabitabilityParametersNew hp)
         {
             var e = new Env();
-            e.station = IsStation(o);
+            e.station = IsSpace(o);
             var body = e.station ? HostBody(o) : o;
             double d = 1;
             try { d = o.DistanceToSunInAU; if (!(d > 0.05) && body != null) d = body.DistanceToSunInAU; } catch { }
@@ -534,12 +557,12 @@ namespace RealisticClimate
 
         static Housing HousingOf(Facility f, bool station)
         {
-            if (station) return Housing.Station;
             string id = f.facilityDescriptor != null ? f.facilityDescriptor.ID ?? "" : "";
+            if (id.StartsWith("build_space_0g", StringComparison.Ordinal)) return Housing.Spin;
+            if (station) return Housing.Station;
             if (id == "build_habitatunder") return Housing.Underground;
             if (id == FacLavaTube) return Housing.LavaTube;
             if (id == FacCloud) return Housing.Cloud;
-            if (id.StartsWith("build_space_0g", StringComparison.Ordinal)) return Housing.Spin;
             return Housing.Surface;
         }
 
@@ -680,10 +703,10 @@ namespace RealisticClimate
         static string AirNote(Env e)
         {
             string w0; double v0 = GearPart(e, 0, out w0);
-            if (e.P * Atm / 1000 < 6.3) return "No breathable air; the pressure suit supplies oxygen.";
+            if (e.P * Atm / 1000 < 6.3) return "No breathable air; the pressure suit supplies oxygen (counted under pressure).";
             if (v0 >= 100) return "Nobody breathes this air: the pressure keeps everyone inside.";
             string w; double v = GearPart(e, 1, out w);
-            if (v <= 0) return "People can breathe the air.";
+            if (v <= 0) return "People can breathe the air (no habitability cost).";
             string p = " (" + Pen(v * 0.5) + ")";
             switch (w)
             {
@@ -756,7 +779,8 @@ namespace RealisticClimate
             sb.Append("Indoors: ").Append(Dose(sc.indoor)).Append("\n\n");
             sb.Append(char.ToUpper(lin[0])).Append(lin.Substring(1));
             if (lout != lin) sb.Append("; ").Append(lout).Append(" for outdoor workers");
-            sb.Append('.');
+            double hit = DosePen(sc.indoor) + 0.25 * DosePen(sc.outdoor);
+            sb.Append(hit >= 0.5 ? " (" + Pen(hit) + ")." : ".");
             if (coverage > 0) sb.Append("\nYour magnetic shields cover ").Append(F(coverage * 100, "0")).Append("% of colonists.");
             if (sc.outdoor > 55000) sb.Append("\n<color=#ff7a6b>Crews cannot land without a magnetic shield.</color>");
             var tip = paramTip != null ? paramTip.GetValue(elem) as ShowToolTip : null;
