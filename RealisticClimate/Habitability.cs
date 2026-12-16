@@ -617,12 +617,12 @@ namespace RealisticClimate
                     string cur = tip.CustomTextFromCode ?? "";
                     if (!cur.Contains(HabHeader)) tip.CustomTextFromCode = cur + HabSection(o, e, done);
                 }
+                SetRadiation(__instance, o, e, done);
                 if (e.station) return;
                 AddNote(__instance, "temperature", TempNote(e));
                 AddNote(__instance, "composition", AirNote(e));
                 AddNote(__instance, "pressure", PressureNote(e));
                 AddNote(__instance, "gravity", GravityNote(e, done));
-                AddNote(__instance, "radiation", RadiationNote(e, done));
             }
             catch (Exception ex) { if (habErrors++ < 5) Plugin.Log.LogWarning("habitability tooltip skipped: " + ex); }
         }
@@ -684,16 +684,53 @@ namespace RealisticClimate
                    "\nSpin habitats count as 1 g. Each Gravity Countermeasures tech moves it 0.2 g toward 1 g.";
         }
 
-        static string RadiationNote(Env e, HashSet<string> done)
+        static System.Reflection.FieldInfo paramIcon;
+
+        static string Level(double d)
         {
-            var sc = ScoreOf(e, Housing.Surface, false, done);
-            string Level(double d) { return d < 2.4 ? "harmless" : d < 20 ? "within worker limits" : d < 250 ? "raised cancer risk"
-                : d < 10000 ? "radiation sickness over time" : d < 55000 ? "lethal within a year" : "lethal within a month"; }
-            return "outdoors in a suit " + Dose(sc.outdoor) + " (" + Level(sc.outdoor) + "), inside a surface habitat " + Dose(sc.indoor) +
-                   " (" + Level(sc.indoor) + ")." +
-                   "\nAir overhead: " + F(e.X, e.X < 10 ? "0.0" : "0") + " g/cm2 (Earth 1,030; about 250 stops most cosmic rays)." +
-                   (sc.outdoor > 55000 ? "\n<color=#ff7a6b>Crews cannot land until a magnetic shield is here.</color>" : "") +
-                   "\nThe R value above is the game's own number; Realistic Climate uses these doses instead.";
+            return d < 2.4 ? "harmless" : d < 20 ? "within worker limits" : d < 250 ? "raised cancer risk"
+                : d < 10000 ? "radiation sickness over time" : d < 55000 ? "lethal within a year" : "lethal within a month";
+        }
+
+        // The radiation icon and tooltip show Realistic Climate's dose model instead of the game's fixed R value.
+        static void SetRadiation(UIBasicInfoHabitabilityParameters ui, ObjectInfo o, Env e, HashSet<string> done)
+        {
+            var elem = AccessTools.Field(typeof(UIBasicInfoHabitabilityParameters), "radiation")?.GetValue(ui);
+            if (elem == null) return;
+            if (paramTip == null) paramTip = AccessTools.Field(elem.GetType(), "tooltip");
+            if (paramIcon == null) paramIcon = AccessTools.Field(elem.GetType(), "icon");
+            var h = e.station ? Housing.Station : Housing.Surface;
+            var sc = ScoreOf(e, h, false, done);
+            var player = Player();
+            var d = player != null ? o.GetObjectInfoData(player) : null;
+            double shields = d != null ? CountShields(d, o) : 0;
+            var sb = new StringBuilder();
+            sb.Append("<size=14><font=\"Oxanium-Medium SDF\"><b><color=white>RADIATION</color></b></font></size>\n\n");
+            sb.Append(e.station ? "Spacewalks: " : "Outdoors in a suit: ").Append(Dose(sc.outdoor)).Append(" (").Append(Level(sc.outdoor)).Append(")\n");
+            sb.Append(e.station ? "Inside the station: " : "Inside a surface habitat: ").Append(Dose(sc.indoor)).Append(" (").Append(Level(sc.indoor)).Append(")\n");
+            if (shields > 0)
+            {
+                var ss = ScoreOf(e, h, true, done);
+                sb.Append("With your magnetic shield").Append(shields > 1 ? "s" : "").Append(": outdoors ").Append(Dose(ss.outdoor))
+                  .Append(", inside ").Append(Dose(ss.indoor)).Append('\n');
+            }
+            sb.Append("\nUnder the open sky: cosmic rays ").Append(Dose(e.gcr)).Append(", solar storms ").Append(Dose(e.spe));
+            if (e.belt > 0.01) sb.Append(", radiation belts ").Append(Dose(e.belt));
+            sb.Append('\n');
+            if (e.station) sb.Append("Open space: no air overhead. A planet's magnetic field nearby cuts cosmic rays and storms.\n");
+            else sb.Append("Air overhead: ").Append(F(e.X, e.X < 10 ? "0.0" : "0")).Append(" g/cm2 (Earth 1,030; about 250 stops most cosmic rays). Thicker air lowers the dose.\n");
+            if (sc.outdoor > 55000) sb.Append("<color=#ff7a6b>Lethal: crews cannot land without a magnetic shield.</color>\n");
+            sb.Append("\n<color=#9fc9c9>Yearly dose: under 2.4 mSv Earth background, 20 mSv worker limit, 250 mSv raised cancer risk, " +
+                      "1 Sv radiation sickness, 55 Sv lethal within a month.</color>");
+            var tip = paramTip != null ? paramTip.GetValue(elem) as ShowToolTip : null;
+            if (tip != null) tip.CustomTextFromCode = sb.ToString();
+            try
+            {
+                var icon = paramIcon != null ? paramIcon.GetValue(elem) as UnityEngine.UI.Image : null;
+                var mag = AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.magnetosphere;
+                if (icon != null && mag != null) icon.color = mag.GetColor(DosePen(sc.outdoor));
+            }
+            catch { }
         }
 
         static string Dose(double mSv)
