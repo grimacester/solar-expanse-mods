@@ -435,8 +435,8 @@ namespace RealisticClimate
                     if (e.O2 < 11) need(20, "sealed oxygen mask");
                     else if (e.O2 < 16) need(5, "loose oxygen mask");
                     else if (e.O2 > 50) need(20, "sealed mask (oxygen toxicity)");
-                    if (e.CO2 >= 1) need(20, "sealed mask (CO2)");
-                    else if (e.CO2 >= 0.5) need(5, "loose mask (CO2)");
+                    if (e.CO2 >= 3) need(20, "sealed mask (CO2)");
+                    else if (e.CO2 >= 1) need(8, "air mask on long shifts (CO2)");
                 }
             }
             else
@@ -655,9 +655,22 @@ namespace RealisticClimate
                 }
                 if (!(mult > 0)) return;
                 __result = __result / used * mult * Math.Max(0, Plugin.SupplyMult.Value); // colonies need more than food: see SupplyMultiplier
+                if (__instance.company == Player())
+                {
+                    double popNow = 0; try { popNow = __instance.GetPopulationHabitats().Item1; } catch { }
+                    double lastPop;
+                    if (popNow > 0 && (!colonyLogged.TryGetValue(o, out lastPop) || Math.Abs(popNow - lastPop) > 0.1 * lastPop))
+                    {
+                        colonyLogged[o] = popNow;
+                        Plugin.Log.LogInfo(string.Format(CultureInfo.InvariantCulture, "habitability colony {0}: {1:0} people, habitability {2:0}, supply {3:0.00}/day (x{4:0.##} of the game's base)",
+                            SafeName(o), popNow, hp.Result, __result, mult / Math.Max(1e-9, used) * Plugin.SupplyMult.Value));
+                    }
+                }
             }
             catch (Exception ex) { if (habErrors++ < 5) Plugin.Log.LogWarning("habitability supply left to the game: " + ex); }
         }
+
+        static readonly Dictionary<ObjectInfo, double> colonyLogged = new Dictionary<ObjectInfo, double>();
 
         static void HabTipPrefix(ObjectInfo __0)
         {
@@ -682,7 +695,17 @@ namespace RealisticClimate
                     if (!cur.Contains(HabHeader)) tip.CustomTextFromCode = cur + HabSection(o, e, done);
                 }
                 SetRadiation(__instance, o, e, done);
-                if (e.station) return;
+                bool spinSt = e.station && done.Contains(ResSpinStations);
+                SetGravityText(__instance, e.station ? (spinSt ? 1.0 : 0.0) : double.NaN);
+                if (e.station)
+                {
+                    AddNote(__instance, "temperature", "The station keeps its own climate inside (no habitability cost).");
+                    AddNote(__instance, "composition", "People breathe the station's own recycled air (no habitability cost).");
+                    AddNote(__instance, "pressure", "Normal pressure inside. Spacewalks need full pressure suits (" + Pen(35 * 0.5) + ").");
+                    AddNote(__instance, "gravity", spinSt ? "The station spins: people feel about 1 g (no habitability cost)."
+                        : "Weightless: bones and muscles waste fast; hours of exercise every day (" + Pen(GravPen(0)) + ").");
+                    return;
+                }
                 Housing hb; var pl = Player();
                 ReadyScore(pl != null ? o.GetObjectInfoData(pl) : null, e, done, out hb);
                 if (hb == Housing.Cloud)
@@ -718,6 +741,21 @@ namespace RealisticClimate
             tip.CustomTextFromCode = GameHab.Replace(tip.CustomTextFromCode, "Habitability: 0<color=#00FFE9>%</color> (floating city)");
         }
 
+        // Gravity tooltip: ideal is 1 g everywhere; a station shows what people feel (spin ring 1 g, otherwise 0 g).
+        static readonly System.Text.RegularExpressions.Regex IdealG = new System.Text.RegularExpressions.Regex(@"Ideal Gravity: [^<]*(?=<color=#707070>g</color>)");
+        static readonly System.Text.RegularExpressions.Regex NowG = new System.Text.RegularExpressions.Regex(@"(?<!Ideal )Gravity: [^<]*(?=<color=#707070>g</color>)");
+        static void SetGravityText(UIBasicInfoHabitabilityParameters ui, double felt)
+        {
+            var elem = AccessTools.Field(typeof(UIBasicInfoHabitabilityParameters), "gravity")?.GetValue(ui);
+            if (elem == null) return;
+            if (paramTip == null) paramTip = AccessTools.Field(elem.GetType(), "tooltip");
+            var tip = paramTip != null ? paramTip.GetValue(elem) as ShowToolTip : null;
+            if (tip == null || string.IsNullOrEmpty(tip.CustomTextFromCode)) return;
+            string t = IdealG.Replace(tip.CustomTextFromCode, "Ideal Gravity: 1", 1);
+            if (!double.IsNaN(felt)) t = NowG.Replace(t, "Gravity: " + (felt > 0 ? "1" : "0"), 1);
+            tip.CustomTextFromCode = t;
+        }
+
         static void AddNote(UIBasicInfoHabitabilityParameters ui, string field, string note)
         {
             if (string.IsNullOrEmpty(note)) return;
@@ -733,11 +771,19 @@ namespace RealisticClimate
 
         static string Pen(double v) { return v >= 100 ? "unlivable" : "habitability -" + F(v, "0"); }
 
+        // Gear: only the heaviest single need costs habitability. Hit text for one need (0 pressure, 1 air, 2 temperature).
+        static string GearHit(Env e, int part, double v)
+        {
+            string worst; double g = Gear(e, out worst);
+            for (int i = 0; i < part; i++) { string w; if (GearPart(e, i, out w) >= g) return " (no extra cost: only the heaviest gear counts, the " + worst + ")"; }
+            return v < g ? " (no extra cost: only the heaviest gear counts, the " + worst + ")" : " (" + Pen(v * 0.5) + ")";
+        }
+
         static string TempNote(Env e)
         {
             string w; double v = GearPart(e, 2, out w);
             if (v <= 0) return "Comfortable outdoors in normal clothes.";
-            string p = " (" + Pen(v * 0.5) + ")";
+            string p = GearHit(e, 2, v);
             switch (w)
             {
                 case "work only at night (heat)": return "Outdoor work only at night" + p + ": days are deadly hot.";
@@ -756,23 +802,23 @@ namespace RealisticClimate
             if (e.P * Atm / 1000 < 6.3) return "No breathable air; the pressure suit supplies oxygen (counted under pressure).";
             if (v0 >= 100) return "Nobody breathes this air: the pressure keeps everyone inside.";
             string w; double v = GearPart(e, 1, out w);
-            if (v <= 0) return "People can breathe the air (no habitability cost).";
-            string p = " (" + Pen(v * 0.5) + ")";
+            if (v <= 0) return e.CO2 >= 0.1 ? "People can breathe the air; homes run CO2 scrubbers (no habitability cost)." : "People can breathe the air (no habitability cost).";
+            string p = GearHit(e, 1, v);
             switch (w)
             {
                 case "sealed oxygen mask": return "Too little oxygen to breathe: sealed oxygen masks outdoors" + p + ".";
                 case "loose oxygen mask": return "Thin oxygen: outdoor workers wear light oxygen masks" + p + ".";
                 case "sealed mask (oxygen toxicity)": return "So much oxygen it is toxic: sealed masks outdoors" + p + ".";
                 case "sealed mask (CO2)": return "Poisonous CO2: sealed masks outdoors" + p + ".";
-                default: return "CO2 causes headaches: outdoor workers wear light masks" + p + ".";
+                default: return "CO2 causes headaches over a long shift: outdoor workers carry air masks" + p + ".";
             }
         }
 
         static string PressureNote(Env e)
         {
             string w; double v = GearPart(e, 0, out w);
-            if (v <= 0) return "People can go outside without a pressure suit.";
-            string p = " (" + Pen(v * 0.5) + ")";
+            if (v <= 0) return "People can go outside without a pressure suit (no habitability cost).";
+            string p = GearHit(e, 0, v);
             switch (w)
             {
                 case "full pressure suit": return "Outdoors they need a full pressure suit" + p + ". Without one, their blood would boil.";
@@ -865,10 +911,27 @@ namespace RealisticClimate
                 if (e.P * Atm / 1000 >= 6.3) { v = GearPart(e, 1, out w); if (v > 0) parts.Add(w); }
                 v = GearPart(e, 2, out w); if (v > 0 && v < 100) parts.Add(w == "work only at night (heat)" ? "works only at night" : w);
                 bool inside = sc.gear >= 100 && hb != Housing.Cloud;
+                string w0, w1, w2;
+                double p0 = GearPart(e, 0, out w0), p1 = GearPart(e, 1, out w1), p2 = GearPart(e, 2, out w2);
+                bool closed = p0 > 0 || p1 >= 20 || p2 >= 30;
+                var homes = new List<string>();
+                if (!closed)
+                {
+                    if (e.Tmax > 30) homes.Add("air conditioning");
+                    if (e.Tmin < 0) homes.Add("heating");
+                    if (e.CO2 >= 0.1) homes.Add("CO2 scrubbers");
+                    if (p1 > 0 && e.O2 < 16) homes.Add("oxygen-enriched air");
+                }
+                string home = closed ? "Lives in sealed habitats" : homes.Count > 0 ? "Lives in ordinary buildings with " + string.Join(" and ", homes.ToArray()) : "Lives in ordinary buildings";
                 if (inside) sb.Append("Nobody can go outside.\n");
-                else if (parts.Count == 0) sb.Append("Lives and works in the open.\n");
-                else sb.Append("Lives in sealed habitats. Outdoors: ").Append(string.Join(", ", parts.ToArray())).Append(".\n");
+                else if (parts.Count == 0) sb.Append(home == "Lives in ordinary buildings" ? "Lives and works in the open.\n" : home + ".\n");
+                else sb.Append(home).Append(". Outdoors: ").Append(string.Join(", ", parts.ToArray())).Append(".\n");
             }
+            double conf = Confinement[(int)hb];
+            if (conf > 0)
+                sb.Append(hb == Housing.Station ? "Station life is cramped and closed in" : hb == Housing.Underground ? "Living underground is confining"
+                    : hb == Housing.LavaTube ? "Lava-tube life is closed in, if roomy" : "City life under a dome in the sky is a little closed in")
+                  .Append(" (").Append(Pen(conf)).Append(").\n");
             if (sc.blocked) sb.Append("<color=#ff7a6b>Not livable: crews cannot land here until the right buildings are running.</color>\n");
             string note;
             if (colonyNote.TryGetValue(o, out note)) sb.Append(note).Append('\n');

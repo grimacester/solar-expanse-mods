@@ -132,7 +132,7 @@ namespace RealisticClimate
                     tr.Field("facilityDescriptor").SetValue(shield);
                     tr.Field("productionItemType").SetValue(shield);
                     tr.Field("idProductionItemType").SetValue(FacShield);
-                    Plugin.Log.LogInfo("habitability: " + f.Quantity + " " + old + " on " + SafeName(o) + " (" + (d.company != null ? d.company.ToString() : "?") +
+                    if (f.Quantity > 0) Plugin.Log.LogInfo("habitability: " + f.Quantity + " " + old + " on " + SafeName(o) + " (" + (d.company != null ? d.company.ToString() : "?") +
                                        ") swapped for settlement shields");
                 }
             }
