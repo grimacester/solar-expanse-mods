@@ -61,7 +61,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.4.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.5.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -71,7 +71,7 @@ namespace RealisticClimate
         internal static ConfigEntry<double> RainSpeed, ThermalInertia, MaxSwingShare;
         internal static ConfigEntry<bool> DaySwing, WaterTooltip, GasTooltip;
         internal static ConfigEntry<string> HabModel, BeltDose, FieldFactor, ShieldIds;
-        internal static ConfigEntry<double> ShieldPeople, SpaceGcr, SolarStorms, CloudMinSurfaceAtm, SpinMaxGravity;
+        internal static ConfigEntry<double> ShieldPeople, SpaceGcr, SolarStorms, FloatMinLift, FloatMaxTempC, SpinMaxGravity;
         internal static ConfigEntry<bool> HabTooltip;
         internal static ConfigEntry<string> SolarDays, ReleaseMt;
         internal static IEnumerable<double> ReleaseAmounts()
@@ -216,7 +216,10 @@ namespace RealisticClimate
             ShieldPeople = Config.Bind("Habitability", "ShieldPeople", 500.0, "People one magnetic shield covers.");
             SpaceGcr = Config.Bind("Habitability", "SpaceCosmicRaysMSv", 660.0, "Cosmic-ray dose in open space, mSv per year (Curiosity cruise: 670).");
             SolarStorms = Config.Bind("Habitability", "SolarStormsMSvAt1AU", 100.0, "Average solar-storm dose unshielded at 1 AU, mSv per year (falls with 1/d^2).");
-            CloudMinSurfaceAtm = Config.Bind("Habitability", "CloudCityMinSurfaceAtm", 1.5, "Below this surface pressure no cloud-city band exists.");
+            FloatMinLift = Config.Bind("Habitability", "FloatingCityMinLift", 0.4,
+                "Floating cities need outside air at least this much denser (kg/m3) than their own 20 C breathable air at the same pressure. " +
+                "Titan ~3.6, Venus at 1 bar ~0.5, Earth ~0.");
+            FloatMaxTempC = Config.Bind("Habitability", "FloatingCityMaxTempC", 50.0, "Floating cities cannot sit in air hotter than this (cooling a kilometre-wide hull).");
             SpinMaxGravity = Config.Bind("Habitability", "SpinHabitatMaxGravity", 0.5, "Spin habitats are offered where surface gravity is below this (m/s2).");
             HabTooltip = Config.Bind("Habitability", "Tooltip", true, "Habitability tooltip: LIVING HERE section with every housing option and the recommended one.");
             Config.SettingChanged += (s, e) => { Climate.Reload(); Climate.ReloadSwing(); Climate.ReloadHab(); Phases.Apply(); };
@@ -262,7 +265,7 @@ namespace RealisticClimate
             }
             catch (Exception e) { Log.LogError("Pressure tooltip hook failed: " + e); }
             Climate.PatchHab(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.4.0: " + ok + "/10 hooks; habitability " + HabModel.Value + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.5.0: " + ok + "/10 hooks; habitability " + HabModel.Value + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);

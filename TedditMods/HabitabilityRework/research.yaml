@@ -80,8 +80,8 @@ research_hab_gravdrug_2:
   unlocks: []
 
 research_hab_aerostat:
-  name: "Aerostat Habitation"
-  description: "Breathable air is a lifting gas in a CO2 atmosphere. Kilometre-wide cloud cities float where the air is near 1 bar and 0 to 40 C, housing a thousand people each."
+  name: "Floating Cities"
+  description: "Buoyancy scales with volume, the hull only with surface: a kilometre-wide sphere of breathable air floats in any dense enough atmosphere. Titan, cold and thick, lifts it easily; Venus only at about 1 bar."
   icon: icons/cloudcity.png
   researchType: Biotech
   researchSubType: SubBranch_LifeSupport

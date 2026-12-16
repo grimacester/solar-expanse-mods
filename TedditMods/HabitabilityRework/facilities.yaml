@@ -103,8 +103,8 @@ build_hab_cloudcity:
   facilityType: Habitation
   possiblePlacement: Surface
   icon: icons/cloudcity.png
-  name: "Cloud City"
-  description: "A floating city for 1,000 people, held up by its own breathable air in a CO2 atmosphere. Only where a layer near 1 bar and 0 to 40 C exists above the ground; checked each month."
+  name: "Floating City"
+  description: "A kilometre-wide geodesic bubble of warm breathable air that floats in dense, cold or heavy air: Titan near its surface, Venus at about 1 bar. Your own air is the lifting gas; heat the air to rise, cool it to sink. Farms and parks inside house 1,000 people. Needs outside air at least 0.4 kg/m3 denser than the air inside, 0.5 to 3 atm, no hotter than 50 C; checked each month."
   maintenanceCostPerDay: 10
   energyConsumption: 20
   needWorkersToWork: 0
@@ -118,9 +118,8 @@ build_hab_cloudcity:
   facilityItemClass: Facility
   buildCost: 0
   buildResources:
-    id_resource_steel: 400
-    id_resource_glass: 300
-    id_resource_plastic: 200
+    id_resource_plastic: 1000
+    id_resource_alloy: 100
     id_resource_supply: 60
 
 build_hab_station_shield:

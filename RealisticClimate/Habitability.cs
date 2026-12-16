@@ -30,8 +30,8 @@ namespace RealisticClimate
     static partial class Climate
     {
         internal enum Housing { Surface, Underground, LavaTube, Cloud, Spin, Station }
-        static readonly string[] HousingName = { "Surface habitat", "Underground habitat", "Lava-tube city", "Cloud city", "Spin habitat", "Station" };
-        static readonly double[] Confinement = { 0, 15, 8, 15, 0, 25 };
+        static readonly string[] HousingName = { "Surface habitat", "Underground habitat", "Lava-tube city", "Floating city", "Spin habitat", "Station" };
+        static readonly double[] Confinement = { 0, 15, 8, 5, 0, 25 }; // a floating city is a kilometre-wide bubble with parks and farms
 
         // new content ids (Habitability Rework data mod); absent ids simply never match
         internal const string ResLavaTube = "research_hab_lavatube", ResCloud = "research_hab_aerostat", ResShield = "research_terraforming_magnet1",
@@ -235,9 +235,9 @@ namespace RealisticClimate
                 if (cloudWarned.TryGetValue(o, out last) && (now - last).TotalDays < 25) return;
                 cloudWarned[o] = now;
                 string text = string.Format(CultureInfo.InvariantCulture,
-                    "{0} cloud {1} on {2} no longer viable: no layer near 1 bar and 0-40 C is left above the ground (surface {3:0.##} atm, {4:0} C). " +
+                    "{0} floating {1} on {2} can no longer stay up: the air is too thin, too light or too hot to lift them (lift {3:0.00} kg/m3, needs {4:0.00}). " +
                     "Their residents now live as if on the surface, so supply use is up. Replace them with surface or underground housing.",
-                    n, n == 1 ? "city is" : "cities are", SafeName(o), e.P, e.Tmean);
+                    n, n == 1 ? "city" : "cities", SafeName(o), e.lift, Plugin.FloatMinLift.Value);
                 Plugin.Log.LogWarning("habitability: " + text);
                 var nm = MonoBehaviourSingleton<NotificationManager>.Instance;
                 if (nm == null) return;
@@ -252,14 +252,14 @@ namespace RealisticClimate
                 cloudNote.addExtraText = false;
                 nm.ShowNotification(cloudNote, player, o, null, new object[] { SafeName(o) });
             }
-            catch (Exception ex) { if (habErrors++ < 5) Plugin.Log.LogWarning("cloud city check skipped: " + ex); }
+            catch (Exception ex) { if (habErrors++ < 5) Plugin.Log.LogWarning("floating city check skipped: " + ex); }
         }
 
         // ---------- environment ----------
         internal struct Env
         {
             public double P, g, X, O2, CO2, Tmin, Tmax, Tmean, gcr, spe, belt, d;
-            public bool station, cloudOk; public double cloudP;
+            public bool station, cloudOk; public double cloudP, lift;
         }
 
         static bool IsStation(ObjectInfo o)
@@ -337,13 +337,22 @@ namespace RealisticClimate
                     string id = ResId(kv.Key);
                     if (id == "oxygen") e.O2 += kPa; else if (id == "co2") e.CO2 += kPa;
                 }
-            // cloud band: 0.3-1.5 atm and 0-40 C somewhere above the ground (dry adiabat T = Ts (P/Ps)^0.19)
-            double Ts = e.Tmean + 273.15, Ps = e.P;
-            if (Ps >= Plugin.CloudMinSurfaceAtm.Value && Ts > 313)
+            // floating city: a sphere of warm breathable air (20 C, outside pressure) floats where the outside air is
+            // denser by FloatingCityMinLift kg/m3. Dense air = high pressure, heavy molecules, cold (rho = P M / R T).
+            // It sits at the deepest level that is 0.5-3 atm and not hotter than FloatingCityMaxTempC (dry adiabat T = Ts (P/Ps)^0.19).
+            double Ts = e.Tmean + 273.15, Ps = e.P, Mout = molar > 1 ? molar / 1000 : molar;
+            if (Ps >= 0.5 && Mout > 0 && Ts > 0)
             {
-                double pHot = Ps * Math.Pow(313 / Ts, 1 / 0.19), pCold = Ps * Math.Pow(273 / Ts, 1 / 0.19);
-                double lo = Math.Max(0.3, pCold), hi = Math.Min(Math.Min(1.5, Ps * 0.95), pHot);
-                if (hi >= lo) { e.cloudOk = true; e.cloudP = Math.Min(hi, Math.Max(lo, 0.8)); }
+                double tMax = Plugin.FloatMaxTempC.Value + 273.15;
+                double pf = Math.Min(3, Ps);
+                if (Ts > tMax) pf = Math.Min(pf, Ps * Math.Pow(tMax / Ts, 1 / 0.19));
+                if (pf >= 0.5)
+                {
+                    double Tf = Ts * Math.Pow(pf / Ps, 0.19);
+                    e.lift = pf * Atm / 8.314 * (Mout / Tf - 0.029 / 293.15);
+                    e.cloudP = pf;
+                    e.cloudOk = e.lift >= Plugin.FloatMinLift.Value;
+                }
             }
             return e;
         }
@@ -449,7 +458,7 @@ namespace RealisticClimate
             r.indoor = outdoor.gcr * wall[0] * sh[0] + outdoor.spe * wall[1] * sh[1] + outdoor.belt * wall[2] * sh[2];
             r.outdoor = outdoor.gcr * sh[0] + outdoor.spe * 0.5 * sh[1] + outdoor.belt * 0.5 * sh[2];
             if (h == Housing.Station) { r.gear = 35; r.why = "full pressure suit"; }
-            else if (h == Housing.Cloud) { r.gear = 20; r.why = "sealed mask and acid-proof suit"; }
+            else if (h == Housing.Cloud) { r.gear = 20; r.why = "sealed suit for hull work"; }
             else r.gear = Gear(e, out r.why);
             r.blocked = r.outdoor > 55000 || r.gear >= 100 || (h == Housing.Cloud && !e.cloudOk);
             r.s = 100 - r.grav - DosePen(r.indoor) - 0.5 * r.gear - 0.25 * DosePen(r.outdoor) - Confinement[(int)h];
