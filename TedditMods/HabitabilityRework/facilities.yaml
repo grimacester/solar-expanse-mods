@@ -123,3 +123,34 @@ build_hab_cloudcity:
     id_resource_glass: 300
     id_resource_plastic: 200
     id_resource_supply: 60
+
+build_hab_station_shield:
+  facilityType: SpaceStation
+  possiblePlacement: SpaceStation
+  iconRef: build_terraform_space_magnet
+  name: Station Magnetic Shield
+  description: A superconducting coil wrapped around the station. One shield protects the whole station from solar storms and radiation belts, whatever its size. Needs 10 energy.
+  maintenanceCostPerDay: 10
+  energyConsumption: 10
+  needWorkersToWork: 0
+  isLocked: true
+  sortingShop: 63
+  specialAbility: None
+  specialAbilityParameter: 0
+  blockStacking: false
+  canBuildBy: None
+  timeToBuildInDays: 120
+  constructionEquipmentCountIsRequired: true
+  facilityItemClass: SpaceModule
+  buildCost: 0
+  buildResources:
+    id_resource_alloy: 200
+    id_resource_raremetal: 400
+    id_resource_chips: 150
+  mass: 20
+  canBeLoadAsCargo: true
+  buildOnOrbitSpaceModuleAllow: true
+  spaceModuleType: PowerSupply
+  typeSubObjectInfo: None
+  isLockedCreate: false
+  isSpaceConstructionOnOrbit: false

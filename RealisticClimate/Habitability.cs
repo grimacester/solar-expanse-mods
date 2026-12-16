@@ -525,7 +525,8 @@ namespace RealisticClimate
                         c.cap[(int)HousingOf(f, e.station)] += f.facilityDescriptor.specialAbilityParameter * f.Enabled;
             if (c.cap[(int)Housing.Cloud] > 0 && !e.cloudOk) c.cap[(int)Housing.Cloud] = 0; // a cloud city with no band houses nobody
             double total = c.cap.Sum();
-            c.coverage = c.pop > 0 ? Math.Min(1, c.shields * Plugin.ShieldPeople.Value / c.pop) : (c.shields > 0 ? 1 : 0);
+            c.coverage = e.station ? (c.shields > 0 ? 1 : 0) // one station shield covers the whole station
+                : c.pop > 0 ? Math.Min(1, c.shields * Plugin.ShieldPeople.Value / c.pop) : (c.shields > 0 ? 1 : 0);
             var done = Done(d.company);
             var curve = SupplyCurve();
             double housed = Math.Min(c.pop, total), mult = 0, score = 0, weight = 0;
@@ -618,6 +619,11 @@ namespace RealisticClimate
 
             var opts = new List<KeyValuePair<string, Score>>();
             var locked = new List<string>();
+            if (e.station)
+            {
+                var sh = ScoreOf(e, Housing.Station, true, done);
+                if (sh.s - outdoor.s >= 1) sb.Append("Station shield: ").Append(sh.blocked ? "not livable" : F(sh.s, "0") + " (supply x" + F(curve.Evaluate((float)sh.s), "0.00") + ")").Append('\n');
+            }
             Housing[] kinds = e.station ? new[] { Housing.Station } : new[] { Housing.Surface, Housing.Underground, Housing.LavaTube, Housing.Cloud, Housing.Spin };
             bool shieldOk = done.Contains(ResShield) || done.Contains(ResDeployable) || done.Contains(ResOldMagnet);
             foreach (var h in kinds)
