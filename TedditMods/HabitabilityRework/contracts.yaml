@@ -1,0 +1,23 @@
+enabled: true
+
+# Habitability Rework: the Mars magnetosphere contract now asks for settlement magnetic shields
+# (Realistic Climate swaps the objective). A few shields cost far less than a planet-wide generator
+# network, so the payout drops from 800 million to 10 million, in line with mid-game Mars contracts.
+contract_mars_terraform_magnet:
+  description: "Our colonists on Mars need protection from radiation. Superconducting shield rings around the settlement will deflect most of it. They are costly to research and power, but necessary before Mars can grow."
+  descriptionEnd: "With our Mars settlement shielded from radiation, it is time to continue our efforts. Let's get on with terraformation!"
+  rewards:
+    - rewardType: Money
+      amount: 10000000
+    - rewardType: Unlock
+      unlock:
+        action: UnlockContract
+        id: contract_mars_terraform_atmo1
+        parameter2: contract_mars_terraform_magnet
+    - rewardType: Unlock
+      unlock:
+        action: UnlockContract
+        id: contract_mars_terraform_temp
+    - rewardType: Unlock
+      unlock:
+        action: UnlockStartGameEpoch

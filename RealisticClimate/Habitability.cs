@@ -683,12 +683,38 @@ namespace RealisticClimate
                 }
                 SetRadiation(__instance, o, e, done);
                 if (e.station) return;
-                AddNote(__instance, "temperature", TempNote(e));
-                AddNote(__instance, "composition", AirNote(e));
-                AddNote(__instance, "pressure", PressureNote(e));
+                Housing hb; var pl = Player();
+                ReadyScore(pl != null ? o.GetObjectInfoData(pl) : null, e, done, out hb);
+                if (hb == Housing.Cloud)
+                {
+                    // your floating city sidesteps the ground: heat, crushing air and poison stay outside the hull
+                    double cp = e.cloudP * Atm / 101325;
+                    Negate(__instance, "temperature"); Negate(__instance, "composition"); Negate(__instance, "pressure");
+                    AddNote(__instance, "temperature", "Your floating city rides in a comfortable band about " + F(cp, "0.#") + " atm up; the ground's temperature does not matter (no habitability cost).");
+                    AddNote(__instance, "composition", "People breathe the city's own air; the outside air only lifts it. Hull crews wear sealed suits (habitability -5, counted once).");
+                    AddNote(__instance, "pressure", "Outside the hull the pressure is about " + F(cp, "0.#") + " atm, close to Earth's; the surface pressure does not matter (no habitability cost).");
+                }
+                else
+                {
+                    AddNote(__instance, "temperature", TempNote(e));
+                    AddNote(__instance, "composition", AirNote(e));
+                    AddNote(__instance, "pressure", PressureNote(e));
+                }
                 AddNote(__instance, "gravity", GravityNote(e, done));
             }
             catch (Exception ex) { if (habErrors++ < 5) Plugin.Log.LogWarning("habitability tooltip skipped: " + ex); }
+        }
+
+        // The game's own "Habitability: -40%" line in a parameter tooltip, shown as negated.
+        static readonly System.Text.RegularExpressions.Regex GameHab = new System.Text.RegularExpressions.Regex(@"Habitability: .*?<color=#00FFE9>%</color>");
+        static void Negate(UIBasicInfoHabitabilityParameters ui, string field)
+        {
+            var elem = AccessTools.Field(typeof(UIBasicInfoHabitabilityParameters), field)?.GetValue(ui);
+            if (elem == null) return;
+            if (paramTip == null) paramTip = AccessTools.Field(elem.GetType(), "tooltip");
+            var tip = paramTip != null ? paramTip.GetValue(elem) as ShowToolTip : null;
+            if (tip == null || string.IsNullOrEmpty(tip.CustomTextFromCode) || tip.CustomTextFromCode.Contains(NoteMark)) return;
+            tip.CustomTextFromCode = GameHab.Replace(tip.CustomTextFromCode, "Habitability: 0<color=#00FFE9>%</color> (floating city)");
         }
 
         static void AddNote(UIBasicInfoHabitabilityParameters ui, string field, string note)

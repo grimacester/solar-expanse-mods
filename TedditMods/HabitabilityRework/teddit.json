@@ -1,7 +1,7 @@
 {
     "id": "com.grimacester.habitability-rework",
     "name": "Habitability Rework",
-    "version": "1.7.0",
+    "version": "1.8.0",
     "author": "grimacester",
     "description": "Techs and buildings for Realistic Climate's habitability model: magnetic shields (settlement and deployable), lava-tube cities, Venus cloud cities, gravity countermeasures. The old magnetosphere generators are retired from research.",
     "workshopId": "",

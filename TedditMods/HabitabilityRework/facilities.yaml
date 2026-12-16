@@ -106,7 +106,7 @@ build_hab_cloudcity:
   name: "Floating City"
   description: "A kilometre-wide geodesic bubble of warm breathable air that floats in dense, cold or heavy air: Titan near its surface, Venus at about 1 bar. Your own air is the lifting gas; heat the air to rise, cool it to sink. Farms and parks inside house 1,000 people. Needs outside air at least 0.4 kg/m3 denser than the air inside, 0.5 to 3 atm, no hotter than 50 C; checked each month."
   maintenanceCostPerDay: 10
-  energyConsumption: 20
+  energyConsumption: 50
   needWorkersToWork: 0
   isLocked: true
   sortingShop: 41
