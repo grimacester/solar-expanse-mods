@@ -200,11 +200,9 @@ namespace RealisticClimate
                 var d = player != null ? target.GetObjectInfoData(player) : null;
                 var e = EnvOf(target, target.HabitabilityParameters);
                 var done = Done(player);
-                bool shielded = CountShields(d, target) > 0;
-                bool floating = false;
-                var facs = d != null ? oidFacilities(d) : null;
-                if (facs != null) foreach (var f in facs) if (f != null && f.facilityDescriptor != null && f.facilityDescriptor.ID == FacCloud && f.Enabled > 0) floating = true;
-                bool livable = !ScoreOf(e, Housing.Surface, shielded, done).blocked || (e.cloudOk && (floating || done.Contains(ResCloud)));
+                Housing hb;
+                bool livable = !ReadyScore(d, e, done, out hb).blocked;
+                bool floating = hb == Housing.Cloud;
                 if (livable)
                 {
                     // the game's own fixed-radiation/heat check may have said no: our model says yes
@@ -538,17 +536,18 @@ namespace RealisticClimate
                 var pd = player != null ? o.GetObjectInfoData(player) : null;
                 if (pd != null)
                 {
-                    try { Env ce; var c = ColonyOf(pd, out ce); if (c.pop > 0) shown = c.score; } catch { }
+                    try { Env ce; var c = ColonyOf(pd, out ce); if (c.pop > 0) shown = c.score; else { Housing hb; shown = ReadyScore(pd, e, Done(player), out hb).s; } } catch { }
                 }
                 bodyScore[__instance] = new KeyValuePair<float, double>(Time.unscaledTime, shown);
                 __result = shown;
                 double last;
-                if (!habLogged.TryGetValue(o, out last) || Math.Abs(last - sc.s) >= 5)
+                if (!habLogged.TryGetValue(o, out last) || Math.Abs(last - shown) >= 5)
                 {
-                    habLogged[o] = sc.s;
+                    habLogged[o] = shown;
                     Plugin.Log.LogInfo(string.Format(CultureInfo.InvariantCulture,
-                        "habitability {0}: {1:0} (game {2:0}) | gravity -{3:0}, indoor {4:0.#} mSv/yr, outdoor {5:0.#} mSv/yr, gear: {6}{7}",
-                        SafeName(o), sc.s, VanillaResult(__instance), sc.grav, sc.indoor, sc.outdoor, sc.why, sc.blocked ? " | LANDING BLOCKED" : ""));
+                        "habitability {0}: {1:0} (game {2:0}) | gravity -{3:0}, indoor {4:0.#} mSv/yr, outdoor {5:0.#} mSv/yr, gear: {6}{7} | floating band {8}{9}",
+                        SafeName(o), sc.s, VanillaResult(__instance), sc.grav, sc.indoor, sc.outdoor, sc.why, sc.blocked ? " | LANDING BLOCKED" : "",
+                        e.cloudOk ? "ok" : "no", Math.Abs(shown - sc.s) >= 0.5 ? string.Format(CultureInfo.InvariantCulture, " | with your buildings: {0:0}", shown) : ""));
                 }
             }
             catch (Exception ex) { if (habErrors++ < 5) Plugin.Log.LogWarning("habitability score for " + SafeName(o) + " left to the game: " + ex); }
@@ -609,6 +608,24 @@ namespace RealisticClimate
             c.mult = weight > 0 ? mult / weight : curve.Evaluate((float)ScoreOf(e, e.station ? Housing.Station : Housing.Surface, false, done).s);
             c.score = weight > 0 ? score / weight : double.NaN;
             return c;
+        }
+
+        // Best place a crew could live here right now: your running housing (a floating city only where it floats)
+        // under your shields. Building is what makes a world livable; research alone does not.
+        internal static Score ReadyScore(ObjectInfoData d, Env e, HashSet<string> done, out Housing best)
+        {
+            best = e.station ? Housing.Station : Housing.Surface;
+            if (d == null) return ScoreOf(e, best, false, done);
+            Env ce; var c = ColonyOf(d, out ce);
+            bool sh = c.shields > 0;
+            var r = ScoreOf(e, best, sh, done);
+            for (int i = 0; i < 6; i++)
+                if (c.cap[i] > 0)
+                {
+                    var t = ScoreOf(e, (Housing)i, sh, done);
+                    if ((r.blocked && !t.blocked) || (t.blocked == r.blocked && t.s > r.s)) { r = t; best = (Housing)i; }
+                }
+            return r;
         }
 
         static void SupplyPostfix(ObjectInfoData __instance, ref double __result)
@@ -771,24 +788,23 @@ namespace RealisticClimate
             if (elem == null) return;
             if (paramTip == null) paramTip = AccessTools.Field(elem.GetType(), "tooltip");
             if (paramIcon == null) paramIcon = AccessTools.Field(elem.GetType(), "icon");
-            var h = e.station ? Housing.Station : Housing.Surface;
-            var sc = ScoreOf(e, h, false, done);
             var player = Player();
             var d = player != null ? o.GetObjectInfoData(player) : null;
             double coverage = 0;
             if (d != null) try { Env ce; var c = ColonyOf(d, out ce); coverage = c.shields > 0 ? c.coverage : 0; } catch { }
-            if (coverage > 0) sc = ScoreOf(e, h, true, done); // your shields protect your people
+            Housing h;
+            var sc = ReadyScore(d, e, done, out h); // your shields and your best housing protect your people
             string lin = Level(sc.indoor), lout = Level(sc.outdoor);
             var sb = new StringBuilder();
             sb.Append("<size=14><font=\"Oxanium-Medium SDF\"><b><color=white>RADIATION</color></b></font></size>\n\n");
             sb.Append("Outdoors: ").Append(Dose(sc.outdoor)).Append('\n');
-            sb.Append("Indoors: ").Append(Dose(sc.indoor)).Append("\n\n");
+            sb.Append("Indoors").Append(h == Housing.Underground ? " (underground)" : h == Housing.LavaTube ? " (lava tube)" : h == Housing.Cloud ? " (floating city)" : "").Append(": ").Append(Dose(sc.indoor)).Append("\n\n");
             sb.Append(char.ToUpper(lin[0])).Append(lin.Substring(1));
             if (lout != lin) sb.Append("; ").Append(lout).Append(" for outdoor workers");
             double hit = DosePen(sc.indoor) + 0.25 * DosePen(sc.outdoor);
             sb.Append(hit >= 0.5 ? " (" + Pen(hit) + ")." : ".");
             if (coverage > 0) sb.Append("\nYour magnetic shields cover ").Append(F(coverage * 100, "0")).Append("% of colonists.");
-            if (sc.outdoor > 55000) sb.Append("\n<color=#ff7a6b>Crews cannot land without a magnetic shield.</color>");
+            if (sc.outdoor > 55000) sb.Append("\n<color=#ff7a6b>Crews cannot land until a magnetic shield is running here.</color>");
             var tip = paramTip != null ? paramTip.GetValue(elem) as ShowToolTip : null;
             if (tip != null) tip.CustomTextFromCode = sb.ToString();
             try
@@ -809,8 +825,11 @@ namespace RealisticClimate
         {
             var sb = new StringBuilder();
             sb.Append("\n\n<size=14><font=\"Oxanium-Medium SDF\"><b><color=white>").Append(HabHeader).Append("</b></font></size>\n");
-            var sc = ScoreOf(e, e.station ? Housing.Station : Housing.Surface, false, done);
+            Housing hb;
+            var player = Player();
+            var sc = ReadyScore(player != null ? o.GetObjectInfoData(player) : null, e, done, out hb);
             if (e.station) sb.Append("Lives inside the station; spacewalks in full pressure suits.\n");
+            else if (hb == Housing.Cloud) sb.Append("Lives and works in a floating city; hull crews wear sealed suits.\n");
             else
             {
                 var parts = new List<string>();
@@ -818,12 +837,12 @@ namespace RealisticClimate
                 v = GearPart(e, 0, out w); if (v > 0 && v < 100) parts.Add(w);
                 if (e.P * Atm / 1000 >= 6.3) { v = GearPart(e, 1, out w); if (v > 0) parts.Add(w); }
                 v = GearPart(e, 2, out w); if (v > 0 && v < 100) parts.Add(w == "work only at night (heat)" ? "works only at night" : w);
-                bool inside = sc.gear >= 100;
+                bool inside = sc.gear >= 100 && hb != Housing.Cloud;
                 if (inside) sb.Append("Nobody can go outside.\n");
                 else if (parts.Count == 0) sb.Append("Lives and works in the open.\n");
                 else sb.Append("Lives in sealed habitats. Outdoors: ").Append(string.Join(", ", parts.ToArray())).Append(".\n");
             }
-            if (sc.blocked) sb.Append("<color=#ff7a6b>Not livable: crews cannot land here.</color>\n");
+            if (sc.blocked) sb.Append("<color=#ff7a6b>Not livable: crews cannot land here until the right buildings are running.</color>\n");
             string note;
             if (colonyNote.TryGetValue(o, out note)) sb.Append(note).Append('\n');
             return sb.ToString();

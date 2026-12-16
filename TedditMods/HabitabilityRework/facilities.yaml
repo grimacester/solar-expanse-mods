@@ -82,7 +82,7 @@ build_hab_lavatube:
   possiblePlacement: Surface
   icon: icons/lavatube.png
   name: "Lava-Tube City"
-  description: "A sealed lava tube for 1,000 people under tens of metres of rock. Blocks almost all radiation; roomier than small underground habitats, so less confining."
+  description: "A sealed lava tube for 1,000 people under tens of metres of rock. Blocks almost all radiation indoors (workers outside still need shields). Living without a sky costs a little habitability (-8), less than small underground habitats (-15). Only offered where the surface gets real radiation."
   maintenanceCostPerDay: 5
   energyConsumption: 10
   needWorkersToWork: 0
@@ -152,3 +152,7 @@ build_hab_station_shield:
   typeSubObjectInfo: None
   isLockedCreate: false
   isSpaceConstructionOnOrbit: false
+
+# Vanilla underground habitat: same building, clearer text about what it trades.
+build_habitatunder:
+  description: "Habitats dug into rock or ice. The rock blocks almost all radiation indoors, but people outside still get the full dose. Living without a sky is confining (habitability -15). Only offered where the surface gets real radiation (20 mSv a year or more)."
