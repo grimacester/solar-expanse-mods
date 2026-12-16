@@ -458,7 +458,7 @@ namespace RealisticClimate
             r.indoor = outdoor.gcr * wall[0] * sh[0] + outdoor.spe * wall[1] * sh[1] + outdoor.belt * wall[2] * sh[2];
             r.outdoor = outdoor.gcr * sh[0] + outdoor.spe * 0.5 * sh[1] + outdoor.belt * 0.5 * sh[2];
             if (h == Housing.Station) { r.gear = 35; r.why = "full pressure suit"; }
-            else if (h == Housing.Cloud) { r.gear = 20; r.why = "sealed suit for hull work"; }
+            else if (h == Housing.Cloud) { r.gear = 10; r.why = "sealed suits for hull crews only"; } // people live and work inside
             else r.gear = Gear(e, out r.why);
             r.blocked = r.outdoor > 55000 || r.gear >= 100 || (h == Housing.Cloud && !e.cloudOk);
             r.s = 100 - r.grav - DosePen(r.indoor) - 0.5 * r.gear - 0.25 * DosePen(r.outdoor) - Confinement[(int)h];
