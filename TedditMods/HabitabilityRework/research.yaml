@@ -3,11 +3,11 @@ enabled: true
 # Habitability Rework techs. Realistic Climate (1.3.0+, [Habitability] Model = Realistic) reads these ids.
 
 research_hab_deployable_shield:
-  name: Deployable Magnetic Shields
-  description: Self-contained room-temperature superconducting shields, built in any construction yard and flown in uncrewed. They open worlds whose radiation kills crews within a month.
+  name: "Deployable Magnetic Shields"
+  description: "Self-contained room-temperature superconducting shields, built in any construction yard and flown in uncrewed. They open worlds whose radiation kills crews within a month."
   icon: icons/deployable.png
-  researchType: Physics
-  researchSubType: SubBranch_Electromagnetism
+  researchType: Biotech
+  researchSubType: SubBranch_Terraforming
   isLocked: false
   isLockedForUI: false
   workHourToComplete: 3000000
@@ -25,8 +25,8 @@ research_hab_deployable_shield:
       id: build_hab_station_shield
 
 research_hab_lavatube:
-  name: Lava-Tube Cities
-  description: Sealed and pressurised lava tubes house a thousand people under tens of metres of rock, with room enough that life without a sky is bearable.
+  name: "Lava-Tube Cities"
+  description: "Sealed and pressurised lava tubes house a thousand people under tens of metres of rock, with room enough that life without a sky is bearable."
   icon: icons/lavatube.png
   researchType: Biotech
   researchSubType: SubBranch_Colonization
@@ -45,8 +45,8 @@ research_hab_lavatube:
       id: build_hab_lavatube
 
 research_hab_gravdrug_1:
-  name: Gravity Countermeasures I
-  description: Bone and muscle drugs plus exercise regimes. Low or high gravity affects people as if it were 0.2 g closer to Earth's.
+  name: "Gravity Countermeasures I"
+  description: "Bone and muscle drugs plus exercise regimes. Low or high gravity affects people as if it were 0.2 g closer to Earth's."
   icon: icons/gravdrug1.png
   researchType: Biotech
   researchSubType: SubBranch_Biotech
@@ -62,8 +62,8 @@ research_hab_gravdrug_1:
   unlocks: []
 
 research_hab_gravdrug_2:
-  name: Gravity Countermeasures II
-  description: Gene therapies that adapt bone, muscle and circulation. Gravity affects people as if it were another 0.2 g closer to Earth's.
+  name: "Gravity Countermeasures II"
+  description: "Gene therapies that adapt bone, muscle and circulation. Gravity affects people as if it were another 0.2 g closer to Earth's."
   icon: icons/gravdrug2.png
   researchType: Biotech
   researchSubType: SubBranch_Biotech
@@ -80,11 +80,11 @@ research_hab_gravdrug_2:
   unlocks: []
 
 research_hab_aerostat:
-  name: Aerostat Habitation
-  description: Breathable air is a lifting gas in a CO2 atmosphere. Kilometre-wide cloud cities float where the air is near 1 bar and 0 to 40 C, housing a thousand people each.
+  name: "Aerostat Habitation"
+  description: "Breathable air is a lifting gas in a CO2 atmosphere. Kilometre-wide cloud cities float where the air is near 1 bar and 0 to 40 C, housing a thousand people each."
   icon: icons/cloudcity.png
   researchType: Biotech
-  researchSubType: SubBranch_Colonization
+  researchSubType: SubBranch_LifeSupport
   isLocked: false
   isLockedForUI: false
   workHourToComplete: 3600000
@@ -93,8 +93,8 @@ research_hab_aerostat:
   showInTree: false
   newViewResearchTreeParent: research_lifesup_6
   requirementsResearch:
-    - research_mat_upgr2
     - research_lifesup_6
+    - research_mat_upgr2
   unlocks:
     - action: UnlockFacility
       id: build_hab_cloudcity
@@ -103,10 +103,13 @@ research_hab_aerostat:
 # instead of a planet-wide field. Its old generators can no longer be built (Realistic Climate blocks them);
 # generators already built keep working and count as settlement shields.
 research_terraforming_magnet1:
+  name: "Settlement Magnetic Shields"
+  description: "Superconducting coil rings around a settlement deflect charged particles. Replaces the planet-wide magnetosphere generator, which was never practical."
   isLocked: false
   isLockedForUI: false
   workHourToComplete: 2160000
   requirementsResearch:
+    - research_category_terraforming
     - research_electromag_1
     - research_lifesup_9
   replaceUnlocks: true
