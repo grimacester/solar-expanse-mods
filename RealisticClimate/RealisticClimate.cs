@@ -61,7 +61,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.2.6")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.3.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -70,6 +70,9 @@ namespace RealisticClimate
         internal static ConfigEntry<bool> LogTemps, GiantsKeepGases, GiantsThaw, RealBoiling, CriticalPoint, DynamicAlbedo, SaturationNow;
         internal static ConfigEntry<double> RainSpeed, ThermalInertia, MaxSwingShare;
         internal static ConfigEntry<bool> DaySwing, WaterTooltip, GasTooltip;
+        internal static ConfigEntry<string> HabModel, BeltDose, FieldFactor, ShieldIds;
+        internal static ConfigEntry<double> ShieldPeople, SpaceGcr, SolarStorms, CloudMinSurfaceAtm, SpinMaxGravity;
+        internal static ConfigEntry<bool> HabTooltip;
         internal static ConfigEntry<string> SolarDays, ReleaseMt;
         internal static IEnumerable<double> ReleaseAmounts()
         {
@@ -199,8 +202,26 @@ namespace RealisticClimate
                 "Write each body's temperature (this mod's and the game's) to the BepInEx log after loading and whenever it " +
                 "moves by more than LogChangeK.");
             LogChangeK = Config.Bind("Debug", "LogChangeK", 5.0, "See LogTemperatures.");
-            Config.SettingChanged += (s, e) => { Climate.Reload(); Climate.ReloadSwing(); Phases.Apply(); };
+            HabModel = Config.Bind("Habitability", "Model", "Realistic",
+                "Realistic: habitability (and so supply use) comes from gravity, radiation dose (shielded by the air column), the gear " +
+                "needed to work outside, and how confined the housing is; each colony is scored by its own mix of housing and " +
+                "magnetic-shield coverage. Game: the game's six-curve score. Needs [Climate] Model = Realistic.");
+            BeltDose = Config.Bind("Habitability", "BeltDoseSvPerDay", "Io:36, Europa:5.4, Ganymede:0.08, Callisto:0.0001",
+                "Giant-planet radiation belt dose on the bare surface, Sv per day (Ringwald and others). Stations near these bodies get it too.");
+            FieldFactor = Config.Bind("Habitability", "MagneticFieldFactor", "Earth:0.5",
+                "Bodies with their own magnetic field: cosmic-ray dose multiplier. Stations near them are also shielded.");
+            ShieldIds = Config.Bind("Habitability", "ShieldFacilities",
+                "build_hab_settlement_shield, build_hab_deployed_shield, module_hab_deployable_shield, build_terraform_magnet, build_terraform_space_magnet",
+                "Facility ids that count as one magnetic shield per working unit (the old magnetosphere generators included).");
+            ShieldPeople = Config.Bind("Habitability", "ShieldPeople", 500.0, "People one magnetic shield covers.");
+            SpaceGcr = Config.Bind("Habitability", "SpaceCosmicRaysMSv", 660.0, "Cosmic-ray dose in open space, mSv per year (Curiosity cruise: 670).");
+            SolarStorms = Config.Bind("Habitability", "SolarStormsMSvAt1AU", 100.0, "Average solar-storm dose unshielded at 1 AU, mSv per year (falls with 1/d^2).");
+            CloudMinSurfaceAtm = Config.Bind("Habitability", "CloudCityMinSurfaceAtm", 1.5, "Below this surface pressure no cloud-city band exists.");
+            SpinMaxGravity = Config.Bind("Habitability", "SpinHabitatMaxGravity", 0.5, "Spin habitats are offered where surface gravity is below this (m/s2).");
+            HabTooltip = Config.Bind("Habitability", "Tooltip", true, "Habitability tooltip: LIVING HERE section with every housing option and the recommended one.");
+            Config.SettingChanged += (s, e) => { Climate.Reload(); Climate.ReloadSwing(); Climate.ReloadHab(); Phases.Apply(); };
             Climate.Reload();
+            Climate.ReloadHab();
             Climate.ReloadSwing();
 
             int ok = 0;
@@ -240,7 +261,8 @@ namespace RealisticClimate
                 ok++;
             }
             catch (Exception e) { Log.LogError("Pressure tooltip hook failed: " + e); }
-            Log.LogInfo("Realistic Climate 1.2.6: " + ok + "/5 hooks; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Climate.PatchHab(h, ref ok);
+            Log.LogInfo("Realistic Climate 1.3.0: " + ok + "/10 hooks; habitability " + HabModel.Value + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);
@@ -388,6 +410,7 @@ namespace RealisticClimate
         {
             if (!Plugin.Realistic || __instance == null || objectInfo == null || IsSun(objectInfo)) return;
             Phases.Apply();
+            RememberOwner(__instance, objectInfo);
             try { Apply(__instance, objectInfo, __state); }
             catch (Exception e)
             {

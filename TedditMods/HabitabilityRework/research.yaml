@@ -1,0 +1,127 @@
+enabled: true
+
+# Habitability Rework techs. Realistic Climate (1.3.0+, [Habitability] Model = Realistic) reads these ids.
+
+research_hab_settlement_shield:
+  name: Settlement Magnetic Shields
+  description: Superconducting coil rings around a settlement deflect solar storms and belt particles from homes and work sites. One shield covers about 500 people.
+  iconRef: build_terraform_magnet
+  researchType: Physics
+  researchSubType: SubBranch_Electromagnetism
+  isLocked: false
+  isLockedForUI: false
+  workHourToComplete: 2160000
+  stage: 0
+  subStage: -1
+  showInTree: false
+  newViewResearchTreeParent: research_electromag_1
+  requirementsResearch:
+    - research_electromag_1
+    - research_lifesup_9
+  unlocks:
+    - action: UnlockFacility
+      id: build_hab_settlement_shield
+
+research_hab_deployable_shield:
+  name: Deployable Magnetic Shields
+  description: Self-contained room-temperature superconducting shields, built in any construction yard and flown in uncrewed. They open worlds whose radiation kills crews within a month.
+  iconRef: build_terraform_space_magnet
+  researchType: Physics
+  researchSubType: SubBranch_Electromagnetism
+  isLocked: false
+  isLockedForUI: false
+  workHourToComplete: 3000000
+  stage: 0
+  subStage: -1
+  showInTree: false
+  newViewResearchTreeParent: research_hab_settlement_shield
+  requirementsResearch:
+    - research_hab_settlement_shield
+    - research_mat_superconductor2
+  unlocks:
+    - action: UnlockFacility
+      id: module_hab_deployable_shield
+    - action: UnlockFacility
+      id: build_hab_deployed_shield
+
+research_hab_lavatube:
+  name: Lava-Tube Cities
+  description: Sealed and pressurised lava tubes house a thousand people under tens of metres of rock, with room enough that life without a sky is bearable.
+  iconRef: build_Underground_Habitat
+  researchType: Biotech
+  researchSubType: SubBranch_Colonization
+  isLocked: false
+  isLockedForUI: false
+  workHourToComplete: 3000000
+  stage: 0
+  subStage: -1
+  showInTree: false
+  newViewResearchTreeParent: research_lifesup_10
+  requirementsResearch:
+    - research_lifesup_10
+    - research_lifesup_12
+  unlocks:
+    - action: UnlockFacility
+      id: build_hab_lavatube
+
+research_hab_gravdrug_1:
+  name: Gravity Countermeasures I
+  description: Bone and muscle drugs plus exercise regimes. Low or high gravity affects people as if it were 0.2 g closer to Earth's.
+  iconRef: build_space_0gcolony
+  researchType: Biotech
+  researchSubType: SubBranch_Biotech
+  isLocked: false
+  isLockedForUI: false
+  workHourToComplete: 2160000
+  stage: 0
+  subStage: -1
+  showInTree: false
+  newViewResearchTreeParent: research_biotech_4
+  requirementsResearch:
+    - research_biotech_4
+  unlocks: []
+
+research_hab_gravdrug_2:
+  name: Gravity Countermeasures II
+  description: Gene therapies that adapt bone, muscle and circulation. Gravity affects people as if it were another 0.2 g closer to Earth's.
+  iconRef: build_space_0gdome
+  researchType: Biotech
+  researchSubType: SubBranch_Biotech
+  isLocked: false
+  isLockedForUI: false
+  workHourToComplete: 3600000
+  stage: 0
+  subStage: -1
+  showInTree: false
+  newViewResearchTreeParent: research_hab_gravdrug_1
+  requirementsResearch:
+    - research_hab_gravdrug_1
+    - research_biotech_5
+  unlocks: []
+
+research_hab_aerostat:
+  name: Aerostat Habitation
+  description: Breathable air is a lifting gas in a CO2 atmosphere. Kilometre-wide cloud cities float where the air is near 1 bar and 0 to 40 C, housing a thousand people each.
+  iconRef: build_habitatdome
+  researchType: Biotech
+  researchSubType: SubBranch_Colonization
+  isLocked: false
+  isLockedForUI: false
+  workHourToComplete: 3600000
+  stage: 0
+  subStage: -1
+  showInTree: false
+  newViewResearchTreeParent: research_lifesup_6
+  requirementsResearch:
+    - research_mat_upgr2
+    - research_lifesup_6
+  unlocks:
+    - action: UnlockFacility
+      id: build_hab_cloudcity
+
+# The planet-wide magnetosphere generators are retired: shields protect settlements instead.
+# Generators already built keep working and count as settlement shields.
+research_terraforming_magnet1:
+  isLockedForUI: true
+  replaceUnlocks: true
+  unlocks: []

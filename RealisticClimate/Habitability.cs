@@ -1,0 +1,653 @@
+// Realistic Climate: habitability (1.3.0, [Habitability] Model = Realistic).
+// Replaces the game's six-curve habitability score with one built from what living there does to people:
+//   score = 100 - gravity - radiation indoors - 0.5 x gear needed outdoors - 0.25 x radiation outdoors - confinement
+// Radiation: cosmic rays (shielded by the air column, g/cm2 = P / g), solar storms (1/d^2), giant-planet belts.
+// The score still drives the game's supply curve (TerraformationConfig.habitability.supplyConsumptionModifierFromHabitability).
+// * HabitabilityParametersNew.get_Result: a body's score for a plain surface habitat, no shield (stations: station score).
+// * ObjectInfoData.GetSupplyDemandPerDay: each colony's own mix of housing (surface, underground, lava tube, cloud city,
+//   spin habitat, station) and magnetic-shield coverage (one shield covers ShieldPeople people).
+// * Habitability tooltip: outdoor dose and gear, every housing option with its score and supply use, the recommended one.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using HarmonyLib;
+using Data;
+using Data.ScriptableObject.Terraformation;
+using Game;
+using Game.Info;
+using Game.ObjectInfoDataScripts;
+using Game.CompanyScripts;
+using Game.UI.Windows.Elements.PlanMissionElements;
+using Game.UI.Windows.Elements.ObjectInfoElements;
+using Manager;
+using ScriptableObjectScripts;
+using UnityEngine;
+
+namespace RealisticClimate
+{
+    static partial class Climate
+    {
+        internal enum Housing { Surface, Underground, LavaTube, Cloud, Spin, Station }
+        static readonly string[] HousingName = { "Surface habitat", "Underground habitat", "Lava-tube city", "Cloud city", "Spin habitat", "Station" };
+        static readonly double[] Confinement = { 0, 15, 8, 15, 0, 25 };
+
+        // new content ids (Habitability Rework data mod); absent ids simply never match
+        internal const string ResLavaTube = "research_hab_lavatube", ResCloud = "research_hab_aerostat", ResShield = "research_hab_settlement_shield",
+            ResDeployable = "research_hab_deployable_shield", ResDrug1 = "research_hab_gravdrug_1", ResDrug2 = "research_hab_gravdrug_2",
+            ResUnderground = "research_lifesup_10", ResSpinStations = "research_station_rotating", ResOldMagnet = "research_terraforming_magnet1";
+        internal const string FacLavaTube = "build_hab_lavatube", FacCloud = "build_hab_cloudcity";
+
+        static AccessTools.FieldRef<ObjectInfoData, ObjectInfo> oidObject;
+        static AccessTools.FieldRef<ObjectInfoData, List<Facility>> oidFacilities;
+        static AccessTools.FieldRef<ResearchManager, List<ResearchDefinition>> rmCompleted;
+        static System.Reflection.FieldInfo habTipField;
+
+        static readonly Dictionary<TerraformationConfig.HabitabilityParametersNew, ObjectInfo> hpOwner = new Dictionary<TerraformationConfig.HabitabilityParametersNew, ObjectInfo>();
+        static readonly Dictionary<TerraformationConfig.HabitabilityParametersNew, KeyValuePair<float, double>> bodyScore = new Dictionary<TerraformationConfig.HabitabilityParametersNew, KeyValuePair<float, double>>();
+        static readonly Dictionary<Company, KeyValuePair<float, HashSet<string>>> research = new Dictionary<Company, KeyValuePair<float, HashSet<string>>>();
+        static readonly Dictionary<ObjectInfo, string> colonyNote = new Dictionary<ObjectInfo, string>();
+        static readonly Dictionary<ObjectInfo, double> habLogged = new Dictionary<ObjectInfo, double>();
+        static Dictionary<string, double> belts = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        static Dictionary<string, double> fields = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        static HashSet<string> shieldIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<ObjectInfoData, KeyValuePair<float, double>> colonyMult = new Dictionary<ObjectInfoData, KeyValuePair<float, double>>();
+        static int habErrors;
+        static bool inResult;
+
+        internal static bool HabOn { get { return Plugin.Realistic && string.Equals(Plugin.HabModel.Value, "Realistic", StringComparison.OrdinalIgnoreCase); } }
+
+        internal static void ReloadHab()
+        {
+            belts = NameMap(Plugin.BeltDose);
+            fields = NameMap(Plugin.FieldFactor);
+            shieldIds = new HashSet<string>((Plugin.ShieldIds.Value ?? "").Split(',').Select(s => s.Trim()).Where(s => s.Length > 0), StringComparer.OrdinalIgnoreCase);
+            bodyScore.Clear(); research.Clear(); colonyNote.Clear(); colonyMult.Clear(); cloudWarned.Clear();
+        }
+
+        internal static void PatchHab(Harmony h, ref int ok)
+        {
+            try
+            {
+                oidObject = AccessTools.FieldRefAccess<ObjectInfoData, ObjectInfo>("objectInfo");
+                oidFacilities = AccessTools.FieldRefAccess<ObjectInfoData, List<Facility>>("listFacility");
+                rmCompleted = AccessTools.FieldRefAccess<ResearchManager, List<ResearchDefinition>>("completedResearch");
+                habTipField = AccessTools.Field(typeof(UIBasicInfoHabitabilityParameters), "habitabilityTooltip");
+            }
+            catch (Exception e) { Plugin.Log.LogError("habitability field access failed: " + e); return; }
+            try
+            {
+                h.Patch(AccessTools.PropertyGetter(typeof(TerraformationConfig.HabitabilityParametersNew), "Result"),
+                    postfix: new HarmonyMethod(typeof(Climate), "ResultPostfix"));
+                ok++;
+            }
+            catch (Exception e) { Plugin.Log.LogError("habitability score hook failed: " + e); }
+            try
+            {
+                h.Patch(AccessTools.Method(typeof(ObjectInfoData), "GetSupplyDemandPerDay"), postfix: new HarmonyMethod(typeof(Climate), "SupplyPostfix"));
+                ok++;
+            }
+            catch (Exception e) { Plugin.Log.LogError("habitability supply hook failed: " + e); }
+            try
+            {
+                var m = AccessTools.Method(typeof(UIBasicInfoHabitabilityParameters), "FillInfo");
+                h.Patch(m, prefix: new HarmonyMethod(typeof(Climate), "HabTipPrefix"), postfix: new HarmonyMethod(typeof(Climate), "HabTipPostfix"));
+                ok++;
+            }
+            catch (Exception e) { Plugin.Log.LogError("habitability tooltip hook failed: " + e); }
+            try
+            {
+                h.Patch(AccessTools.Method(typeof(CanBuildParameter), "CanBuildCheckHabitabilityParametersAndPlanetCharacteristic"),
+                    prefix: new HarmonyMethod(typeof(Climate), "GatePrefix"));
+                ok++;
+            }
+            catch (Exception e) { Plugin.Log.LogError("habitability build-gate hook failed: " + e); }
+            try
+            {
+                pmTarget = AccessTools.Field(typeof(PMMissionParameter), "target");
+                pmCargo = AccessTools.Field(typeof(PMMissionParameter), "cargoAll");
+                pmCrewReason = AccessTools.Field(typeof(PMMissionParameter), "checkHabitabilityReasonCantLaunchWithCrew");
+                h.Patch(AccessTools.Method(typeof(PMMissionParameter), "CheckCanLaunchHabitabilityParametersAndPlanetCharacteristic"),
+                    postfix: new HarmonyMethod(typeof(Climate), "LandingPostfix"));
+                ok++;
+            }
+            catch (Exception e) { Plugin.Log.LogError("habitability landing hook failed: " + e); }
+        }
+
+        static System.Reflection.FieldInfo pmTarget, pmCargo, pmCrewReason;
+        static readonly HashSet<ObjectInfo> landLogged = new HashSet<ObjectInfo>();
+
+        internal static double CountShields(ObjectInfoData d, ObjectInfo o)
+        {
+            double n = 0;
+            var facs = d != null ? oidFacilities(d) : null;
+            if (facs != null) foreach (var f in facs) if (f != null && f.facilityDescriptor != null && shieldIds.Contains(f.facilityDescriptor.ID ?? "")) n += f.Enabled;
+            if (d != null && o != null && !IsStation(o) && ObjectInfoManager.Instance != null)
+                try
+                {
+                    foreach (var od in ObjectInfoManager.Instance.allObjectInfos)
+                        if (od != null && od.objectTypes == EObjectTypes.Orbit && od.ParentObjectInfo == o && !IsStation(od))
+                        {
+                            var data = od.GetObjectInfoData(d.company);
+                            var of = data != null ? oidFacilities(data) : null;
+                            if (of != null) foreach (var f in of) if (f != null && f.facilityDescriptor != null && shieldIds.Contains(f.facilityDescriptor.ID ?? "")) n += f.Enabled;
+                        }
+                }
+                catch { }
+            return n;
+        }
+
+        // Build gates for housing: the radiation window (underground only where it is bad, surface only where it is mild) is
+        // replaced by "outdoor work must not be lethal" (with the colony's own shields); 0g habitats up to SpinMaxGravity;
+        // cloud cities only where a floating band exists. Other limits (gravity, pressure) stay the game's.
+        static bool GatePrefix(CanBuildParameter __instance, ObjectInfoData __0, Data.ScriptableObject.FacilityBaseDescriptor __1, ref bool __result)
+        {
+            if (!HabOn || __0 == null || __1 == null || oidObject == null) return true;
+            try
+            {
+                string id = __1.ID ?? "";
+                bool housing = (int)__1.specialAbilityFacilityNew == 8 || id == FacLavaTube || id == FacCloud;
+                if (!housing) return true;
+                var o = __0.ObjectInfo;
+                if (o == null || IsStation(o) || o.objectTypes == EObjectTypes.Orbit) return true;
+                var hp = o.HabitabilityParameters;
+                var e = EnvOf(o, hp);
+                bool zeroG = id.StartsWith("build_space_0g", StringComparison.Ordinal);
+                bool ok = true;
+                if (id == FacCloud) ok = e.cloudOk;
+                else
+                {
+                    var tp = __instance.terraformParameterCanBuild;
+                    if (tp != null && tp.list != null)
+                        foreach (var one in tp.list)
+                        {
+                            int param = Convert.ToInt32(one.terraformParameterSettingsCanBuild);
+                            if (param == 5 || (param == 3 && zeroG)) continue;
+                            if (Convert.ToInt32(one.Check(o, __1)) != 0) { ok = false; break; }
+                        }
+                    if (zeroG && !(hp.gravity < Plugin.SpinMaxGravity.Value)) ok = false;
+                    if (id == FacLavaTube && (hp.gravity < 0.08 || hp.pressure > 30)) ok = false;
+                    Housing kind = id == "build_habitatunder" ? Housing.Underground : id == FacLavaTube ? Housing.LavaTube : zeroG ? Housing.Spin : Housing.Surface;
+                    if (ok && ScoreOf(e, kind, CountShields(__0, o) > 0, Done(__0.company)).blocked) ok = false;
+                }
+                __result = ok;
+                return false;
+            }
+            catch (Exception ex) { if (habErrors++ < 5) Plugin.Log.LogWarning("habitability build gate left to the game: " + ex); return true; }
+        }
+
+        // Crews cannot land where outdoor work is lethal, until a magnetic shield is on the surface.
+        static void LandingPostfix(PMMissionParameter __instance, bool __0, ref bool __result)
+        {
+            if (!HabOn || !__result || __0 || __instance == null || pmTarget == null || pmCargo == null) return;
+            try
+            {
+                var target = pmTarget.GetValue(__instance) as ObjectInfo;
+                if (target == null || IsStation(target) || target.objectTypes == EObjectTypes.Orbit || IsSun(target)) return;
+                var cargo = pmCargo.GetValue(__instance) as CargoAll;
+                if (cargo == null || cargo.HowMuchCrew() <= 0) return;
+                var player = Player();
+                var d = player != null ? target.GetObjectInfoData(player) : null;
+                var e = EnvOf(target, target.HabitabilityParameters);
+                var done = Done(player);
+                bool shielded = CountShields(d, target) > 0;
+                bool livable = !ScoreOf(e, Housing.Surface, shielded, done).blocked || (done.Contains(ResCloud) && e.cloudOk);
+                if (livable) return;
+                if (pmCrewReason != null) pmCrewReason.SetValue(__instance, true);
+                __result = false;
+                if (landLogged.Add(target)) Plugin.Log.LogInfo("habitability: crewed landing on " + SafeName(target) + " blocked (outdoor work lethal; ship a magnetic shield first)");
+            }
+            catch (Exception ex) { if (habErrors++ < 5) Plugin.Log.LogWarning("habitability landing check skipped: " + ex); }
+        }
+
+        // RC's temperature Postfix tells us which body owns which parameters.
+        internal static void RememberOwner(TerraformationConfig.HabitabilityParametersNew hp, ObjectInfo o)
+        {
+            if (hp != null && o != null && ReferenceEquals(hp, o.baseHabitabilityParameters))
+            {
+                hpOwner[hp] = o;
+                if (HabOn) CloudCheck(o, hp);
+            }
+        }
+
+        // ---------- cloud cities: checked with the game's monthly climate update ----------
+        static readonly Dictionary<ObjectInfo, DateTime> cloudWarned = new Dictionary<ObjectInfo, DateTime>();
+        static NotificationData cloudNote;
+        static System.Reflection.FieldInfo noteText;
+
+        static void CloudCheck(ObjectInfo o, TerraformationConfig.HabitabilityParametersNew hp)
+        {
+            try
+            {
+                var player = Player();
+                var d = player != null ? o.GetObjectInfoData(player) : null;
+                var facs = d != null && oidFacilities != null ? oidFacilities(d) : null;
+                if (facs == null) return;
+                long n = 0;
+                foreach (var f in facs) if (f != null && f.facilityDescriptor != null && f.facilityDescriptor.ID == FacCloud) n += Math.Max(f.Quantity, f.Enabled);
+                if (n <= 0) return;
+                var e = EnvOf(o, hp);
+                if (e.cloudOk) return;
+                DateTime now = MonoBehaviourSingleton<TimeController>.Instance.CurrentTime, last;
+                if (cloudWarned.TryGetValue(o, out last) && (now - last).TotalDays < 25) return;
+                cloudWarned[o] = now;
+                string text = string.Format(CultureInfo.InvariantCulture,
+                    "{0} cloud {1} on {2} no longer viable: no layer near 1 bar and 0-40 C is left above the ground (surface {3:0.##} atm, {4:0} C). " +
+                    "Their residents now live as if on the surface, so supply use is up. Replace them with surface or underground housing.",
+                    n, n == 1 ? "city is" : "cities are", SafeName(o), e.P, e.Tmean);
+                Plugin.Log.LogWarning("habitability: " + text);
+                var nm = MonoBehaviourSingleton<NotificationManager>.Instance;
+                if (nm == null) return;
+                if (cloudNote == null)
+                {
+                    var src = nm.GetNotification((ENotificationActionAfterClick)30); // the life-support warning: its icon and sound
+                    if (src == null) return;
+                    cloudNote = UnityEngine.Object.Instantiate(src);
+                    noteText = AccessTools.Field(typeof(NotificationData), "notification");
+                }
+                if (noteText != null) noteText.SetValue(cloudNote, text.Replace("{", "(").Replace("}", ")"));
+                cloudNote.addExtraText = false;
+                nm.ShowNotification(cloudNote, player, o, null, new object[] { SafeName(o) });
+            }
+            catch (Exception ex) { if (habErrors++ < 5) Plugin.Log.LogWarning("cloud city check skipped: " + ex); }
+        }
+
+        // ---------- environment ----------
+        internal struct Env
+        {
+            public double P, g, X, O2, CO2, Tmin, Tmax, Tmean, gcr, spe, belt, d;
+            public bool station, cloudOk; public double cloudP;
+        }
+
+        static bool IsStation(ObjectInfo o)
+        {
+            try { return o.SpaceStationConstructionFacility || o.InterstellarConstructionFacilityOrSpaceStationConstructionFacility; } catch { return false; }
+        }
+
+        static ObjectInfo HostBody(ObjectInfo o)
+        {
+            var p = o;
+            for (int i = 0; i < 6 && p != null && (p.objectTypes == EObjectTypes.Orbit || IsStation(p)); i++) p = p.ParentObjectInfo;
+            return p;
+        }
+
+        static double Lookup(Dictionary<string, double> map, ObjectInfo o, double dflt)
+        {
+            if (o == null) return dflt;
+            foreach (var kv in map) if (Matches(o, kv.Key)) return kv.Value;
+            return dflt;
+        }
+
+        // Cosmic-ray dose (mSv/yr) on a surface under X g/cm2 of air: Luna 450, real Mars (18) 230, 250 -> 40, Earth (1030) 0.8
+        static readonly double[,] GcrKeys = { { 0, 450 }, { 18, 230 }, { 250, 40 }, { 1030, 0.8 } };
+        static double Gcr(double X)
+        {
+            if (!(X > 0)) return GcrKeys[0, 1];
+            int n = GcrKeys.GetLength(0);
+            for (int i = 1; i < n; i++)
+                if (X <= GcrKeys[i, 0])
+                {
+                    double t = (X - GcrKeys[i - 1, 0]) / (GcrKeys[i, 0] - GcrKeys[i - 1, 0]);
+                    return Math.Exp(Math.Log(GcrKeys[i - 1, 1]) + t * (Math.Log(GcrKeys[i, 1]) - Math.Log(GcrKeys[i - 1, 1])));
+                }
+            double slope = (Math.Log(GcrKeys[n - 1, 1]) - Math.Log(GcrKeys[n - 2, 1])) / (GcrKeys[n - 1, 0] - GcrKeys[n - 2, 0]);
+            return Math.Max(0.01, Math.Exp(Math.Log(GcrKeys[n - 1, 1]) + slope * (X - GcrKeys[n - 1, 0])));
+        }
+
+        static Env EnvOf(ObjectInfo o, TerraformationConfig.HabitabilityParametersNew hp)
+        {
+            var e = new Env();
+            e.station = IsStation(o);
+            var body = e.station ? HostBody(o) : o;
+            double d = 1;
+            try { d = o.DistanceToSunInAU; if (!(d > 0.05) && body != null) d = body.DistanceToSunInAU; } catch { }
+            e.d = d > 0.05 ? d : 1;
+            double field = Lookup(fields, body, 1);
+            double beltSvDay = Lookup(belts, body, 0);
+            if (e.station)
+            {
+                // open space: the whole sky; near a magnetised planet its field and shadow help a lot (ISS ~150 mSv/yr inside)
+                bool nearField = field < 1;
+                e.gcr = Plugin.SpaceGcr.Value * (nearField ? 0.3 : 1);
+                e.spe = Plugin.SolarStorms.Value / (e.d * e.d) * (nearField ? 0.1 : 1);
+                e.belt = beltSvDay * 365000;
+                e.Tmin = -150; e.Tmax = 120; e.Tmean = 20;
+                return e;
+            }
+            e.P = Math.Max(0, hp.pressure);
+            e.g = Math.Max(0.01, hp.gravity);
+            e.X = e.P * Atm / e.g / 10; // g/cm2
+            e.gcr = Gcr(e.X) * field;
+            e.spe = Plugin.SolarStorms.Value / (e.d * e.d) * Math.Exp(-e.X / 15);
+            e.belt = beltSvDay * 365000 * Math.Exp(-e.X / 3);
+            e.Tmean = hp.temperature;
+            try { e.Tmin = hp.MinTemperature; e.Tmax = hp.MaxTemperature; } catch { e.Tmin = e.Tmax = hp.temperature; }
+            // oxygen and CO2 partial pressures (kPa), the game's way
+            double atmMass = 0, molar = 0;
+            try { atmMass = o.CurrentAtmosphereMass; molar = o.CurrentAtmosphereMolarMass; } catch { }
+            if (atmMass > 0 && molar > 0 && e.P > 0)
+                foreach (var kv in GasRows(o))
+                {
+                    var info = kv.Key.TerraformationInfo;
+                    if (!(info.resourceMolarMass > 0)) continue;
+                    double kPa = kv.Value * molar / (atmMass * info.resourceMolarMass) * e.P * Atm / 1000;
+                    string id = ResId(kv.Key);
+                    if (id == "oxygen") e.O2 += kPa; else if (id == "co2") e.CO2 += kPa;
+                }
+            // cloud band: 0.3-1.5 atm and 0-40 C somewhere above the ground (dry adiabat T = Ts (P/Ps)^0.19)
+            double Ts = e.Tmean + 273.15, Ps = e.P;
+            if (Ps >= Plugin.CloudMinSurfaceAtm.Value && Ts > 313)
+            {
+                double pHot = Ps * Math.Pow(313 / Ts, 1 / 0.19), pCold = Ps * Math.Pow(273 / Ts, 1 / 0.19);
+                double lo = Math.Max(0.3, pCold), hi = Math.Min(Math.Min(1.5, Ps * 0.95), pHot);
+                if (hi >= lo) { e.cloudOk = true; e.cloudP = Math.Min(hi, Math.Max(lo, 0.8)); }
+            }
+            return e;
+        }
+
+        // ---------- penalties ----------
+        static readonly double[,] DoseKeys = { { 2.4, 0 }, { 20, 3 }, { 100, 10 }, { 250, 18 }, { 1000, 32 }, { 10000, 45 }, { 55000, 55 }, { 1e6, 100 } };
+        internal static double DosePen(double mSv)
+        {
+            if (!(mSv > DoseKeys[0, 0])) return 0;
+            int n = DoseKeys.GetLength(0);
+            for (int i = 1; i < n; i++)
+                if (mSv <= DoseKeys[i, 0])
+                {
+                    double t = (Math.Log(mSv) - Math.Log(DoseKeys[i - 1, 0])) / (Math.Log(DoseKeys[i, 0]) - Math.Log(DoseKeys[i - 1, 0]));
+                    return DoseKeys[i - 1, 1] + t * (DoseKeys[i, 1] - DoseKeys[i - 1, 1]);
+                }
+            return 100;
+        }
+
+        static readonly double[,] GravKeys = { { 0, 40 }, { 0.16, 30 }, { 0.38, 20 }, { 0.5, 12 }, { 0.67, 5 }, { 0.8, 0 }, { 1.2, 0 }, { 1.5, 10 }, { 2.5, 45 }, { 3, 100 } };
+        internal static double GravPen(double ratio)
+        {
+            if (ratio <= 0) return GravKeys[0, 1];
+            int n = GravKeys.GetLength(0);
+            for (int i = 1; i < n; i++)
+                if (ratio <= GravKeys[i, 0])
+                {
+                    double t = (ratio - GravKeys[i - 1, 0]) / (GravKeys[i, 0] - GravKeys[i - 1, 0]);
+                    return GravKeys[i - 1, 1] + t * (GravKeys[i, 1] - GravKeys[i - 1, 1]);
+                }
+            return 100;
+        }
+
+        // Gear needed to work outdoors: the worst single need wins.
+        internal static double Gear(Env e, out string why)
+        {
+            double kPa = e.P * Atm / 1000, g = 0; string w0 = "none";
+            Action<double, string> need = (v, w) => { if (v > g) { g = v; w0 = w; } };
+            if (kPa < 6.3) need(35, "full pressure suit");
+            else if (kPa < 15) need(25, "counterpressure suit");
+            else if (kPa < 35) need(20, "sealed oxygen mask");
+            else if (e.P > 30) need(100, "pressure too high to go outside");
+            else if (e.P > 3) need(10 + (e.P - 3) / 27 * 20, "mixed-gas breathing gear (narcosis)");
+            if (kPa >= 6.3)
+            {
+                if (e.O2 < 11) need(20, "sealed oxygen mask");
+                else if (e.O2 < 16) need(5, "loose oxygen mask");
+                else if (e.O2 > 50) need(20, "sealed mask (oxygen toxicity)");
+                if (e.CO2 >= 1) need(20, "sealed mask (CO2)");
+                else if (e.CO2 >= 0.5) need(5, "loose mask (CO2)");
+            }
+            if (e.Tmax > 100) { if (e.Tmin < 60) need(40, "work only at night (heat)"); else need(100, "too hot to go outside"); }
+            else if (e.Tmax > 80) need(35, "heavy cooling suit");
+            else if (e.Tmax > 45) need(25, "cooling suit");
+            else if (e.Tmax > 30) need(8, "cooling vest");
+            if (e.Tmin < -60) { if (e.P >= 0.1) need(30, "heated cold suit"); else need(8, "cold-weather gear"); }
+            else if (e.Tmin < 0) need(8, "cold-weather gear");
+            why = w0;
+            return g;
+        }
+
+        internal struct Score { public double s, indoor, outdoor, gear, grav; public bool blocked; public string why; }
+
+        // Score of one kind of housing here, with or without a magnetic shield.
+        internal static Score ScoreOf(Env e, Housing h, bool shield, HashSet<string> done)
+        {
+            var r = new Score();
+            double ratio = e.g / 9.80665;
+            if (h == Housing.Station) ratio = 0;
+            int drugs = (done.Contains(ResDrug1) ? 1 : 0) + (done.Contains(ResDrug2) ? 1 : 0);
+            double shift = Math.Min(Math.Abs(1 - ratio), 0.2 * drugs);
+            ratio += ratio < 1 ? shift : -shift;
+            bool spin = h == Housing.Spin || (h == Housing.Station && done.Contains(ResSpinStations));
+            r.grav = spin ? 0 : GravPen(ratio);
+
+            Env outdoor = e;
+            if (h == Housing.Cloud)
+            {
+                outdoor.X = e.cloudP * Atm / Math.Max(0.01, e.g) / 10;
+                outdoor.gcr = Gcr(outdoor.X) * (e.gcr / Math.Max(1e-9, Gcr(e.X)));
+                outdoor.spe = Plugin.SolarStorms.Value / (e.d * e.d) * Math.Exp(-outdoor.X / 15);
+            }
+            double[] wall = h == Housing.Underground || h == Housing.LavaTube ? new[] { 0.05, 0, 0 } : new[] { 0.7, 0.1, 0.02 };
+            double[] sh = shield ? new[] { 0.6, 0.05, 0.01 } : new[] { 1.0, 1, 1 };
+            r.indoor = outdoor.gcr * wall[0] * sh[0] + outdoor.spe * wall[1] * sh[1] + outdoor.belt * wall[2] * sh[2];
+            r.outdoor = outdoor.gcr * sh[0] + outdoor.spe * 0.5 * sh[1] + outdoor.belt * 0.5 * sh[2];
+            if (h == Housing.Station) { r.gear = 35; r.why = "full pressure suit"; }
+            else if (h == Housing.Cloud) { r.gear = 20; r.why = "sealed mask and acid-proof suit"; }
+            else r.gear = Gear(e, out r.why);
+            r.blocked = r.outdoor > 55000 || r.gear >= 100 || (h == Housing.Cloud && !e.cloudOk);
+            r.s = 100 - r.grav - DosePen(r.indoor) - 0.5 * r.gear - 0.25 * DosePen(r.outdoor) - Confinement[(int)h];
+            if (r.blocked) r.s = Math.Min(r.s, -50);
+            r.s = Math.Max(-100, Math.Min(100, r.s));
+            return r;
+        }
+
+        // ---------- research ----------
+        static readonly HashSet<string> NoResearch = new HashSet<string>();
+        internal static HashSet<string> Done(Company c)
+        {
+            if (c == null) return NoResearch;
+            KeyValuePair<float, HashSet<string>> hit;
+            if (research.TryGetValue(c, out hit) && Time.unscaledTime - hit.Key < 5f) return hit.Value;
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                var list = rmCompleted != null && c.ResearchManager != null ? rmCompleted(c.ResearchManager) : null;
+                if (list != null) foreach (var r in list) if (r != null) set.Add(r.ID);
+            }
+            catch { }
+            research[c] = new KeyValuePair<float, HashSet<string>>(Time.unscaledTime, set);
+            return set;
+        }
+
+        static Company Player()
+        {
+            try { return MonoBehaviourSingleton<GameManager>.Instance.Player; } catch { return null; }
+        }
+
+        // ---------- hooks ----------
+        static void ResultPostfix(TerraformationConfig.HabitabilityParametersNew __instance, ref double __result)
+        {
+            if (inResult || !HabOn || __instance == null) return;
+            ObjectInfo o;
+            if (!hpOwner.TryGetValue(__instance, out o) || o == null) return;
+            KeyValuePair<float, double> hit;
+            if (bodyScore.TryGetValue(__instance, out hit) && Time.unscaledTime - hit.Key < 1f) { __result = hit.Value; return; }
+            inResult = true;
+            try
+            {
+                var e = EnvOf(o, __instance);
+                var sc = ScoreOf(e, e.station ? Housing.Station : Housing.Surface, false, Done(Player()));
+                bodyScore[__instance] = new KeyValuePair<float, double>(Time.unscaledTime, sc.s);
+                __result = sc.s;
+                double last;
+                if (!habLogged.TryGetValue(o, out last) || Math.Abs(last - sc.s) >= 5)
+                {
+                    habLogged[o] = sc.s;
+                    Plugin.Log.LogInfo(string.Format(CultureInfo.InvariantCulture,
+                        "habitability {0}: {1:0} (game {2:0}) | gravity -{3:0}, indoor {4:0.#} mSv/yr, outdoor {5:0.#} mSv/yr, gear: {6}{7}",
+                        SafeName(o), sc.s, VanillaResult(__instance), sc.grav, sc.indoor, sc.outdoor, sc.why, sc.blocked ? " | LANDING BLOCKED" : ""));
+                }
+            }
+            catch (Exception ex) { if (habErrors++ < 5) Plugin.Log.LogWarning("habitability score for " + SafeName(o) + " left to the game: " + ex); }
+            finally { inResult = false; }
+        }
+
+        static double VanillaResult(TerraformationConfig.HabitabilityParametersNew hp)
+        {
+            bool was = inResult; inResult = true;
+            try { return hp.Result; } catch { return double.NaN; } finally { inResult = was; }
+        }
+
+        static Housing HousingOf(Facility f, bool station)
+        {
+            if (station) return Housing.Station;
+            string id = f.facilityDescriptor != null ? f.facilityDescriptor.ID ?? "" : "";
+            if (id == "build_habitatunder") return Housing.Underground;
+            if (id == FacLavaTube) return Housing.LavaTube;
+            if (id == FacCloud) return Housing.Cloud;
+            if (id.StartsWith("build_space_0g", StringComparison.Ordinal)) return Housing.Spin;
+            return Housing.Surface;
+        }
+
+        static AnimationCurve SupplyCurve() { return AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.supplyConsumptionModifierFromHabitability; }
+
+        internal struct Colony { public double pop, shields, coverage, mult, score; public double[] cap; }
+
+        internal static Colony ColonyOf(ObjectInfoData d, out Env e)
+        {
+            var o = oidObject(d);
+            var hp = o.HabitabilityParameters;
+            e = EnvOf(o, hp);
+            var c = new Colony { cap = new double[6] };
+            c.pop = Math.Max(0, d.GetPopulationHabitats().Item1);
+            c.shields = CountShields(d, o);
+            var facs = oidFacilities(d);
+            if (facs != null)
+                foreach (var f in facs)
+                    if (f != null && f.facilityDescriptor != null && (int)f.facilityDescriptor.specialAbilityFacilityNew == 8 && f.Enabled > 0)
+                        c.cap[(int)HousingOf(f, e.station)] += f.facilityDescriptor.specialAbilityParameter * f.Enabled;
+            if (c.cap[(int)Housing.Cloud] > 0 && !e.cloudOk) c.cap[(int)Housing.Cloud] = 0; // a cloud city with no band houses nobody
+            double total = c.cap.Sum();
+            c.coverage = c.pop > 0 ? Math.Min(1, c.shields * Plugin.ShieldPeople.Value / c.pop) : (c.shields > 0 ? 1 : 0);
+            var done = Done(d.company);
+            var curve = SupplyCurve();
+            double housed = Math.Min(c.pop, total), mult = 0, score = 0, weight = 0;
+            for (int i = 0; i < 6; i++)
+            {
+                double share = total > 0 ? housed * c.cap[i] / total : 0;
+                if (i == (int)(e.station ? Housing.Station : Housing.Surface)) share += c.pop - housed; // nobody housed: tents and landers
+                if (!(share > 0)) continue;
+                var a = ScoreOf(e, (Housing)i, true, done); var b = ScoreOf(e, (Housing)i, false, done);
+                mult += share * (c.coverage * curve.Evaluate((float)a.s) + (1 - c.coverage) * curve.Evaluate((float)b.s));
+                score += share * (c.coverage * a.s + (1 - c.coverage) * b.s);
+                weight += share;
+            }
+            c.mult = weight > 0 ? mult / weight : curve.Evaluate((float)ScoreOf(e, e.station ? Housing.Station : Housing.Surface, false, done).s);
+            c.score = weight > 0 ? score / weight : double.NaN;
+            return c;
+        }
+
+        static void SupplyPostfix(ObjectInfoData __instance, ref double __result)
+        {
+            if (!HabOn || __instance == null || !(__result > 0) || oidObject == null) return;
+            try
+            {
+                var o = oidObject(__instance);
+                if (o == null) return;
+                var hp = o.HabitabilityParameters;
+                if (hp == null) return;
+                float used = SupplyCurve().Evaluate((float)hp.Result); // what the game just used (our body score where we know the body)
+                if (!(used > 0)) return;
+                KeyValuePair<float, double> hit;
+                double mult;
+                if (colonyMult.TryGetValue(__instance, out hit) && Time.unscaledTime - hit.Key < 2f) mult = hit.Value;
+                else
+                {
+                    Env e;
+                    var c = ColonyOf(__instance, out e);
+                    mult = c.mult;
+                    if (colonyMult.Count > 2000) colonyMult.Clear();
+                    colonyMult[__instance] = new KeyValuePair<float, double>(Time.unscaledTime, mult);
+                    if (__instance.company == Player() && !double.IsNaN(c.score))
+                        colonyNote[o] = string.Format(CultureInfo.InvariantCulture, "Your colony: {0:0} (supply x{1:0.00}), {2:0} people, shields cover {3:0}%",
+                            c.score, c.mult, c.pop, c.coverage * 100);
+                }
+                if (!(mult > 0)) return;
+                __result = __result / used * mult;
+            }
+            catch (Exception ex) { if (habErrors++ < 5) Plugin.Log.LogWarning("habitability supply left to the game: " + ex); }
+        }
+
+        static void HabTipPrefix(ObjectInfo __0)
+        {
+            try { if (__0 != null) { var hp = __0.HabitabilityParameters; if (hp != null) hpOwner[hp] = __0; } } catch { }
+        }
+
+        const string HabTag = "<!--rchab-->";
+
+        static void HabTipPostfix(UIBasicInfoHabitabilityParameters __instance, ObjectInfo __0)
+        {
+            if (!HabOn || !Plugin.HabTooltip.Value || __instance == null || __0 == null || habTipField == null) return;
+            try
+            {
+                var tip = habTipField.GetValue(__instance) as ShowToolTip;
+                if (tip == null) return;
+                string cur = tip.CustomTextFromCode ?? "";
+                if (cur.Contains(HabTag)) return;
+                tip.CustomTextFromCode = cur + HabSection(__0);
+            }
+            catch (Exception ex) { if (habErrors++ < 5) Plugin.Log.LogWarning("habitability tooltip skipped: " + ex); }
+        }
+
+        static string Dose(double mSv)
+        {
+            return mSv >= 1000 ? F(mSv / 1000, mSv >= 10000 ? "0" : "0.0") + " Sv/yr" : F(mSv, mSv >= 10 ? "0" : "0.0") + " mSv/yr";
+        }
+
+        static string HabSection(ObjectInfo o)
+        {
+            var hp = o.HabitabilityParameters;
+            var e = EnvOf(o, hp);
+            var player = Player();
+            var done = Done(player);
+            var curve = SupplyCurve();
+            var sb = new StringBuilder(HabTag);
+            sb.Append("\n\n<size=14><font=\"Oxanium-Medium SDF\"><b><color=white>LIVING HERE</color></b></font></size>\n");
+            var outdoor = ScoreOf(e, e.station ? Housing.Station : Housing.Surface, false, done);
+            sb.Append("Outdoors: ").Append(Dose(outdoor.outdoor)).Append(" in a suit, gear: ").Append(outdoor.why);
+            if (!e.station) sb.Append(", gravity ").Append(F(e.g / 9.80665, "0.00")).Append(" g");
+            sb.Append('\n');
+            if (outdoor.outdoor > 55000) sb.Append("<color=#ff7a6b>Outdoor radiation is lethal within a month: crews cannot land without a magnetic shield.</color>\n");
+
+            var opts = new List<KeyValuePair<string, Score>>();
+            var locked = new List<string>();
+            Housing[] kinds = e.station ? new[] { Housing.Station } : new[] { Housing.Surface, Housing.Underground, Housing.LavaTube, Housing.Cloud, Housing.Spin };
+            bool shieldOk = done.Contains(ResShield) || done.Contains(ResDeployable) || done.Contains(ResOldMagnet);
+            foreach (var h in kinds)
+            {
+                string req = h == Housing.Underground ? ResUnderground : h == Housing.LavaTube ? ResLavaTube : h == Housing.Cloud ? ResCloud : null;
+                if (h == Housing.Cloud && !e.cloudOk) continue;
+                if (h == Housing.Spin && !(e.g < Plugin.SpinMaxGravity.Value)) continue;
+                if (req != null && !done.Contains(req)) { locked.Add(HousingName[(int)h]); continue; }
+                opts.Add(new KeyValuePair<string, Score>(HousingName[(int)h], ScoreOf(e, h, false, done)));
+                var withShield = ScoreOf(e, h, true, done);
+                if (withShield.s - opts[opts.Count - 1].Value.s >= 1)
+                {
+                    if (shieldOk) opts.Add(new KeyValuePair<string, Score>(HousingName[(int)h] + " + shield", withShield));
+                    else if (!locked.Contains("magnetic shield")) locked.Add("magnetic shield");
+                }
+            }
+            double best = opts.Count > 0 ? opts.Max(x => x.Value.s) : double.NaN;
+            foreach (var kv in opts.OrderByDescending(x => x.Value.s))
+            {
+                bool rec = kv.Value.s == best && !kv.Value.blocked;
+                sb.Append(rec ? "<color=#7fd67f>" : "").Append(kv.Key).Append(": ");
+                if (kv.Value.blocked) sb.Append("<color=#ff7a6b>not livable</color>");
+                else sb.Append(F(kv.Value.s, "0")).Append(" (supply x").Append(F(curve.Evaluate((float)kv.Value.s), "0.00")).Append(", indoors ").Append(Dose(kv.Value.indoor)).Append(')');
+                if (rec) sb.Append(" recommended</color>");
+                sb.Append('\n');
+            }
+            if (locked.Count > 0) sb.Append("<color=#999999>Needs research: ").Append(string.Join(", ", locked.ToArray())).Append("</color>\n");
+            string note;
+            if (colonyNote.TryGetValue(o, out note)) sb.Append(note).Append('\n');
+            return sb.ToString();
+        }
+    }
+}
