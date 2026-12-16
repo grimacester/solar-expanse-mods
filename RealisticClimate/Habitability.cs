@@ -113,6 +113,7 @@ namespace RealisticClimate
                 ok++;
             }
             catch (Exception e) { Plugin.Log.LogError("habitability landing hook failed: " + e); }
+            PatchLegacy(h, ref ok);
         }
 
         static System.Reflection.FieldInfo pmTarget, pmCargo, pmCrewReason;
@@ -209,7 +210,7 @@ namespace RealisticClimate
             if (hp != null && o != null && ReferenceEquals(hp, o.baseHabitabilityParameters))
             {
                 hpOwner[hp] = o;
-                if (HabOn) CloudCheck(o, hp);
+                if (HabOn) { CloudCheck(o, hp); LegacyPass(o); }
             }
         }
 

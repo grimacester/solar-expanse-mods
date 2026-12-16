@@ -61,7 +61,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.5.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.6.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -72,6 +72,7 @@ namespace RealisticClimate
         internal static ConfigEntry<bool> DaySwing, WaterTooltip, GasTooltip;
         internal static ConfigEntry<string> HabModel, BeltDose, FieldFactor, ShieldIds;
         internal static ConfigEntry<double> ShieldPeople, SpaceGcr, SolarStorms, FloatMinLift, FloatMaxTempC, SpinMaxGravity;
+        internal static ConfigEntry<bool> SwapOldMagnets;
         internal static ConfigEntry<bool> HabTooltip;
         internal static ConfigEntry<string> SolarDays, ReleaseMt;
         internal static IEnumerable<double> ReleaseAmounts()
@@ -219,6 +220,8 @@ namespace RealisticClimate
             FloatMinLift = Config.Bind("Habitability", "FloatingCityMinLift", 0.4,
                 "Floating cities need outside air at least this much denser (kg/m3) than their own 20 C breathable air at the same pressure. " +
                 "Titan ~3.6, Venus at 1 bar ~0.5, Earth ~0.");
+            SwapOldMagnets = Config.Bind("Habitability", "SwapOldMagnetosphereGenerators", true,
+                "Planet-wide magnetosphere generators already built (later start epochs, old saves) become Settlement Magnetic Shields, one for one.");
             FloatMaxTempC = Config.Bind("Habitability", "FloatingCityMaxTempC", 50.0, "Floating cities cannot sit in air hotter than this (cooling a kilometre-wide hull).");
             SpinMaxGravity = Config.Bind("Habitability", "SpinHabitatMaxGravity", 0.5, "Spin habitats are offered where surface gravity is below this (m/s2).");
             HabTooltip = Config.Bind("Habitability", "Tooltip", true, "Habitability tooltip: LIVING HERE section with every housing option and the recommended one.");
@@ -265,7 +268,7 @@ namespace RealisticClimate
             }
             catch (Exception e) { Log.LogError("Pressure tooltip hook failed: " + e); }
             Climate.PatchHab(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.5.1: " + ok + "/10 hooks; habitability " + HabModel.Value + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.6.0: " + ok + "/11 hooks; habitability " + HabModel.Value + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);
