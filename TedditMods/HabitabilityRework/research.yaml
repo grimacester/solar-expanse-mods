@@ -22,8 +22,6 @@ research_hab_deployable_shield:
     - action: UnlockFacility
       id: module_hab_deployable_shield
     - action: UnlockFacility
-      id: build_hab_deployed_shield
-    - action: UnlockFacility
       id: build_hab_station_shield
 
 research_hab_lavatube:

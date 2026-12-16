@@ -30,7 +30,7 @@ build_hab_deployed_shield:
   possiblePlacement: Surface
   iconRef: build_terraform_space_magnet
   name: Deployed Magnetic Shield
-  description: A self-contained magnetic shield, set up from a Deployable Magnetic Shield. Covers about 500 people. Needs 10 energy and no crew.
+  description: Older version of the deployable shield (no longer unlocked). Still counts as a shield where already built.
   maintenanceCostPerDay: 10
   energyConsumption: 10
   needWorkersToWork: 0
@@ -50,16 +50,16 @@ build_hab_deployed_shield:
 
 module_hab_deployable_shield:
   facilityType: Module
-  possiblePlacement: Both
+  possiblePlacement: Surface, Orbit
   iconRef: build_terraform_space_magnet
   name: Deployable Magnetic Shield
-  description: A packed magnetic shield. Build it in any construction yard on a planet or station, fly it in uncrewed, and it sets itself up on arrival. Covers about 500 people. Needs 10 energy (one RTG).
+  description: A self-contained magnetic shield module, like an RTG or construction equipment. It works wherever it sits, on a surface or in orbit, and covers about 500 people. Load it as cargo and fly it to another body whenever it is needed elsewhere. Needs 10 energy, about one RTG.
   maintenanceCostPerDay: 10
-  energyConsumption: 0
+  energyConsumption: 10
   needWorkersToWork: 0
   isLocked: true
   sortingShop: 61
-  specialAbility: InstallationModule
+  specialAbility: None
   specialAbilityParameter: 0
   timeToBuildInDays: 120
   constructionEquipmentCountIsRequired: true
@@ -76,7 +76,6 @@ module_hab_deployable_shield:
   typeSubObjectInfo: None
   isLockedCreate: false
   isSpaceConstructionOnOrbit: false
-  facilityOrModuleToInstall: build_hab_deployed_shield
 
 build_hab_lavatube:
   facilityType: Habitation
