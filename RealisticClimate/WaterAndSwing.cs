@@ -58,7 +58,7 @@ namespace RealisticClimate
             catch (Exception e) { if (tipErrors++ < 3) Plugin.Log.LogWarning("water tooltip skipped: " + e); }
         }
 
-        const string SectionTag = "<!--rcwater-->";
+        const string SectionTag = "<link=\"rcwater\"></link>";
 
         static string WaterSection(ObjectInfo o)
         {

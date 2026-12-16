@@ -34,7 +34,7 @@ namespace RealisticClimate
         static readonly double[] Confinement = { 0, 15, 8, 15, 0, 25 };
 
         // new content ids (Habitability Rework data mod); absent ids simply never match
-        internal const string ResLavaTube = "research_hab_lavatube", ResCloud = "research_hab_aerostat", ResShield = "research_hab_settlement_shield",
+        internal const string ResLavaTube = "research_hab_lavatube", ResCloud = "research_hab_aerostat", ResShield = "research_terraforming_magnet1",
             ResDeployable = "research_hab_deployable_shield", ResDrug1 = "research_hab_gravdrug_1", ResDrug2 = "research_hab_gravdrug_2",
             ResUnderground = "research_lifesup_10", ResSpinStations = "research_station_rotating", ResOldMagnet = "research_terraforming_magnet1";
         internal const string FacLavaTube = "build_hab_lavatube", FacCloud = "build_hab_cloudcity";
@@ -147,6 +147,7 @@ namespace RealisticClimate
             try
             {
                 string id = __1.ID ?? "";
+                if (id == "build_terraform_magnet" || id == "build_terraform_space_magnet") { __result = false; return false; }
                 bool housing = (int)__1.specialAbilityFacilityNew == 8 || id == FacLavaTube || id == FacCloud;
                 if (!housing) return true;
                 var o = __0.ObjectInfo;
@@ -376,30 +377,48 @@ namespace RealisticClimate
         }
 
         // Gear needed to work outdoors: the worst single need wins.
-        internal static double Gear(Env e, out string why)
+        // Gear needed to work outdoors, by need: 0 pressure, 1 air (O2/CO2), 2 temperature.
+        internal static double GearPart(Env e, int part, out string why)
         {
             double kPa = e.P * Atm / 1000, g = 0; string w0 = "none";
             Action<double, string> need = (v, w) => { if (v > g) { g = v; w0 = w; } };
-            if (kPa < 6.3) need(35, "full pressure suit");
-            else if (kPa < 15) need(25, "counterpressure suit");
-            else if (kPa < 35) need(20, "sealed oxygen mask");
-            else if (e.P > 30) need(100, "pressure too high to go outside");
-            else if (e.P > 3) need(10 + (e.P - 3) / 27 * 20, "mixed-gas breathing gear (narcosis)");
-            if (kPa >= 6.3)
+            if (part == 0)
             {
-                if (e.O2 < 11) need(20, "sealed oxygen mask");
-                else if (e.O2 < 16) need(5, "loose oxygen mask");
-                else if (e.O2 > 50) need(20, "sealed mask (oxygen toxicity)");
-                if (e.CO2 >= 1) need(20, "sealed mask (CO2)");
-                else if (e.CO2 >= 0.5) need(5, "loose mask (CO2)");
+                if (kPa < 6.3) need(35, "full pressure suit");
+                else if (kPa < 15) need(25, "counterpressure suit");
+                else if (kPa < 35) need(20, "sealed oxygen mask");
+                else if (e.P > 30) need(100, "pressure too high to go outside");
+                else if (e.P > 3) need(10 + (e.P - 3) / 27 * 20, "mixed-gas breathing gear (narcosis)");
             }
-            if (e.Tmax > 100) { if (e.Tmin < 60) need(40, "work only at night (heat)"); else need(100, "too hot to go outside"); }
-            else if (e.Tmax > 80) need(35, "heavy cooling suit");
-            else if (e.Tmax > 45) need(25, "cooling suit");
-            else if (e.Tmax > 30) need(8, "cooling vest");
-            if (e.Tmin < -60) { if (e.P >= 0.1) need(30, "heated cold suit"); else need(8, "cold-weather gear"); }
-            else if (e.Tmin < 0) need(8, "cold-weather gear");
+            else if (part == 1)
+            {
+                if (kPa >= 6.3)
+                {
+                    if (e.O2 < 11) need(20, "sealed oxygen mask");
+                    else if (e.O2 < 16) need(5, "loose oxygen mask");
+                    else if (e.O2 > 50) need(20, "sealed mask (oxygen toxicity)");
+                    if (e.CO2 >= 1) need(20, "sealed mask (CO2)");
+                    else if (e.CO2 >= 0.5) need(5, "loose mask (CO2)");
+                }
+            }
+            else
+            {
+                if (e.Tmax > 100) { if (e.Tmin < 60) need(40, "work only at night (heat)"); else need(100, "too hot to go outside"); }
+                else if (e.Tmax > 80) need(35, "heavy cooling suit");
+                else if (e.Tmax > 45) need(25, "cooling suit");
+                else if (e.Tmax > 30) need(8, "cooling vest");
+                if (e.Tmin < -60) { if (e.P >= 0.1) need(30, "heated cold suit"); else need(8, "cold-weather gear"); }
+                else if (e.Tmin < 0) need(8, "cold-weather gear");
+            }
             why = w0;
+            return g;
+        }
+
+        // Gear needed to work outdoors: the worst single need wins.
+        internal static double Gear(Env e, out string why)
+        {
+            double g = 0; why = "none";
+            for (int i = 0; i < 3; i++) { string w; double v = GearPart(e, i, out w); if (v > g) { g = v; why = w; } }
             return g;
         }
 
@@ -581,20 +600,100 @@ namespace RealisticClimate
             try { if (__0 != null) { var hp = __0.HabitabilityParameters; if (hp != null) hpOwner[hp] = __0; } } catch { }
         }
 
-        const string HabTag = "<!--rchab-->";
+        const string HabHeader = "LIVING HERE</color>", NoteMark = "<color=#9fc9c9>People: ";
+        static System.Reflection.FieldInfo paramTip;
 
         static void HabTipPostfix(UIBasicInfoHabitabilityParameters __instance, ObjectInfo __0)
         {
             if (!HabOn || !Plugin.HabTooltip.Value || __instance == null || __0 == null || habTipField == null) return;
             try
             {
+                var o = __0; var hp = o.HabitabilityParameters;
+                var e = EnvOf(o, hp);
+                var done = Done(Player());
                 var tip = habTipField.GetValue(__instance) as ShowToolTip;
-                if (tip == null) return;
-                string cur = tip.CustomTextFromCode ?? "";
-                if (cur.Contains(HabTag)) return;
-                tip.CustomTextFromCode = cur + HabSection(__0);
+                if (tip != null)
+                {
+                    string cur = tip.CustomTextFromCode ?? "";
+                    if (!cur.Contains(HabHeader)) tip.CustomTextFromCode = cur + HabSection(o, e, done);
+                }
+                if (e.station) return;
+                AddNote(__instance, "temperature", TempNote(e));
+                AddNote(__instance, "composition", AirNote(e));
+                AddNote(__instance, "pressure", PressureNote(e));
+                AddNote(__instance, "gravity", GravityNote(e, done));
+                AddNote(__instance, "radiation", RadiationNote(e, done));
             }
             catch (Exception ex) { if (habErrors++ < 5) Plugin.Log.LogWarning("habitability tooltip skipped: " + ex); }
+        }
+
+        static void AddNote(UIBasicInfoHabitabilityParameters ui, string field, string note)
+        {
+            if (string.IsNullOrEmpty(note)) return;
+            var elem = AccessTools.Field(typeof(UIBasicInfoHabitabilityParameters), field)?.GetValue(ui);
+            if (elem == null) return;
+            if (paramTip == null) paramTip = AccessTools.Field(elem.GetType(), "tooltip");
+            var tip = paramTip != null ? paramTip.GetValue(elem) as ShowToolTip : null;
+            if (tip == null) return;
+            string cur = tip.CustomTextFromCode ?? "";
+            if (cur.Contains(NoteMark)) return;
+            tip.CustomTextFromCode = cur + "\n\n" + NoteMark + note + "</color>";
+        }
+
+        static string Pen(double v) { return v >= 100 ? "unlivable outdoors" : "habitability -" + F(v, "0"); }
+
+        static string TempNote(Env e)
+        {
+            string w; double v = GearPart(e, 2, out w);
+            if (v <= 0) return "comfortable outdoors in normal clothes.";
+            string why = w == "heated cold suit" ? " Thick, cold air drains body heat fast; outdoor work is miserable."
+                : w == "cold-weather gear" && e.P < 0.1 ? " Thin air carries little heat away, so cold matters less here."
+                : w == "work only at night (heat)" ? " Days are deadly hot; outdoor work is done at night."
+                : w == "too hot to go outside" ? " Even nights are too hot for any suit." : "";
+            return "outdoors they need " + w + " (" + Pen(v * 0.5) + ")." + why;
+        }
+
+        static string AirNote(Env e)
+        {
+            if (e.P * Atm / 1000 < 6.3) return "no breathable air; the pressure suit supplies oxygen.";
+            string w; double v = GearPart(e, 1, out w);
+            string pp = " Oxygen " + F(e.O2, "0.#") + " kPa (people need 16-50), CO2 " + F(e.CO2, "0.##") + " kPa (fine below 0.5).";
+            return (v <= 0 ? "can breathe the air outdoors." : "outdoors they need a " + w + " (" + Pen(v * 0.5) + ").") + pp;
+        }
+
+        static string PressureNote(Env e)
+        {
+            string w; double v = GearPart(e, 0, out w);
+            string now = v <= 0 ? "no suit needed outdoors." : w == "pressure too high to go outside" ? "nobody can go outside (" + Pen(100) + ")."
+                : "outdoors they need a " + w + " (" + Pen(v * 0.5) + ").";
+            return now + "\nBelow 6.3 kPa full pressure suit, 6.3-15 kPa counterpressure suit, 15-35 kPa sealed oxygen mask, " +
+                   "0.35-3 atm no suit, 3-30 atm mixed-gas gear, above 30 atm nobody goes outside.";
+        }
+
+        static string GravityNote(Env e, HashSet<string> done)
+        {
+            double ratio = e.g / 9.80665;
+            int drugs = (done.Contains(ResDrug1) ? 1 : 0) + (done.Contains(ResDrug2) ? 1 : 0);
+            double eff = ratio + (ratio < 1 ? 1 : -1) * Math.Min(Math.Abs(1 - ratio), 0.2 * drugs);
+            double p = GravPen(eff);
+            string body = eff < 0.8 ? "bones and muscles waste away; daily exercise and medicine needed"
+                        : eff > 1.2 ? "hearts and joints strain under the weight" : "no effect on health";
+            return F(ratio, "0.00") + " g" + (drugs > 0 ? " (feels like " + F(eff, "0.00") + " g with countermeasures)" : "") + ": " + body +
+                   (p > 0 ? " (" + Pen(p) + ")." : ".") +
+                   "\n0 g -40, 0.16 g -30, 0.38 g -20, 0.5 g -12, 0.67 g -5, 0.8-1.2 g none, 1.5 g -10, 2.5 g -45, 3 g unlivable." +
+                   "\nSpin habitats count as 1 g. Each Gravity Countermeasures tech moves it 0.2 g toward 1 g.";
+        }
+
+        static string RadiationNote(Env e, HashSet<string> done)
+        {
+            var sc = ScoreOf(e, Housing.Surface, false, done);
+            string Level(double d) { return d < 2.4 ? "harmless" : d < 20 ? "within worker limits" : d < 250 ? "raised cancer risk"
+                : d < 10000 ? "radiation sickness over time" : d < 55000 ? "lethal within a year" : "lethal within a month"; }
+            return "outdoors in a suit " + Dose(sc.outdoor) + " (" + Level(sc.outdoor) + "), inside a surface habitat " + Dose(sc.indoor) +
+                   " (" + Level(sc.indoor) + ")." +
+                   "\nAir overhead: " + F(e.X, e.X < 10 ? "0.0" : "0") + " g/cm2 (Earth 1,030; about 250 stops most cosmic rays)." +
+                   (sc.outdoor > 55000 ? "\n<color=#ff7a6b>Crews cannot land until a magnetic shield is here.</color>" : "") +
+                   "\nThe R value above is the game's own number; Realistic Climate uses these doses instead.";
         }
 
         static string Dose(double mSv)
@@ -602,55 +701,16 @@ namespace RealisticClimate
             return mSv >= 1000 ? F(mSv / 1000, mSv >= 10000 ? "0" : "0.0") + " Sv/yr" : F(mSv, mSv >= 10 ? "0" : "0.0") + " mSv/yr";
         }
 
-        static string HabSection(ObjectInfo o)
+        static string HabSection(ObjectInfo o, Env e, HashSet<string> done)
         {
-            var hp = o.HabitabilityParameters;
-            var e = EnvOf(o, hp);
-            var player = Player();
-            var done = Done(player);
             var curve = SupplyCurve();
-            var sb = new StringBuilder(HabTag);
-            sb.Append("\n\n<size=14><font=\"Oxanium-Medium SDF\"><b><color=white>LIVING HERE</color></b></font></size>\n");
-            var outdoor = ScoreOf(e, e.station ? Housing.Station : Housing.Surface, false, done);
-            sb.Append("Outdoors: ").Append(Dose(outdoor.outdoor)).Append(" in a suit, gear: ").Append(outdoor.why);
-            if (!e.station) sb.Append(", gravity ").Append(F(e.g / 9.80665, "0.00")).Append(" g");
-            sb.Append('\n');
-            if (outdoor.outdoor > 55000) sb.Append("<color=#ff7a6b>Outdoor radiation is lethal within a month: crews cannot land without a magnetic shield.</color>\n");
-
-            var opts = new List<KeyValuePair<string, Score>>();
-            var locked = new List<string>();
-            if (e.station)
-            {
-                var sh = ScoreOf(e, Housing.Station, true, done);
-                if (sh.s - outdoor.s >= 1) sb.Append("Station shield: ").Append(sh.blocked ? "not livable" : F(sh.s, "0") + " (supply x" + F(curve.Evaluate((float)sh.s), "0.00") + ")").Append('\n');
-            }
-            Housing[] kinds = e.station ? new[] { Housing.Station } : new[] { Housing.Surface, Housing.Underground, Housing.LavaTube, Housing.Cloud, Housing.Spin };
-            bool shieldOk = done.Contains(ResShield) || done.Contains(ResDeployable) || done.Contains(ResOldMagnet);
-            foreach (var h in kinds)
-            {
-                string req = h == Housing.Underground ? ResUnderground : h == Housing.LavaTube ? ResLavaTube : h == Housing.Cloud ? ResCloud : null;
-                if (h == Housing.Cloud && !e.cloudOk) continue;
-                if (h == Housing.Spin && !(e.g < Plugin.SpinMaxGravity.Value)) continue;
-                if (req != null && !done.Contains(req)) { locked.Add(HousingName[(int)h]); continue; }
-                opts.Add(new KeyValuePair<string, Score>(HousingName[(int)h], ScoreOf(e, h, false, done)));
-                var withShield = ScoreOf(e, h, true, done);
-                if (withShield.s - opts[opts.Count - 1].Value.s >= 1)
-                {
-                    if (shieldOk) opts.Add(new KeyValuePair<string, Score>(HousingName[(int)h] + " + shield", withShield));
-                    else if (!locked.Contains("magnetic shield")) locked.Add("magnetic shield");
-                }
-            }
-            double best = opts.Count > 0 ? opts.Max(x => x.Value.s) : double.NaN;
-            foreach (var kv in opts.OrderByDescending(x => x.Value.s))
-            {
-                bool rec = kv.Value.s == best && !kv.Value.blocked;
-                sb.Append(rec ? "<color=#7fd67f>" : "").Append(kv.Key).Append(": ");
-                if (kv.Value.blocked) sb.Append("<color=#ff7a6b>not livable</color>");
-                else sb.Append(F(kv.Value.s, "0")).Append(" (supply x").Append(F(curve.Evaluate((float)kv.Value.s), "0.00")).Append(", indoors ").Append(Dose(kv.Value.indoor)).Append(')');
-                if (rec) sb.Append(" recommended</color>");
-                sb.Append('\n');
-            }
-            if (locked.Count > 0) sb.Append("<color=#999999>Needs research: ").Append(string.Join(", ", locked.ToArray())).Append("</color>\n");
+            var sb = new StringBuilder();
+            sb.Append("\n\n<size=14><font=\"Oxanium-Medium SDF\"><b><color=white>").Append(HabHeader).Append("</b></font></size>\n");
+            var sc = ScoreOf(e, e.station ? Housing.Station : Housing.Surface, false, done);
+            sb.Append("Outdoor gear: ").Append(sc.why).Append('\n');
+            if (!e.station) sb.Append("Gravity: ").Append(F(e.g / 9.80665, "0.00")).Append(" g\n");
+            sb.Append("Supply use in surface habitats: x").Append(F(curve.Evaluate((float)sc.s), "0.00")).Append('\n');
+            if (sc.blocked) sb.Append("<color=#ff7a6b>Not livable: crews cannot land here.</color>\n");
             string note;
             if (colonyNote.TryGetValue(o, out note)) sb.Append(note).Append('\n');
             return sb.ToString();

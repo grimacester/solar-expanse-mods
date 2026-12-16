@@ -17,7 +17,7 @@ namespace RealisticClimate
     {
         static System.Reflection.FieldInfo pressElemField;
         static readonly Dictionary<ObjectInfo, KeyValuePair<float, string>> gasCache = new Dictionary<ObjectInfo, KeyValuePair<float, string>>();
-        const string GasTag = "<!--rcgases-->";
+        const string GasTag = "<link=\"rcgases\"></link>";
 
         static readonly Dictionary<string, string> GasName = new Dictionary<string, string>
         {

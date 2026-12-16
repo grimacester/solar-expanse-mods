@@ -25,6 +25,29 @@ build_hab_settlement_shield:
     id_resource_steel: 100
     id_resource_raremetal: 300
 
+build_hab_deployed_shield:
+  facilityType: Other
+  possiblePlacement: Surface
+  iconRef: build_terraform_space_magnet
+  name: Deployed Magnetic Shield
+  description: A self-contained magnetic shield, set up from a Deployable Magnetic Shield. Covers about 500 people. Needs 10 energy and no crew.
+  maintenanceCostPerDay: 10
+  energyConsumption: 10
+  needWorkersToWork: 0
+  isLocked: true
+  sortingShop: 62
+  specialAbility: None
+  specialAbilityParameter: 0
+  blockStacking: false
+  timeToBuildInDays: 60
+  constructionEquipmentCountIsRequired: true
+  facilityItemClass: Facility
+  buildCost: 0
+  buildResources:
+    id_resource_alloy: 200
+    id_resource_raremetal: 400
+    id_resource_chips: 150
+
 module_hab_deployable_shield:
   facilityType: Module
   possiblePlacement: Both
@@ -55,33 +78,10 @@ module_hab_deployable_shield:
   isSpaceConstructionOnOrbit: false
   facilityOrModuleToInstall: build_hab_deployed_shield
 
-build_hab_deployed_shield:
-  facilityType: Other
-  possiblePlacement: Surface
-  iconRef: build_terraform_space_magnet
-  name: Deployed Magnetic Shield
-  description: A self-contained magnetic shield, set up from a Deployable Magnetic Shield. Covers about 500 people. Needs 10 energy and no crew.
-  maintenanceCostPerDay: 10
-  energyConsumption: 10
-  needWorkersToWork: 0
-  isLocked: true
-  sortingShop: 62
-  specialAbility: None
-  specialAbilityParameter: 0
-  blockStacking: false
-  timeToBuildInDays: 60
-  constructionEquipmentCountIsRequired: true
-  facilityItemClass: Facility
-  buildCost: 0
-  buildResources:
-    id_resource_alloy: 200
-    id_resource_raremetal: 400
-    id_resource_chips: 150
-
 build_hab_lavatube:
   facilityType: Habitation
   possiblePlacement: Surface
-  iconRef: build_Underground_Habitat
+  icon: icons/lavatube.png
   name: Lava-Tube City
   description: A sealed lava tube for 1,000 people under tens of metres of rock. Blocks almost all radiation; roomier than small underground habitats, so less confining.
   maintenanceCostPerDay: 5
@@ -103,7 +103,7 @@ build_hab_lavatube:
 build_hab_cloudcity:
   facilityType: Habitation
   possiblePlacement: Surface
-  iconRef: build_habitatdome
+  icon: icons/cloudcity.png
   name: Cloud City
   description: A floating city for 1,000 people, held up by its own breathable air in a CO2 atmosphere. Only where a layer near 1 bar and 0 to 40 C exists above the ground; checked each month.
   maintenanceCostPerDay: 10
