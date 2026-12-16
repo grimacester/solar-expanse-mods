@@ -689,10 +689,11 @@ namespace RealisticClimate
                 {
                     // your floating city sidesteps the ground: heat, crushing air and poison stay outside the hull
                     double cp = e.cloudP * Atm / 101325;
+                    double Tf = (e.Tmean + 273.15) * Math.Pow(Math.Max(1e-9, e.cloudP / Math.Max(1e-9, e.P)), 0.19); // dry adiabat, as the float check uses
                     Negate(__instance, "temperature"); Negate(__instance, "composition"); Negate(__instance, "pressure");
-                    AddNote(__instance, "temperature", "Your floating city rides in a comfortable band about " + F(cp, "0.#") + " atm up; the ground's temperature does not matter (no habitability cost).");
+                    AddNote(__instance, "temperature", "Your floating city floats at about " + F(cp, "0.#") + " atm, " + F(Tf - 273.15, "0") + " C outside; its own heated air keeps people comfortable and the ground does not matter (no habitability cost).");
                     AddNote(__instance, "composition", "People breathe the city's own air; the outside air only lifts it. Hull crews wear sealed suits (habitability -5, counted once).");
-                    AddNote(__instance, "pressure", "Outside the hull the pressure is about " + F(cp, "0.#") + " atm, close to Earth's; the surface pressure does not matter (no habitability cost).");
+                    AddNote(__instance, "pressure", "Outside the hull the pressure is about " + F(cp, "0.#") + " atm; the surface pressure does not matter (no habitability cost).");
                 }
                 else
                 {
