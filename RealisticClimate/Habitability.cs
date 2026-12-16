@@ -278,7 +278,7 @@ namespace RealisticClimate
         internal struct Env
         {
             public double P, g, X, O2, CO2, Tmin, Tmax, Tmean, gcr, spe, belt, d;
-            public bool station, cloudOk; public double cloudP, lift;
+            public bool station, cloudOk, rotary; public double cloudP, lift;
         }
 
         static bool IsStation(ObjectInfo o)
@@ -294,6 +294,23 @@ namespace RealisticClimate
             var t = o.objectTypes;
             return t == EObjectTypes.Orbit || t == EObjectTypes.Other || t == EObjectTypes.Spacecraft || t == EObjectTypes.SolarOrbit;
         }
+
+        // A rotary station (built from station_rotary_construction): big spinning rings, roomier than a modular station.
+        static System.Reflection.PropertyInfo ssConstruction;
+        static bool IsRotary(ObjectInfo o)
+        {
+            try
+            {
+                if (ssConstruction == null) ssConstruction = AccessTools.Property(typeof(ObjectInfo), "SpaceStationConstructionFacility");
+                var f = ssConstruction != null ? ssConstruction.GetValue(o, null) as Facility : null;
+                return f != null && f.facilityDescriptor != null && (f.facilityDescriptor.ID ?? "").StartsWith("station_rotary", StringComparison.Ordinal);
+            }
+            catch { return false; }
+        }
+
+        // Confinement: a rotary station's rings are roomy, about half a modular station's, as a lava tube is to small underground habitats.
+        internal const double RotaryConfinement = 13;
+        internal static double ConfOf(Env e, Housing h) { return h == Housing.Station && e.rotary ? RotaryConfinement : Confinement[(int)h]; }
 
         static ObjectInfo HostBody(ObjectInfo o)
         {
@@ -329,6 +346,7 @@ namespace RealisticClimate
         {
             var e = new Env();
             e.station = IsSpace(o);
+            e.rotary = e.station && IsRotary(o);
             var body = e.station ? HostBody(o) : o;
             double d = 1;
             try { d = o.DistanceToSunInAU; if (!(d > 0.05) && body != null) d = body.DistanceToSunInAU; } catch { }
@@ -489,7 +507,7 @@ namespace RealisticClimate
             else if (h == Housing.Cloud) { r.gear = 10; r.why = "sealed suits for hull crews only"; } // people live and work inside
             else r.gear = Gear(e, out r.why);
             r.blocked = r.outdoor > 55000 || r.gear >= 100 || (h == Housing.Cloud && !e.cloudOk);
-            r.s = 100 - r.grav - DosePen(r.indoor) - 0.5 * r.gear - 0.25 * DosePen(r.outdoor) - Confinement[(int)h];
+            r.s = 100 - r.grav - DosePen(r.indoor) - 0.5 * r.gear - 0.25 * DosePen(r.outdoor) - ConfOf(e, h);
             if (r.blocked) r.s = Math.Min(r.s, -50);
             r.s = Math.Max(-100, Math.Min(100, r.s));
             return r;
@@ -927,9 +945,9 @@ namespace RealisticClimate
                 else if (parts.Count == 0) sb.Append(home == "Lives in ordinary buildings" ? "Lives and works in the open.\n" : home + ".\n");
                 else sb.Append(home).Append(". Outdoors: ").Append(string.Join(", ", parts.ToArray())).Append(".\n");
             }
-            double conf = Confinement[(int)hb];
+            double conf = ConfOf(e, hb);
             if (conf > 0)
-                sb.Append(hb == Housing.Station ? "Station life is cramped and closed in" : hb == Housing.Underground ? "Living underground is confining"
+                sb.Append(hb == Housing.Station ? (e.rotary ? "The rotary station's rings are roomy, but still closed in" : "Station life is cramped and closed in") : hb == Housing.Underground ? "Living underground is confining"
                     : hb == Housing.LavaTube ? "Lava-tube life is closed in, if roomy" : "City life under a dome in the sky is a little closed in")
                   .Append(" (").Append(Pen(conf)).Append(").\n");
             if (sc.blocked) sb.Append("<color=#ff7a6b>Not livable: crews cannot land here until the right buildings are running.</color>\n");
