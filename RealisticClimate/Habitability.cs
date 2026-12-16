@@ -122,7 +122,8 @@ namespace RealisticClimate
         {
             double n = 0;
             var facs = d != null ? oidFacilities(d) : null;
-            if (facs != null) foreach (var f in facs) if (f != null && f.facilityDescriptor != null && shieldIds.Contains(f.facilityDescriptor.ID ?? "")) n += f.Enabled;
+            bool station = o != null && IsStation(o); // carried modules (deployable shield) do not work on stations, like RTGs
+            if (facs != null) foreach (var f in facs) if (f != null && f.facilityDescriptor != null && shieldIds.Contains(f.facilityDescriptor.ID ?? "") && !(station && (f.facilityDescriptor.ID ?? "").StartsWith("module_", StringComparison.Ordinal))) n += f.Enabled;
             if (d != null && o != null && !IsStation(o) && ObjectInfoManager.Instance != null)
                 try
                 {

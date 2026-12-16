@@ -53,7 +53,7 @@ module_hab_deployable_shield:
   possiblePlacement: Surface, Orbit
   iconRef: build_terraform_space_magnet
   name: Deployable Magnetic Shield
-  description: A self-contained magnetic shield module, like an RTG or construction equipment. It works wherever it sits, on a surface or in orbit, and covers about 500 people. Load it as cargo and fly it to another body whenever it is needed elsewhere. Needs 10 energy, about one RTG.
+  description: A self-contained magnetic shield module, like an RTG or construction equipment. It works wherever it sits on a surface or in orbit (not on stations: they need the Station Magnetic Shield) and covers about 500 people. Load it as cargo and fly it to another body whenever it is needed elsewhere. Needs 10 energy, about one RTG.
   maintenanceCostPerDay: 10
   energyConsumption: 10
   needWorkersToWork: 0
