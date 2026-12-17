@@ -25,7 +25,7 @@ namespace AsteroidMassFix
     static class RealisticMass
     {
         internal static ConfigEntry<string> Model;
-        internal static ConfigEntry<double> DepositPerKm, JunkMin, JunkMax, MinDeposit, FullMiningFactor, PushCurve, PushAnchor;
+        internal static ConfigEntry<double> DepositPerKm, JunkMin, JunkMax, LargeDeposit, LargeJunkMax, MinDeposit, FullMiningFactor, PushCurve, PushAnchor;
         internal static ConfigEntry<double> DIcy, DCarbon, DStone, DMetal, DVestoid, DDark, DHelium3, DOther;
         internal static ConfigEntry<bool> LogBodies;
 
@@ -39,6 +39,8 @@ namespace AsteroidMassFix
             DepositPerKm = c.Bind("PushMass", "DepositTonnesPerKmRadius", 17900.0, "Deposit total per km of radius (the ratio of the game's named bodies, e.g. Ceres 8.4 Mt at 470 km).");
             JunkMin = c.Bind("PushMass", "JunkMin", 0.0, "Least extra junk rock, as a share of the deposit-based mass (0 = none).");
             JunkMax = c.Bind("PushMass", "JunkMax", 3.0, "Most extra junk rock, as a share of the deposit-based mass (3 = up to 4x as heavy). Rolled once per asteroid.");
+            LargeDeposit = c.Bind("PushMass", "LargeBodyDepositTonnes", 1000000.0, "Bodies with at least this deposit total (about 110 km asteroid size and up) are big enough to be one solid world, not a rubble pile: their junk rock is capped by LargeBodyJunkMax.");
+            LargeJunkMax = c.Bind("PushMass", "LargeBodyJunkMax", 0.2, "Most extra junk rock for large bodies (0.2 = up to 1.2x as heavy, asteroid size up to +6%). Keeps the Kuiper giants (Outer Belts) and named bodies near their real asteroid size.");
             MinDeposit = c.Bind("PushMass", "MinDepositTonnes", 1000.0, "Deposit total used for a body that has none left when first seen.");
             DIcy = c.Bind("Density", "CentaursAndKuiper", 1200.0, "kg/m3 for Outer Belts Centaurs and Kuiper Belt bodies (ice and rock).");
             DCarbon = c.Bind("Density", "Carbon", 1400.0, "kg/m3, C-type.");
@@ -167,7 +169,9 @@ namespace AsteroidMassFix
                     else dep = MinDeposit.Value;
                 }
                 double rho = Density(o, subType);
-                double junk = JunkMin.Value + Roll(key) * Math.Max(0, JunkMax.Value - JunkMin.Value);
+                double jMax = dep >= LargeDeposit.Value ? Math.Min(JunkMax.Value, LargeJunkMax.Value) : JunkMax.Value;   // big bodies: little junk
+                double jMin = Math.Min(JunkMin.Value, jMax);
+                double junk = jMin + Roll(key) * Math.Max(0, jMax - jMin);
                 double rDep = dep / DepositPerKm.Value * 1000.0;                       // m
                 double mass = rho * 4.0 / 3.0 * Math.PI * rDep * rDep * rDep * (1 + junk); // kg
                 double r = rDep * Math.Pow(1 + junk, 1.0 / 3.0);                        // m

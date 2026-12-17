@@ -24,7 +24,7 @@ using Game.UI.Windows.Windows;
 
 namespace AsteroidMassFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.asteroidmassfix", "Asteroid Mass Fix", "1.4.5")]
+    [BepInPlugin("com.grimacester.solarexpanse.asteroidmassfix", "Asteroid Mass Fix", "1.4.6")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
