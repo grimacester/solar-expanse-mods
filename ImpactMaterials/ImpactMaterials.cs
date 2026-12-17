@@ -28,12 +28,12 @@ using ScriptableObjectScripts;
 
 namespace ImpactMaterials
 {
-    [BepInPlugin("com.grimacester.solarexpanse.impactmaterials", "Impact Materials", "1.3.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.impactmaterials", "Impact Materials", "1.4.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<float> ElevatorQuality;
-        internal static ConfigEntry<bool> Vaporize, KeepStoredRaw, DumpResources, LogBigGains, ElevatorLoadFix, ElevatorDeposits, ScrapBuildings, CrewToOrbit, ModulesToOrbit;
+        internal static ConfigEntry<bool> Vaporize, KeepStoredRaw, DumpResources, CrashNotice, LogBigGains, ElevatorLoadFix, ElevatorDeposits, ScrapBuildings, CrewToOrbit, ModulesToOrbit;
         internal static ConfigEntry<double> VaporizeBelowK;
         internal static ConfigEntry<float> StoredQuality;
         internal static ConfigEntry<string> ShipResources;
@@ -70,6 +70,9 @@ namespace ImpactMaterials
                 "When a space elevator is built, whatever is left in its counterweight asteroid's deposits moves to the planet as deposits (volatiles too, not into the air), with doubled mining quality (capped at the best grade).");
             ElevatorQuality = Config.Bind("Elevator", "DepositQualityMultiplier", 2f, "Mining quality multiplier for counterweight deposits moved to the planet.");
             if (ElevatorLoadFix.Value || ElevatorDeposits.Value) ElevatorLoad.Patch(hm);
+            CrashNotice = Config.Bind("Notifications", "CrashListsDeposits", true,
+                "The 'Asteroid X crashed on Y' notification lists the asteroid's deposits and where each went (air or ground deposit).");
+            if (CrashNotice.Value) CrashNote.Patch(hm);
             if (LogBigGains.Value) GainWatch.Patch(hm);
             Log.LogInfo("Impact Materials active: vaporize " + Vaporize.Value + " (< " + VaporizeBelowK.Value + " K), keep stored raw " + KeepStoredRaw.Value);
         }
@@ -174,6 +177,7 @@ namespace ImpactMaterials
         static void Prefix(ObjectInfo __instance, CustomUpdate.Spacecraft __0, ObjectInfo __1, out List<Pending> __state)
         {
             __state = new List<Pending>();
+            try { CrashNote.Record(__1); } catch { }
             try
             {
                 var ast = __1; if (ast == null) return;
@@ -288,6 +292,81 @@ namespace ImpactMaterials
 namespace ImpactMaterials
 {
     // Diagnostic: who puts big lumps of stock into a stockpile (e.g. NASA storage at VENUS [ORBIT] after an asteroid crash).
+    static class CrashNote
+    {
+        static readonly Dictionary<ObjectInfo, string> notes = new Dictionary<ObjectInfo, string>();
+        static string pending; static int logs;
+        static MethodInfo show2, getMi; static PropertyInfo miStart;
+
+        internal static void Patch(Harmony hm)
+        {
+            var nm = typeof(Manager.NotificationManager);
+            var show = AccessTools.Method(nm, "ShowNotification");
+            show2 = AccessTools.Method(nm, "ShowNotification2");
+            var impact = AccessTools.Method(typeof(CustomUpdate.Spacecraft), "ShowNotificationAsteroidImpact");
+            getMi = AccessTools.Method(typeof(CustomUpdate.Spacecraft), "GetMissionInfo", Type.EmptyTypes);
+            miStart = getMi == null ? null : AccessTools.Property(getMi.ReturnType, "start");
+            if (show == null || show2 == null || impact == null || miStart == null) { Plugin.Log.LogWarning("Crash notice: game code not found; not active"); return; }
+            hm.Patch(impact, prefix: new HarmonyMethod(typeof(CrashNote), "ImpactPre"), finalizer: new HarmonyMethod(typeof(CrashNote), "ImpactFin"));
+            hm.Patch(show, prefix: new HarmonyMethod(typeof(CrashNote), "ShowPre"));
+            Plugin.Log.LogInfo("Crash notice: 2/2 hooks");
+        }
+
+        // Deposit list of an asteroid, with where Impact Materials sends each one.
+        internal static string Build(ObjectInfo ast)
+        {
+            var rows = ast == null ? null : ast.ListRowResourcesData;
+            if (rows == null) return null;
+            var sum = new Dictionary<string, double>(); var air = new HashSet<string>();
+            foreach (var d in rows)
+            {
+                if (d == null || d.ResourcesType == null || d.Value <= 0 || d.ResourcesType.ResourceType != ResourceDefinition.EResourceType.Normal) continue;
+                string n = Nice(d.ResourcesType.ID);
+                double v; sum.TryGetValue(n, out v); sum[n] = v + d.Value;
+                bool gas = d.ResourceState == RowResourcesData.EResourceState.Gas || (Plugin.Vaporize.Value && Plugin.IsVolatile(d.ResourcesType) && !Plugin.IsShipResource(d.ResourcesType));
+                if (gas) air.Add(n);
+            }
+            if (sum.Count == 0) return null;
+            var parts = sum.OrderByDescending(kv => kv.Value).Select(kv => string.Format("{0} {1}t{2}", kv.Key, Fmt(kv.Value), air.Contains(kv.Key) ? " (air)" : "")).ToArray();
+            return "Deposits: " + string.Join(", ", parts);
+        }
+        static string Nice(string id)
+        {
+            var k = (id ?? "").Replace("id_resource_", "").ToLowerInvariant();
+            switch (k) { case "hel3": return "He-3"; case "noblegas": return "noble gas"; case "volatile": return "carbon"; case "co2": return "CO2"; case "raremetal": return "rare metal"; case "uran": return "uranium"; default: return k; }
+        }
+        static string Fmt(double t) { return t >= 1e6 ? (t / 1e6).ToString("0.##") + "M" : t >= 1e3 ? (t / 1e3).ToString("0.#") + "K" : t.ToString("0"); }
+
+        internal static void Record(ObjectInfo ast) { if (Plugin.CrashNotice.Value && ast != null) { var s = Build(ast); if (s != null) notes[ast] = s; } }
+
+        static void ImpactPre(CustomUpdate.Spacecraft __instance)
+        {
+            pending = null;
+            try
+            {
+                var mi = getMi.Invoke(__instance, null); var ast = mi == null ? null : miStart.GetValue(mi, null) as ObjectInfo;
+                if (ast == null) return;
+                string s; if (!notes.TryGetValue(ast, out s)) s = Build(ast); else notes.Remove(ast);
+                pending = s;
+            }
+            catch (Exception e) { if (logs++ < 3) Plugin.Log.LogWarning("Crash notice: " + e.Message); }
+        }
+        static Exception ImpactFin(Exception __exception) { pending = null; return __exception; }
+
+        static bool ShowPre(Manager.NotificationManager __instance, object __0, Game.Company __1, ObjectInfo __2, Action __3, object[] __4)
+        {
+            if (pending == null) return true;
+            var text = pending; pending = null;
+            try
+            {
+                show2.Invoke(__instance, new object[] { text, __0, __1, __2, __3, __4 });
+                Plugin.Log.LogInfo("Crash notice on " + (__2 == null ? "?" : __2.ObjectName) + ": " + text);
+                return false;
+            }
+            catch (Exception e) { if (logs++ < 3) Plugin.Log.LogWarning("Crash notice: " + e.Message); return true; }
+        }
+    }
+
     static class ElevatorLoad
     {
         static bool inLoadState; static int skips;
