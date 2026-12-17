@@ -782,7 +782,21 @@ namespace RealisticClimate
                     AddNote(__instance, "composition", AirNote(e));
                     AddNote(__instance, "pressure", PressureNote(e));
                 }
-                AddNote(__instance, "gravity", GravityNote(e, done));
+                string gnote = GravityNote(e, done);
+                try
+                {
+                    var gd = pl != null ? o.GetObjectInfoData(pl) : null;
+                    if (gd != null)
+                    {
+                        Env ge; var gc = ColonyOf(gd, out ge);
+                        double spin = gc.cap[(int)Housing.Spin], all = gc.cap.Sum();
+                        if (spin > 0)
+                            gnote = spin >= all ? "Your spin-gravity habitats give people about 1 g (no habitability cost)."
+                                : "In your spin-gravity habitats people feel about 1 g (no habitability cost). Elsewhere: " + gnote;
+                    }
+                }
+                catch { }
+                AddNote(__instance, "gravity", gnote);
             }
             catch (Exception ex) { if (habErrors++ < 5) Plugin.Log.LogWarning("habitability tooltip skipped: " + ex); }
         }
@@ -922,17 +936,40 @@ namespace RealisticClimate
             var player = Player();
             var d = player != null ? o.GetObjectInfoData(player) : null;
             double coverage = 0;
-            if (d != null) try { Env ce; var c = ColonyOf(d, out ce); coverage = c.shields > 0 ? c.coverage : 0; } catch { }
+            Colony col = new Colony { cap = new double[6] };
+            if (d != null) try { Env ce; col = ColonyOf(d, out ce); coverage = col.shields > 0 ? col.coverage : 0; } catch { }
             Housing h;
             var sc = ReadyScore(d, e, done, out h); // your shields and your best housing protect your people
-            string lin = Level(sc.indoor), lout = Level(sc.outdoor);
             var sb = new StringBuilder();
             sb.Append("<size=14><font=\"Oxanium-Medium SDF\"><b><color=white>RADIATION</color></b></font></size>\n\n");
-            sb.Append("Outdoors: ").Append(Dose(sc.outdoor)).Append('\n');
-            sb.Append("Indoors").Append(h == Housing.Underground ? " (underground)" : h == Housing.LavaTube ? " (lava tube)" : h == Housing.Cloud ? " (floating city)" : "").Append(": ").Append(Dose(sc.indoor)).Append("\n\n");
+            double hit, worstIn;
+            int kinds = 0; for (int i = 0; i < 6; i++) if (col.cap[i] > 0) kinds++;
+            if (col.pop > 0 && kinds > 0)
+            {
+                // where your people actually live, weighted by housing capacity (as the colony score is)
+                double w = 0; hit = 0; worstIn = 0; string lines = ""; double outd = sc.outdoor;
+                for (int i = 0; i < 6; i++)
+                {
+                    if (!(col.cap[i] > 0)) continue;
+                    var a = ScoreOf(e, (Housing)i, coverage > 0, done);
+                    hit += col.cap[i] * (DosePen(a.indoor) + 0.25 * DosePen(a.outdoor)); w += col.cap[i];
+                    worstIn = Math.Max(worstIn, a.indoor); if ((Housing)i != Housing.Cloud) outd = a.outdoor;
+                    lines += "Indoors (" + HousingLabel((Housing)i) + "): " + Dose(a.indoor) + "\n";
+                }
+                hit /= w;
+                sb.Append("Outdoors: ").Append(Dose(outd)).Append('\n').Append(lines).Append('\n');
+                sc.outdoor = outd;
+            }
+            else
+            {
+                sb.Append("Outdoors: ").Append(Dose(sc.outdoor)).Append('\n');
+                sb.Append("Indoors").Append(h == Housing.Surface || h == Housing.Station ? "" : " (" + HousingLabel(h) + ")").Append(": ").Append(Dose(sc.indoor)).Append("\n\n");
+                hit = DosePen(sc.indoor) + 0.25 * DosePen(sc.outdoor); worstIn = sc.indoor;
+            }
+            sc.indoor = worstIn;
+            string lin = Level(sc.indoor), lout = Level(sc.outdoor);
             sb.Append(char.ToUpper(lin[0])).Append(lin.Substring(1));
             if (lout != lin) sb.Append("; ").Append(lout).Append(" for outdoor workers");
-            double hit = DosePen(sc.indoor) + 0.25 * DosePen(sc.outdoor);
             sb.Append(hit >= 0.5 ? " (" + Pen(hit) + ")." : ".");
             if (coverage > 0) sb.Append("\nYour magnetic shields cover ").Append(F(coverage * 100, "0")).Append("% of colonists.");
             if (sc.outdoor > 55000) sb.Append("\n<color=#ff7a6b>Crews cannot land until a magnetic shield is running here.</color>");
@@ -945,6 +982,19 @@ namespace RealisticClimate
                 if (icon != null && mag != null) icon.color = mag.GetColor(DosePen(sc.indoor) * 2);
             }
             catch { }
+        }
+
+        static string HousingLabel(Housing h)
+        {
+            switch (h)
+            {
+                case Housing.Underground: return "underground";
+                case Housing.LavaTube: return "lava tube";
+                case Housing.Cloud: return "floating city";
+                case Housing.Spin: return "spin-gravity habitats";
+                case Housing.Station: return "station";
+                default: return "surface habitats";
+            }
         }
 
         static string Dose(double mSv)

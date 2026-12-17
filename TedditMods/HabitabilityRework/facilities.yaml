@@ -9,7 +9,7 @@ build_hab_settlement_shield:
   iconRef: build_terraform_magnet
   name: "Settlement Magnetic Shield"
   description: "A superconducting coil ring around the settlement. Covers about 500 people. For them it blocks 40% of cosmic rays, 95% of solar storms and 99% of radiation-belt particles, indoors and at work outside. More shields cover more people; they do not add protection."
-  maintenanceCostPerDay: 5
+  maintenanceCostPerDay: 150
   energyConsumption: 10
   needWorkersToWork: 2
   isLocked: true
@@ -31,7 +31,7 @@ build_hab_deployed_shield:
   iconRef: build_terraform_space_magnet
   name: "Deployed Magnetic Shield"
   description: "Older version of the deployable shield (no longer unlocked). Still counts as a shield where already built."
-  maintenanceCostPerDay: 10
+  maintenanceCostPerDay: 150
   energyConsumption: 10
   needWorkersToWork: 0
   isLocked: true
@@ -54,7 +54,7 @@ module_hab_deployable_shield:
   iconRef: build_terraform_space_magnet
   name: "Deployable Magnetic Shield"
   description: "A self-contained magnetic shield module, like an RTG. It works wherever it sits on a surface or in orbit, but not on stations (they need the Station Magnetic Shield). Covers about 500 people, blocking 40% of cosmic rays, 95% of solar storms and 99% of radiation-belt particles. Load it as cargo and fly it wherever it is needed. Needs 10 energy."
-  maintenanceCostPerDay: 10
+  maintenanceCostPerDay: 150
   energyConsumption: 10
   needWorkersToWork: 0
   isLocked: true
@@ -128,7 +128,7 @@ build_hab_station_shield:
   iconRef: build_terraform_space_magnet
   name: "Station Magnetic Shield"
   description: "A magnetic shield built into the station. One covers the whole station, blocking 40% of cosmic rays, 95% of solar storms and 99% of radiation-belt particles. Needs 10 energy."
-  maintenanceCostPerDay: 10
+  maintenanceCostPerDay: 150
   energyConsumption: 10
   needWorkersToWork: 0
   isLocked: true
