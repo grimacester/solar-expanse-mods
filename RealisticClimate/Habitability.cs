@@ -761,7 +761,7 @@ namespace RealisticClimate
                 var facs = d.ListFacility;
                 if (facs != null) foreach (var f in facs)
                     if (f != null && f.facilityDescriptor != null && (int)f.facilityDescriptor.specialAbilityFacilityNew == 8192)
-                        pods += f.facilityDescriptor.specialAbilityParameter * Math.Max(f.Quantity, f.Enabled);
+                        pods += f.facilityDescriptor.specialAbilityParameter * Math.Max(0, f.Enabled);   // switched-off pods house nobody
                 if (!(pods > 0)) return 1;
                 double inPods = Math.Min(over, pods), after = over - inPods;
                 double extra = Math.Max(0, Math.Min(1, Plugin.PodExtraShare.Value)); // game: 1 extra share over capacity; pods: 0.5 (between housed and overflow)
