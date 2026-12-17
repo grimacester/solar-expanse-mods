@@ -244,6 +244,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                     Copy(src.viewLOD1 ?? src.viewRener, o.viewLOD1);
                     Copy(src.viewLOD2 ?? src.viewLOD1 ?? src.viewRener, o.viewLOD2);
                     if (src == ceres && b != null) { Skin(o, b, all, ceres); Size(o, b, ceres); Icon(o, b, all, ceres); }
+                    RelinkLights(o);
                     n++;
                 }
                 catch (Exception e) { if (warned++ < 3) Plugin.Log.LogWarning("round model for " + o.idTranslation + ": " + e.Message); }
@@ -251,6 +252,29 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             }
             if (n > 0) Plugin.Log.LogInfo("Set the model of " + n + " Outer Belts bodies (Ceres for the big round ones, " + (models == null ? 0 : models.Count) + " game asteroid models for the rest)");
             if (iconsChanged) { iconsChanged = false; RefreshIcons(); }
+        }
+
+        // 1.5.0: city lights. The game lights a body by setting "_FacilitiesLights" (built facilities / Economic.FacilitiesLightsMax)
+        // on ObjectInfo.materialPlanet / materialPlanetLod1 (ObjectInfo.UpdateFacilitiesLightsVisualization), materials it took
+        // from the renderers before our model swap. After the swap those are orphans, so the lights went to a material nobody
+        // draws. Point the fields at the materials now on screen and let the game redraw the lights.
+        static readonly FieldInfo fMatPlanet = AccessTools.Field(typeof(ObjectInfo), "materialPlanet");
+        static readonly FieldInfo fMatLod1 = AccessTools.Field(typeof(ObjectInfo), "materialPlanetLod1");
+        static readonly MethodInfo updateLights = AccessTools.Method(typeof(ObjectInfo), "UpdateFacilitiesLightsVisualization");
+        static int lightsLogged;
+        static void RelinkLights(ObjectInfo o)
+        {
+            if (fMatPlanet == null || fMatLod1 == null) { if (warned++ < 3) Plugin.Log.LogWarning("materialPlanet fields not found (game updated?): no city lights on Outer Belts bodies"); return; }
+            var m0 = o.viewRener != null ? o.viewRener.sharedMaterial : null;
+            var m1 = o.viewLOD1 != null ? o.viewLOD1.sharedMaterial : null;
+            fMatPlanet.SetValue(o, m0);
+            fMatLod1.SetValue(o, m1);
+            try { if (updateLights != null) updateLights.Invoke(o, null); }
+            catch (Exception e) { if (warned++ < 3) Plugin.Log.LogWarning("city lights for " + o.idTranslation + ": " + (e.InnerException ?? e).Message); }
+            if (lightsLogged++ < 30)
+                Plugin.Log.LogInfo(string.Format("{0}: city lights on {1} ({2}){3}", o.idTranslation, m0 == null ? "-" : m0.shader.name,
+                    m0 != null && m0.HasProperty("_FacilitiesLights") ? "lights " + m0.GetFloat("_FacilitiesLights").ToString("0.00") : "shader has no lights",
+                    m1 == null ? "" : ", LOD1 " + (m1.HasProperty("_FacilitiesLights") ? "ok" : "no lights")));
         }
 
         // 1.4.0: big round bodies get a round icon (bars, favourites, lists): the icon of the moon whose surface they
