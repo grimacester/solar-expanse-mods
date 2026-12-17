@@ -19,6 +19,8 @@
 //        the planet at a fifth of the moon-planet distance, and the game's orbit steering for it is switched off.
 // 1.4.3: 1.4.2 kept the rock fixed beside the moon (it led Callisto round Jupiter). Now it circles the moon in the moon's orbit
 //        plane, MoonOrbitSpeed times as fast as the moon goes round its planet (inner orbits are faster).
+// 1.4.4: a fifth of the moon-planet distance looked far too wide (Frank: nearer Ganymede than Callisto on the inner side).
+//        Distance is now MoonOrbitRadii (default 4) times the moon's drawn radius, capped at 8% of the moon-planet distance.
 // 1.2.2: a body used up as a space elevator counterweight, or destroyed, leaves the popup at once (and stays out on load).
 using System;
 using System.Collections.Generic;
@@ -33,7 +35,7 @@ using Game.Info;
 
 namespace CapturedMoons
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.4.3")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.4.4")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -67,6 +69,7 @@ namespace CapturedMoons
                 catch (Exception e) { Log.LogWarning("Captured Moons: moon-orbit capture hook failed: " + e.Message); }
             }
             orbitSpeed = Config.Bind("General", "MoonOrbitSpeed", 6f, "How many times faster a rock captured around a moon circles it than the moon circles its planet (0 = stays put).").Value;
+            orbitRadii = Config.Bind("General", "MoonOrbitRadii", 4f, "How far a rock captured around a moon is drawn from it, in the moon's drawn radii (capped at 8% of the moon-planet distance).").Value;
             placeFix = Config.Bind("General", "MoonOrbitPlacement", true,
                 "Draw an asteroid captured around a moon next to that moon (the base game draws it circling the planet).").Value;
             var c = typeof(MajorObjectsDynamic).GetNestedType("<>c", BindingFlags.NonPublic);
@@ -245,7 +248,9 @@ namespace CapturedMoons
             {
                 // the game steers the rock from an orbit object whose position is not the drawn moon's; place it ourselves instead
                 Traverse.Create(fake).Field("orbitUniversal").SetValue(null);
-                float want = dMoonPlanet * 0.2f;
+                float rad = DrawnRadius(moon, a);
+                float want = rad > 0f ? Mathf.Min(rad * orbitRadii, dMoonPlanet * 0.08f) : dMoonPlanet * 0.05f;
+                Log.LogInfo(string.Format("Moon placement {0}: {1} drawn radius {2:0.###}, rock at {3:0.###}", a.ObjectName, moon.ObjectName, rad, want));
                 float scale = holder != null ? Mathf.Abs(holder.transform.lossyScale.x) : Mathf.Abs(a.transform.parent != null ? a.transform.parent.lossyScale.x : 1f);
                 if (scale < 1e-6f) scale = 1f;
                 var tr = Traverse.Create(fake).Field("distanceFake");
@@ -261,7 +266,17 @@ namespace CapturedMoons
             pendingAfter[a] = Time.realtimeSinceStartup + 2f;
             circling[a] = Vector3.zero;
         }
-        static float orbitSpeed;
+        static float orbitSpeed, orbitRadii;
+        static float DrawnRadius(ObjectInfo moon, ObjectInfo skip)
+        {
+            float best = 0f;
+            foreach (var rd in moon.GetComponentsInChildren<Renderer>())
+            {
+                if (rd == null || !rd.enabled || (skip != null && rd.transform.IsChildOf(skip.transform)) || rd is LineRenderer || rd is TrailRenderer || rd.GetType().Name == "ParticleSystemRenderer") continue;
+                best = Mathf.Max(best, rd.bounds.extents.magnitude / 1.732f);
+            }
+            return best;
+        }
         static readonly Dictionary<ObjectInfo, Vector3> circling = new Dictionary<ObjectInfo, Vector3>();
         static int circleErr;
         static void Circle()
