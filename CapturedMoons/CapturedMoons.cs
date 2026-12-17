@@ -17,6 +17,8 @@
 // 1.4.2: 1.4.1 still drew it in Jupiter: the moon's NBody object sits at Jupiter's centre (holder local 0,0,0 but 80 from the
 //        drawn moon). The holder now hangs on the moon's own drawn object, the rock sits on the far side of the moon from
 //        the planet at a fifth of the moon-planet distance, and the game's orbit steering for it is switched off.
+// 1.4.3: 1.4.2 kept the rock fixed beside the moon (it led Callisto round Jupiter). Now it circles the moon in the moon's orbit
+//        plane, MoonOrbitSpeed times as fast as the moon goes round its planet (inner orbits are faster).
 // 1.2.2: a body used up as a space elevator counterweight, or destroyed, leaves the popup at once (and stays out on load).
 using System;
 using System.Collections.Generic;
@@ -31,7 +33,7 @@ using Game.Info;
 
 namespace CapturedMoons
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.4.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.4.3")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -64,6 +66,7 @@ namespace CapturedMoons
                 }
                 catch (Exception e) { Log.LogWarning("Captured Moons: moon-orbit capture hook failed: " + e.Message); }
             }
+            orbitSpeed = Config.Bind("General", "MoonOrbitSpeed", 6f, "How many times faster a rock captured around a moon circles it than the moon circles its planet (0 = stays put).").Value;
             placeFix = Config.Bind("General", "MoonOrbitPlacement", true,
                 "Draw an asteroid captured around a moon next to that moon (the base game draws it circling the planet).").Value;
             var c = typeof(MajorObjectsDynamic).GetNestedType("<>c", BindingFlags.NonPublic);
@@ -256,10 +259,39 @@ namespace CapturedMoons
                 }
             }
             pendingAfter[a] = Time.realtimeSinceStartup + 2f;
+            circling[a] = Vector3.zero;
+        }
+        static float orbitSpeed;
+        static readonly Dictionary<ObjectInfo, Vector3> circling = new Dictionary<ObjectInfo, Vector3>();
+        static int circleErr;
+        static void Circle()
+        {
+            if (circling.Count == 0 || orbitSpeed <= 0f) return;
+            foreach (var a in circling.Keys.ToList())
+            {
+                try
+                {
+                    if (a == null || a.gameObject == null) { circling.Remove(a); continue; }
+                    var moon = a.parentObjectInfo;
+                    while (moon != null && moon.objectTypes != EObjectTypes.Moons) moon = moon.parentObjectInfo;
+                    if (moon == null || moon.parentObjectInfo == null) { circling.Remove(a); continue; }
+                    Vector3 dir = moon.transform.position - moon.parentObjectInfo.transform.position, last = circling[a];
+                    circling[a] = dir;
+                    if (last == Vector3.zero || dir == last) continue;
+                    var q = Quaternion.FromToRotation(last, dir); float ang; Vector3 axis;
+                    q.ToAngleAxis(out ang, out axis);
+                    if (ang > 180f) ang -= 360f;
+                    if (Mathf.Abs(ang) < 1e-6f || Mathf.Abs(ang) > 30f) continue;   // skip a jump (camera/scene change)
+                    var off = a.transform.position - moon.transform.position;
+                    a.transform.position = moon.transform.position + Quaternion.AngleAxis(ang * orbitSpeed, axis) * off;
+                }
+                catch (Exception e) { circling.Remove(a); if (circleErr++ < 3) Log.LogWarning("Moon orbit motion stopped: " + e.Message); }
+            }
         }
         static readonly Dictionary<ObjectInfo, float> pendingAfter = new Dictionary<ObjectInfo, float>();
         void LateUpdate()
         {
+            Circle();
             if (pendingAfter.Count == 0) return;
             foreach (var kv in pendingAfter.ToList())
             {
