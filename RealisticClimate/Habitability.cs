@@ -635,7 +635,7 @@ namespace RealisticClimate
 
         static AnimationCurve SupplyCurve() { return AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.supplyConsumptionModifierFromHabitability; }
 
-        internal struct Colony { public double pop, shields, coverage, mult, score; public double[] cap; }
+        internal struct Colony { public double pop, shields, coverage, mult, score; public double[] cap, occ; }
 
         internal static Colony ColonyOf(ObjectInfoData d, out Env e)
         {
@@ -657,9 +657,17 @@ namespace RealisticClimate
             var done = Done(d.company);
             var curve = SupplyCurve();
             double housed = Math.Min(c.pop, total), mult = 0, score = 0, weight = 0;
+            // people move into the best housing first (Frank 2026-12-17); the rest fill the next best
+            var share6 = new double[6]; double left = housed;
+            var rank = new double[6]; var order = new List<int>();
+            for (int i = 0; i < 6; i++)
+                if (c.cap[i] > 0) { rank[i] = c.coverage * ScoreOf(e, (Housing)i, true, done).s + (1 - c.coverage) * ScoreOf(e, (Housing)i, false, done).s; order.Add(i); }
+            order.Sort((x, y) => rank[y].CompareTo(rank[x]));
+            foreach (int i in order) { double take = Math.Min(left, c.cap[i]); share6[i] = take; left -= take; }
+            c.occ = share6;
             for (int i = 0; i < 6; i++)
             {
-                double share = total > 0 ? housed * c.cap[i] / total : 0;
+                double share = share6[i];
                 if (i == (int)(e.station ? Housing.Station : Housing.Surface)) share += c.pop - housed; // nobody housed: tents and landers
                 if (!(share > 0)) continue;
                 var a = ScoreOf(e, (Housing)i, true, done); var b = ScoreOf(e, (Housing)i, false, done);
@@ -962,11 +970,13 @@ namespace RealisticClimate
                 {
                     if (!(col.cap[i] > 0)) continue;
                     var a = ScoreOf(e, (Housing)i, coverage > 0, done);
-                    hit += col.cap[i] * RadHit(a, (Housing)i); w += col.cap[i];
+                    double wt = col.pop > 0 && col.occ != null ? col.occ[i] : col.cap[i];
+                    if (!(wt > 0)) continue;
+                    hit += wt * RadHit(a, (Housing)i); w += wt;
                     worstIn = Math.Max(worstIn, a.indoor); if ((Housing)i != Housing.Cloud) outd = a.outdoor;
                     lines += "Indoors (" + HousingLabel((Housing)i) + "): " + Dose(a.indoor) + "\n";
                 }
-                hit /= w;
+                hit = w > 0 ? hit / w : 0;
                 sb.Append(e.station ? "Outside the hull (spacewalks only): " : "Outdoors: ").Append(Dose(outd)).Append('\n').Append(lines).Append('\n');
                 sc.outdoor = outd;
             }
