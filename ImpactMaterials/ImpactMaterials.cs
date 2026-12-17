@@ -28,11 +28,11 @@ using ScriptableObjectScripts;
 
 namespace ImpactMaterials
 {
-    [BepInPlugin("com.grimacester.solarexpanse.impactmaterials", "Impact Materials", "1.2.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.impactmaterials", "Impact Materials", "1.2.3")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
-        internal static ConfigEntry<bool> Vaporize, KeepStoredRaw, DumpResources, LogBigGains, ScrapBuildings, CrewToOrbit, ModulesToOrbit;
+        internal static ConfigEntry<bool> Vaporize, KeepStoredRaw, DumpResources, LogBigGains, ElevatorLoadFix, ScrapBuildings, CrewToOrbit, ModulesToOrbit;
         internal static ConfigEntry<double> VaporizeBelowK;
         internal static ConfigEntry<float> StoredQuality;
         internal static ConfigEntry<string> ShipResources;
@@ -63,6 +63,9 @@ namespace ImpactMaterials
                 "Log every single gain of 1,000 t or more in a stockpile, with the game code that caused it (to trace resources that appear from nowhere).");
             var hm = new Harmony("com.grimacester.solarexpanse.impactmaterials");
             hm.PatchAll();
+            ElevatorLoadFix = Config.Bind("Fixes", "NoElevatorCargoOnLoad", true,
+                "Base game bug: every time a save loads, each space elevator sends its counterweight asteroid's cargo to the planet's orbit again, creating free resources. The first send, when the elevator is built, still happens.");
+            if (ElevatorLoadFix.Value) ElevatorLoad.Patch(hm);
             if (LogBigGains.Value) GainWatch.Patch(hm);
             Log.LogInfo("Impact Materials active: vaporize " + Vaporize.Value + " (< " + VaporizeBelowK.Value + " K), keep stored raw " + KeepStoredRaw.Value);
         }
@@ -281,6 +284,28 @@ namespace ImpactMaterials
 namespace ImpactMaterials
 {
     // Diagnostic: who puts big lumps of stock into a stockpile (e.g. NASA storage at VENUS [ORBIT] after an asteroid crash).
+    static class ElevatorLoad
+    {
+        static bool inLoadState; static int skips;
+        internal static void Patch(Harmony hm)
+        {
+            var load = AccessTools.Method(typeof(Game.ObjectInfoDataScripts.CustomFacilitiesAndModules.FacilityBonus), "OnLoadState");
+            var send = AccessTools.Method(typeof(ObjectInfoData), "SendAllItems");
+            if (load == null || send == null) { Plugin.Log.LogWarning("Elevator load fix: game code not found; not active"); return; }
+            hm.Patch(load, prefix: new HarmonyMethod(typeof(ElevatorLoad), "LoadPre"), finalizer: new HarmonyMethod(typeof(ElevatorLoad), "LoadFin"));
+            hm.Patch(send, prefix: new HarmonyMethod(typeof(ElevatorLoad), "SendPre"));
+            Plugin.Log.LogInfo("Elevator load fix: 2/2 hooks");
+        }
+        static void LoadPre() { inLoadState = true; }
+        static Exception LoadFin(Exception __exception) { inLoadState = false; return __exception; }
+        static bool SendPre(ObjectInfoData __instance, ObjectInfoData __0)
+        {
+            if (!inLoadState) return true;
+            if (skips++ < 20) Plugin.Log.LogInfo("Elevator load fix: counterweight " + (__0 != null && __0.ObjectInfo != null ? __0.ObjectInfo.ObjectName : "?") + " did not resend its cargo to " + (__instance != null && __instance.ObjectInfo != null ? __instance.ObjectInfo.ObjectName : "?") + " (already sent when the elevator was built)");
+            return false;
+        }
+    }
+
     static class GainWatch
     {
         static int depth, logs;
