@@ -61,7 +61,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.9.5")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.9.6")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -277,7 +277,7 @@ namespace RealisticClimate
             }
             catch (Exception e) { Log.LogError("Pressure tooltip hook failed: " + e); }
             Climate.PatchHab(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.9.5: " + ok + "/12 hooks; habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.9.6: " + ok + "/12 hooks; habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);

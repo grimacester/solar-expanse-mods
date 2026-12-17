@@ -824,8 +824,8 @@ namespace RealisticClimate
         }
 
         // Gravity tooltip: ideal is 1 g everywhere; a station shows what people feel (spin ring 1 g, otherwise 0 g).
-        static readonly System.Text.RegularExpressions.Regex IdealG = new System.Text.RegularExpressions.Regex(@"Ideal Gravity: [^<]*(?=<color=#707070>g</color>)");
-        static readonly System.Text.RegularExpressions.Regex NowG = new System.Text.RegularExpressions.Regex(@"(?<!Ideal )Gravity: [^<]*(?=<color=#707070>g</color>)");
+        static readonly System.Text.RegularExpressions.Regex IdealG = new System.Text.RegularExpressions.Regex(@"Ideal Gravity: .*?(?=<color=#707070>g</color>)");
+        static readonly System.Text.RegularExpressions.Regex NowG = new System.Text.RegularExpressions.Regex(@"(?<!Ideal )Gravity: .*?(?=<color=#707070>g</color>)");
         static void SetGravityText(UIBasicInfoHabitabilityParameters ui, double felt)
         {
             var elem = AccessTools.Field(typeof(UIBasicInfoHabitabilityParameters), "gravity")?.GetValue(ui);
