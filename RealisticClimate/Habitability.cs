@@ -156,7 +156,8 @@ namespace RealisticClimate
         static bool RadCheckPrefix(CanBuildParameter.TerraformParameterOneCanBuild __instance, ObjectInfo __0, Data.ScriptableObject.FacilityBaseDescriptor __1,
                                    ref CanBuildParameter.TerraformParameterOneCanBuild.CheckResult __result)
         {
-            if (!HabOn || __instance == null || __0 == null) return true;
+            // __1 is null for the mission launch/landing checks (FlightConfig): those stay the game's, crews are judged in LandingPostfix.
+            if (!HabOn || __instance == null || __0 == null || __1 == null) return true;
             try
             {
                 if (Convert.ToInt32(__instance.terraformParameterSettingsCanBuild) != 5) return true;
