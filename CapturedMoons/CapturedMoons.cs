@@ -8,6 +8,10 @@
 // 1.2.0: a chosen moon's orbit (cfg MoonOrbits, default Luna) is listed under its planet, right after the moon.
 // 1.3.0: whole-asteroid pushes into a moon's orbit (Frank 2026-12-17). The game hides the "whole asteroid" box when the
 //        target is an orbit whose parent is a moon (ResourcesList::SetSpacecraft); cfg MoonOrbitCapture shows it.
+// 1.4.0: an asteroid pushed into a moon's orbit was drawn circling the planet (Frank 2026-12-17: Chariklo at Callisto showed in
+//        Jupiter's orbit, though the game counted it as Callisto's). The game hangs the rock's 3D object on the target's
+//        NBody and places it at a planet-sized fake distance. A second after it changes parent (push or load) the rock is
+//        re-hung on the moon and pulled in to a moon-sized distance (cfg MoonOrbitPlacement).
 // 1.2.2: a body used up as a space elevator counterweight, or destroyed, leaves the popup at once (and stays out on load).
 using System;
 using System.Collections.Generic;
@@ -22,7 +26,7 @@ using Game.Info;
 
 namespace CapturedMoons
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.3.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.4.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -55,6 +59,8 @@ namespace CapturedMoons
                 }
                 catch (Exception e) { Log.LogWarning("Captured Moons: moon-orbit capture hook failed: " + e.Message); }
             }
+            placeFix = Config.Bind("General", "MoonOrbitPlacement", true,
+                "Draw an asteroid captured around a moon next to that moon (the base game draws it circling the planet).").Value;
             var c = typeof(MajorObjectsDynamic).GetNestedType("<>c", BindingFlags.NonPublic);
             var filter = c != null ? AccessTools.Method(c, "<RenderMajorObjectsView>b__15_3") : null;
             if (filter != null && filter.ReturnType == typeof(bool))
@@ -180,6 +186,87 @@ namespace CapturedMoons
         {
             if (logged++ < 20) Log.LogInfo((__0 != null ? __0.ObjectName : "?") + " now orbits " + (__1 != null ? __1.ObjectName : "?") + "; redrawing the bottom bar");
             Redraw(__0);
+            if (placeFix && Captured(__0) && __1 != null && (__1.objectTypes == EObjectTypes.Moons || (__1.parentObjectInfo != null && __1.parentObjectInfo.objectTypes == EObjectTypes.Moons)))
+                pending[__0] = Time.realtimeSinceStartup + 1f;
+        }
+
+        // ---- 1.4.0 moon placement ----
+        static bool placeFix;
+        static readonly Dictionary<ObjectInfo, float> pending = new Dictionary<ObjectInfo, float>();
+        static readonly Type tFake = AccessTools.TypeByName("FakeObjectRotateAsRealObject");
+        static readonly Type tOU = AccessTools.TypeByName("OrbitUniversal");
+        static float nextCheck;
+        void Update()
+        {
+            if (pending.Count == 0 || Time.realtimeSinceStartup < nextCheck) return;
+            nextCheck = Time.realtimeSinceStartup + 0.5f;
+            if (Manager.LoadSaveManager.OnExtractAllFromSaveData) return;
+            foreach (var kv in pending.ToList())
+            {
+                if (Time.realtimeSinceStartup < kv.Value) continue;
+                pending.Remove(kv.Key);
+                try { PlaceAtMoon(kv.Key); } catch (Exception e) { Log.LogWarning("Moon placement for " + kv.Key.ObjectName + " skipped: " + e.Message); }
+            }
+        }
+        static string Chain(Transform t) { var parts = new List<string>(); for (int i = 0; t != null && i < 4; i++, t = t.parent) parts.Add(t.name); return string.Join(" < ", parts.ToArray()); }
+        static void PlaceAtMoon(ObjectInfo a)
+        {
+            if (a == null || a.gameObject == null) return;
+            var moon = a.parentObjectInfo;
+            while (moon != null && moon.objectTypes != EObjectTypes.Moons) moon = moon.parentObjectInfo;
+            if (moon == null || moon.parentObjectInfo == null) return;
+            var planet = moon.parentObjectInfo;
+            var fake = tFake == null ? null : a.gameObject.GetComponent(tFake);
+            var holder = a.OldNBodyGameObject;
+            var moonNb = moon.NBody; var planetNb = planet.NBody;
+            float dMoonPlanet = Vector3.Distance(moon.transform.position, planet.transform.position);
+            Log.LogInfo(string.Format("Moon placement {0}: before at {1:0.##} from {2}, {3:0.##} from {4} ({2}-{4} {5:0.##}); object {6}; holder {7}; moon NBody {8}; fake {9}",
+                a.ObjectName, Vector3.Distance(a.transform.position, moon.transform.position), moon.ObjectName,
+                Vector3.Distance(a.transform.position, planet.transform.position), planet.ObjectName, dMoonPlanet,
+                Chain(a.transform), holder == null ? "none" : Chain(holder.transform),
+                moonNb == null ? "none" : moonNb.name + (planetNb != null && moonNb == planetNb ? " (= planet's)" : ""),
+                fake == null ? "none" : Traverse.Create(fake).Field("distanceFake").GetValue<float>().ToString("0.##")));
+            Transform anchor = moonNb != null && moonNb != planetNb ? moonNb.transform : moon.transform;
+            if (holder != null && holder.transform != anchor && !anchor.IsChildOf(holder.transform))
+            {
+                holder.transform.SetParent(anchor, false);
+                holder.transform.localPosition = Vector3.zero;
+            }
+            if (fake != null)
+            {
+                if (moonNb != null && moonNb != planetNb && tOU != null)
+                {
+                    var ou = moonNb.GetComponent(tOU);
+                    if (ou != null) Traverse.Create(fake).Field("orbitUniversal").SetValue(ou);
+                }
+                float cur = Vector3.Distance(a.transform.position, moon.transform.position);
+                float want = dMoonPlanet * 0.2f;
+                if (cur > want && cur > 0f)
+                {
+                    var tr = Traverse.Create(fake).Field("distanceFake");
+                    float df = tr.GetValue<float>() * want / cur;
+                    tr.SetValue(df);
+                    var info = a.changeParentDataAdditionalInfo;
+                    if (info != null) Traverse.Create(info).Field("randomFakeDistance").SetValue(df);
+                }
+            }
+            pendingAfter[a] = Time.realtimeSinceStartup + 2f;
+        }
+        static readonly Dictionary<ObjectInfo, float> pendingAfter = new Dictionary<ObjectInfo, float>();
+        void LateUpdate()
+        {
+            if (pendingAfter.Count == 0) return;
+            foreach (var kv in pendingAfter.ToList())
+            {
+                if (Time.realtimeSinceStartup < kv.Value) continue;
+                pendingAfter.Remove(kv.Key);
+                var a = kv.Key; var moon = a == null ? null : a.parentObjectInfo;
+                while (moon != null && moon.objectTypes != EObjectTypes.Moons) moon = moon.parentObjectInfo;
+                if (a == null || moon == null || moon.parentObjectInfo == null) continue;
+                Log.LogInfo(string.Format("Moon placement {0}: now {1:0.##} from {2}, {3:0.##} from {4}; object {5}",
+                    a.ObjectName, Vector3.Distance(a.transform.position, moon.transform.position), moon.ObjectName,
+                    Vector3.Distance(a.transform.position, moon.parentObjectInfo.transform.position), moon.parentObjectInfo.ObjectName, Chain(a.transform)));
+            }
         }
 
         static void Redraw(ObjectInfo o)
