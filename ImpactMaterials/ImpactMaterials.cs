@@ -28,12 +28,12 @@ using ScriptableObjectScripts;
 
 namespace ImpactMaterials
 {
-    [BepInPlugin("com.grimacester.solarexpanse.impactmaterials", "Impact Materials", "1.4.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.impactmaterials", "Impact Materials", "1.5.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<float> ElevatorQuality;
-        internal static ConfigEntry<bool> Vaporize, KeepStoredRaw, DumpResources, CrashNotice, LogBigGains, ElevatorLoadFix, ElevatorDeposits, ScrapBuildings, CrewToOrbit, ModulesToOrbit;
+        internal static ConfigEntry<bool> Vaporize, KeepStoredRaw, DumpResources, CrashNotice, LogBigGains, ElevatorDeposits, ScrapBuildings, CrewToOrbit, ModulesToOrbit;
         internal static ConfigEntry<double> VaporizeBelowK;
         internal static ConfigEntry<float> StoredQuality;
         internal static ConfigEntry<string> ShipResources;
@@ -64,12 +64,11 @@ namespace ImpactMaterials
                 "Log every single gain of 1,000 t or more in a stockpile, with the game code that caused it (to trace resources that appear from nowhere).");
             var hm = new Harmony("com.grimacester.solarexpanse.impactmaterials");
             hm.PatchAll();
-            ElevatorLoadFix = Config.Bind("Fixes", "NoElevatorCargoOnLoad", true,
-                "Base game bug: every time a save loads, each space elevator sends its counterweight asteroid's cargo to the planet's orbit again, creating free resources. The first send, when the elevator is built, still happens.");
+            // 1.5.0: the no-resend-on-load fix for the base-game bug moved to Elevator Load Fix (Bug Fixes)
             ElevatorDeposits = Config.Bind("Elevator", "CounterweightDepositsToPlanet", true,
                 "When a space elevator is built, whatever is left in its counterweight asteroid's deposits moves to the planet as deposits (volatiles too, not into the air), with doubled mining quality (capped at the best grade).");
             ElevatorQuality = Config.Bind("Elevator", "DepositQualityMultiplier", 2f, "Mining quality multiplier for counterweight deposits moved to the planet.");
-            if (ElevatorLoadFix.Value || ElevatorDeposits.Value) ElevatorLoad.Patch(hm);
+            if (ElevatorDeposits.Value) ElevatorLoad.Patch(hm);
             CrashNotice = Config.Bind("Notifications", "CrashListsDeposits", true,
                 "The 'Asteroid X crashed on Y' notification lists the asteroid's deposits and where each went (air or ground deposit).");
             if (CrashNotice.Value) CrashNote.Patch(hm);
@@ -373,18 +372,15 @@ namespace ImpactMaterials
 
     static class ElevatorLoad
     {
-        static bool inLoadState; static int skips;
+        static bool inLoadState;
         internal static void Patch(Harmony hm)
         {
             var load = AccessTools.Method(typeof(Game.ObjectInfoDataScripts.CustomFacilitiesAndModules.FacilityBonus), "OnLoadState");
-            var send = AccessTools.Method(typeof(ObjectInfoData), "SendAllItems");
-            if (load == null || send == null) { Plugin.Log.LogWarning("Elevator load fix: game code not found; not active"); return; }
-            hm.Patch(load, prefix: new HarmonyMethod(typeof(ElevatorLoad), "LoadPre"), finalizer: new HarmonyMethod(typeof(ElevatorLoad), "LoadFin"));
-            hm.Patch(send, prefix: new HarmonyMethod(typeof(ElevatorLoad), "SendPre"));
             var built = AccessTools.Method(typeof(Game.ObjectInfoDataScripts.CustomFacilitiesAndModules.FacilityBonus), "SpaceElevatorPrefab3dViewAfterBuild");
-            int n = 2;
-            if (built != null && Plugin.ElevatorDeposits.Value) { hm.Patch(built, prefix: new HarmonyMethod(typeof(ElevatorLoad), "BuiltPre")); n++; }
-            Plugin.Log.LogInfo("Elevator fixes: " + n + " hooks (no resend on load " + Plugin.ElevatorLoadFix.Value + ", counterweight deposits to planet " + Plugin.ElevatorDeposits.Value + ")");
+            if (load == null || built == null) { Plugin.Log.LogWarning("Elevator counterweight deposits: game code not found; not active"); return; }
+            hm.Patch(load, prefix: new HarmonyMethod(typeof(ElevatorLoad), "LoadPre"), finalizer: new HarmonyMethod(typeof(ElevatorLoad), "LoadFin"));
+            hm.Patch(built, prefix: new HarmonyMethod(typeof(ElevatorLoad), "BuiltPre"));
+            Plugin.Log.LogInfo("Elevator: counterweight deposits move to the planet when built (2 hooks; the load resend fix is in Elevator Load Fix)");
         }
         static void LoadPre() { inLoadState = true; }
         static Exception LoadFin(Exception __exception) { inLoadState = false; return __exception; }
@@ -422,12 +418,6 @@ namespace ImpactMaterials
             catch (Exception e) { Plugin.Log.LogWarning("Elevator counterweight deposits skipped: " + e.Message); }
         }
 
-        static bool SendPre(ObjectInfoData __instance, ObjectInfoData __0)
-        {
-            if (!inLoadState || !Plugin.ElevatorLoadFix.Value) return true;
-            if (skips++ < 20) Plugin.Log.LogInfo("Elevator load fix: counterweight " + (__0 != null && __0.ObjectInfo != null ? __0.ObjectInfo.ObjectName : "?") + " did not resend its cargo to " + (__instance != null && __instance.ObjectInfo != null ? __instance.ObjectInfo.ObjectName : "?") + " (already sent when the elevator was built)");
-            return false;
-        }
     }
 
     static class GainWatch
