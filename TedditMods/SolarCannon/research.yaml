@@ -1,0 +1,21 @@
+enabled: true
+
+research_terraforming_solar_cannon:
+  name: "Solar Cannons"
+  description: "Power beaming applied to sunlight: a collector in orbit turns it into a beam that keeps its width across the Solar System, so worlds far from the Sun can be warmed from close to it."
+  icon: icons/cannon_tech.png
+  researchType: Biotech
+  researchSubType: SubBranch_Terraforming
+  isLocked: false
+  isLockedForUI: false
+  workHourToComplete: 4320000
+  stage: 0
+  subStage: -1
+  showInTree: false
+  newViewResearchTreeParent: research_terraforming_6
+  requirementsResearch:
+    - research_terraforming_6
+    - research_power_powersat
+  unlocks:
+    - action: UnlockFacility
+      id: build_terraform_solar_cannon

@@ -9,6 +9,9 @@
 // HabitabilityClass::mirrorsAndShadesInfluenceEstimationIterationsCount passes of
 // HabitabilityParametersNew::UpdateTemperature on a copy of the target's parameters. "Without" is done by
 // setting this target's allocatedCount to 0 for the calculation, then putting it back.
+// 1.6.0: Solar Cannon (Teddit folder SolarCannon, facility build_terraform_solar_cannon): its own strength, a beam that does not
+//        spread: strength = cannons x MirrorAreaKm2 x Cannon.Efficiency x (dT/dM)^2 / (pi R^2). The cannon gets the mirror's
+//        model, sits flat to the Sun in its own ring outside the mirrors (Cannon.OrbitRadii, default 2.25 radii). Readout says "cannons".
 // 1.5.0: mirror ring at 7.5 body radii (just outside Deimos at Mars); only as many rings as the mirrors need
 //        (MirrorRings 0 = no limit), and the ring stagger centres on the rings in use, so a single ring sits on the terminator.
 // 1.4.1: mirrors in up to 3 rings (Formation.MirrorRings), every shade drawn (Formation.MaxShadeModels 0).
@@ -35,13 +38,16 @@ using UnityEngine;
 
 namespace MirrorReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.5.4")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.6.0")]
     [BepInDependency(OldStationKeeping, BepInDependency.DependencyFlags.SoftDependency)] // so it loads first when present
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<string> Model;
-        internal static ConfigEntry<double> AreaKm2, ShadeAreaKm2;
+        internal static ConfigEntry<double> AreaKm2, ShadeAreaKm2, CannonEfficiency;
+        internal static ConfigEntry<float> CannonOrbitRadii;
+        internal const string CannonId = "build_terraform_solar_cannon", MirrorId = "build_terraform_space_mirror";
+        internal static bool IsCannon(FacilityBaseDescriptor d) { return d != null && d.ID == CannonId; }
         const string OldStationKeeping = "com.grimacester.solarexpanse.mirrorstationkeeping";
         void Awake()
         {
@@ -59,8 +65,19 @@ namespace MirrorReadout
             ShadeAreaKm2 = Config.Bind("Physics", "ShadeAreaKm2", 956000.0,
                 "Realistic model: blocking area of one shade, km2 (956000 = a 978 km square; 1.2: 478000). Each working shade blocks this " +
                 "area out of its body's sunlit disc (pi R^2), so small bodies need fewer shades. Game rule: a flat 0.6% each.");
+            CannonEfficiency = Config.Bind("Cannon", "Efficiency", 0.1935,
+                "Solar Cannon (Realistic model): share of the sunlight falling on its collector (MirrorAreaKm2) that arrives at the target as heat. " +
+                "The beam does not spread, so every target gets all of it. 0.1935 = about 3x one mirror at Mars when built at Mercury (0.387 AU); built farther from the Sun it sends less.");
+            CannonOrbitRadii = Config.Bind("Cannon", "OrbitRadii", 2.25f,
+                "Solar Cannon ring distance from the body's centre, in body radii (display only). If the body's mirror rings reach farther, the cannons sit just outside them.");
             var h = new Harmony("com.grimacester.solarexpanse.mirrorreadout");
             int ok = 0;
+            try
+            {
+                h.Patch(AccessTools.Method(typeof(ObjectInfo), "CreateObjectOnOrbit"), prefix: new HarmonyMethod(typeof(CannonModel), "Prefix"));
+                ok++;
+            }
+            catch (Exception e) { Log.LogError("CreateObjectOnOrbit hook failed: " + e.Message); }
             try
             {
                 var m = AccessTools.Method(typeof(FacilityBaseDescriptor), "GetFacilityStats");
@@ -75,7 +92,7 @@ namespace MirrorReadout
                 ok++;
             }
             catch (Exception e) { Log.LogError("GetFinalStrengthForObject hook failed: " + e.Message); }
-            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.5.4: " + ok + "/2 hooks; mirror model " + Model.Value +
+            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.6.0: " + ok + "/3 hooks; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
                 (Physics.Realistic ? ", " + AreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per mirror, " + ShadeAreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per shade" : ""));
 
             if (BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(OldStationKeeping))
@@ -144,7 +161,7 @@ namespace MirrorReadout
                 if (t == null) return true; // let the game log its own error
                 ObjectInfo at = __instance.ObjectInfoData != null ? __instance.ObjectInfoData.ObjectInfo : null;
                 if (at == null) return true;
-                __result = Strength(at, __0, t.allocatedCount);
+                __result = Plugin.IsCannon(__instance.facilityDescriptor) ? CannonStrength(at, __0, t.allocatedCount) : Strength(at, __0, t.allocatedCount);
                 return false;
             }
             catch (Exception e) { if (warned++ < 3) Plugin.Log.LogWarning("Realistic mirror strength skipped: " + e.Message); return true; }
@@ -164,6 +181,16 @@ namespace MirrorReadout
                 if (spotKm > rKm) capture = (rKm / spotKm) * (rKm / spotKm);
             }
             return mirrors * Plugin.AreaKm2.Value * (dT / dM) * (dT / dM) * capture / (Math.PI * rKm * rKm);
+        }
+
+        // Solar Cannon: collector area x sunlight at the cannon x efficiency, all of it delivered (the beam does not spread),
+        // over the target's disc and its own sunlight.
+        internal static double CannonStrength(ObjectInfo at, ObjectInfo target, long cannons)
+        {
+            if (cannons <= 0) return 0;
+            double dM = at.DistanceToSunInAU, dT = target.DistanceToSunInAU, rKm = target.Radius / 1000.0;
+            if (dM <= 0 || dT <= 0 || rKm <= 0) return 0;
+            return cannons * Plugin.AreaKm2.Value * Math.Max(0, Plugin.CannonEfficiency.Value) * (dT / dM) * (dT / dM) / (Math.PI * rKm * rKm);
         }
 
         // the planet (or dwarf planet, asteroid...) whose system an object belongs to: skip orbits and moons
@@ -188,8 +215,9 @@ namespace MirrorReadout
         // tooltips rebuild every frame; keep each result for a second
         static readonly Dictionary<string, KeyValuePair<float, double>> cache = new Dictionary<string, KeyValuePair<float, double>>();
 
-        internal static void Postfix(Facility __2, List<ValueTuple<string, string>> __result)
+        internal static void Postfix(FacilityBaseDescriptor __instance, Facility __2, List<ValueTuple<string, string>> __result)
         {
+            if (Plugin.IsCannon(__instance)) CannonModel.Ensure(__instance);
             var f = __2 as SpaceMirrorOrShadeFacility;
             if (f == null || __result == null) return;
             try
@@ -209,7 +237,7 @@ namespace MirrorReadout
                     if (oi == null || oi == first) continue;
                     double strength = f.GetFinalStrengthForObject(oi) ?? 0;
                     double delta = Delta(f, t, oi);
-                    extra.Add((Label(oi, t.allocatedCount, strength), Sun(t.allocatedCount, strength) + Value(delta)));
+                    extra.Add((Label(oi, t.allocatedCount, strength), Sun(t.allocatedCount, strength, Plugin.IsCannon(f.facilityDescriptor)) + Value(delta)));
                     Report(f, oi, t.allocatedCount, strength, delta);
                 }
                 if (extra.Count > 0 && (targets[0] == null || targets[0].allocatedCount <= 0)) { __result.RemoveAt(row); row--; } // 1.2.1: drop the empty primary row
@@ -254,11 +282,11 @@ namespace MirrorReadout
         }
 
         // 1.2.1: mirror count and sunlight go in the value column; in the label they ran over the number
-        static string Sun(long mirrors, double strength)
+        static string Sun(long mirrors, double strength, bool cannon = false)
         {
             double pc = strength * 100;
             string pct = pc >= 10 ? pc.ToString("0", CultureInfo.InvariantCulture) : pc.ToString("0.#", CultureInfo.InvariantCulture);
-            return mirrors + "x, +" + pct + "% sun  ";
+            return cannon ? mirrors + (mirrors == 1 ? " cannon, +" : " cannons, +") + pct + "% sun  " : mirrors + "x, +" + pct + "% sun  ";
         }
 
         static string Value(double delta)
@@ -282,7 +310,7 @@ namespace MirrorReadout
                 var tc = SerializedMonoBehaviourSingleton<AllScriptableObjectManager>.Instance.TerraformationConfig;
                 ObjectInfo parent = oi.ParentObjectInfo;
                 Plugin.Log.LogInfo(string.Format(CultureInfo.InvariantCulture,
-                    "Mirror at {0} ({1:0.###} AU) -> {2} ({3:0.###} AU{4}): {5} mirrors, +{6:0.##}% sunlight, {7:+0.##;-0.##;0} C; p={8}, k={9}, iterations={10}, model {11}, target radius {12:0} km",
+                    (Plugin.IsCannon(f.facilityDescriptor) ? "Solar cannon" : "Mirror") + " at {0} ({1:0.###} AU) -> {2} ({3:0.###} AU{4}): {5} units, +{6:0.##}% sunlight, {7:+0.##;-0.##;0} C; p={8}, k={9}, iterations={10}, model {11}, target radius {12:0} km",
                     at != null ? at.ObjectName : "?", at != null ? at.DistanceToSunInAU : 0f,
                     oi.ObjectName, oi.DistanceToSunInAU,
                     parent != null ? ", parent " + parent.ObjectName + " " + parent.DistanceToSunInAU.ToString("0.###", CultureInfo.InvariantCulture) + " AU" : "",
@@ -291,6 +319,44 @@ namespace MirrorReadout
                     tc.Habitability.mirrorsAndShadesInfluenceEstimationIterationsCount, Plugin.Model.Value, oi.Radius / 1000.0));
             }
             catch (Exception e) { if (warned++ < 3) Plugin.Log.LogWarning("Mirror report skipped: " + e.Message); }
+        }
+    }
+}
+
+namespace MirrorReadout
+{
+    // The Solar Cannon is a new Teddit facility with no model of its own: before the game draws it, give it the mirror's
+    // models and their scale settings (every Unity object field the cannon lacks, and the scalePrefab* fields).
+    static class CannonModel
+    {
+        static bool done;
+        internal static void Prefix(object __0) { if (!done && __0 is FacilityBaseDescriptor d && Plugin.IsCannon(d)) Ensure(d); }
+        internal static void Ensure(FacilityBaseDescriptor cannon)
+        {
+            if (done || cannon == null) return;
+            done = true;
+            try
+            {
+                FacilityBaseDescriptor mirror = null;
+                foreach (var d in Resources.FindObjectsOfTypeAll<FacilityBaseDescriptor>()) if (d != null && d.ID == Plugin.MirrorId) { mirror = d; break; }
+                if (mirror == null) { Plugin.Log.LogWarning("Solar cannon: mirror descriptor not found, no model"); return; }
+                int n = 0; var names = new List<string>();
+                for (var t = cannon.GetType(); t != null && t != typeof(ScriptableObject) && t != typeof(object); t = t.BaseType)
+                    foreach (var f in t.GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly))
+                    {
+                        if (!f.DeclaringType.IsAssignableFrom(mirror.GetType())) continue;
+                        bool unity = typeof(UnityEngine.Object).IsAssignableFrom(f.FieldType);
+                        bool scale = f.Name.IndexOf("scalePrefab", StringComparison.OrdinalIgnoreCase) >= 0;
+                        if (!unity && !scale) continue;
+                        if (f.Name.IndexOf("icon", StringComparison.OrdinalIgnoreCase) >= 0 || f.Name.IndexOf("sprite", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                        var mine = f.GetValue(cannon); var theirs = f.GetValue(mirror);
+                        if (theirs == null) continue;
+                        if (unity && (mine as UnityEngine.Object) != null) continue;
+                        f.SetValue(cannon, theirs); n++; names.Add(f.Name);
+                    }
+                Plugin.Log.LogInfo("Solar cannon: copied " + n + " model fields from the mirror (" + string.Join(", ", names.ToArray()) + ")");
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("Solar cannon model copy failed: " + e.Message); }
         }
     }
 }

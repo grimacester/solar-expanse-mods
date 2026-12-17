@@ -283,7 +283,7 @@ namespace MirrorStationKeeping
     [HarmonyPatch(typeof(SpawnPoinObjectOnOrbit), "Update")]
     static class HoldPatch
     {
-        enum Kind { Unknown, None, Shade, Mirror }
+        enum Kind { Unknown, None, Shade, Mirror, Cannon }
         static readonly Dictionary<int, Kind> kinds = new Dictionary<int, Kind>();
         static readonly AccessTools.FieldRef<ObjectOnOrbit, FacilityBaseDescriptor> fDesc =
             AccessTools.FieldRefAccess<ObjectOnOrbit, FacilityBaseDescriptor>("facilityBaseDescriptor");
@@ -301,14 +301,14 @@ namespace MirrorStationKeeping
             var ooo = sp.GetComponentInChildren<ObjectOnOrbit>(true);
             if (ooo == null) return Kind.Unknown;   // model not spawned yet: look again next frame
             var d = fDesc(ooo);
-            k = Plugin.IsShadeOrMirror(d) ? (d.specialAbilityParameter < 0 ? Kind.Shade : Kind.Mirror) : Kind.None;
+            k = Plugin.IsShadeOrMirror(d) ? (MirrorReadout.Plugin.IsCannon(d) ? Kind.Cannon : d.specialAbilityParameter < 0 ? Kind.Shade : Kind.Mirror) : Kind.None;
             kinds[id] = k;
             return k;
         }
 
         static Group GroupOf(SpawnPoinObjectOnOrbit sp, Transform parent, Kind k, out int index)
         {
-            long key = ((long)parent.GetInstanceID() << 2) | (long)k;
+            long key = ((long)parent.GetInstanceID() << 3) | (long)k;
             Group g;
             if (!groups.TryGetValue(key, out g)) groups[key] = g = new Group();
             // Unity null: model destroyed; 1.4.3: or hidden by this mod. 1.5.4: a model the game switches off for a moment
@@ -376,6 +376,21 @@ namespace MirrorStationKeeping
             return index % RingsUsed(total, r0, s);
         }
         const float MaxShadeStep = 12f * Mathf.Deg2Rad;
+
+        // 1.6.0: Solar Cannon ring: CannonOrbitRadii, or one ring step outside this body's outermost mirror ring.
+        static float CannonBase(Transform parent, BodyInfo ob, bool known, float mirrorBase)
+        {
+            float want = MirrorReadout.Plugin.CannonOrbitRadii.Value > 0f ? MirrorReadout.Plugin.CannonOrbitRadii.Value : 2.25f;
+            if (!known) return want;
+            Group mg;
+            if (!groups.TryGetValue(((long)parent.GetInstanceID() << 3) | (long)Kind.Mirror, out mg) || mg.members.Count == 0) return want;
+            double sz = Plugin.MirrorSizeKm.Value * ob.visR / Math.Max(1.0, ob.realKm) * Mathf.Max(1f, Plugin.Spacing.Value);
+            if (sz <= 0) return want;
+            double r0 = mirrorBase * ob.visR;
+            int rings = RingsUsed(mg.members.Count, r0, sz);
+            float outer = (float)(RingR(r0, sz, rings) / ob.visR);   // one step past the last mirror ring
+            return Mathf.Max(want, outer);
+        }
 
         static float ModelAngle(SpawnPoinObjectOnOrbit sp, float dist)
         {
@@ -634,7 +649,7 @@ namespace MirrorStationKeeping
             try
             {
                 var k = KindOf(__instance);
-                if (k == Kind.Shade ? !Plugin.Shades.Value : k == Kind.Mirror ? !Plugin.Mirrors.Value : true) return;
+                if (k == Kind.Shade ? !Plugin.Shades.Value : (k == Kind.Mirror || k == Kind.Cannon) ? !Plugin.Mirrors.Value : true) return;
                 var spawn = __instance.Spawn; var pivot = __instance.transform; var parent = pivot.parent;
                 if (spawn == null || parent == null) return;
                 var sun = MonoBehaviourSingleton<Manager.ObjectInfoManager>.Instance.mainObjectInfoSun;
@@ -679,7 +694,8 @@ namespace MirrorStationKeeping
                 // shade roll set in Orient); a hexagon of squares left wide gaps. Mirrors keep the hexagon.
                 Vector2 h = (k == Kind.Shade && Plugin.ShadeFaceSun.Value ? Grid(slot) : Hex(slot)) * g.step;
                 Vector3 want = (c + u * Mathf.Tan(h.x) + v * Mathf.Tan(h.y)).normalized;
-                bool ring = k == Kind.Mirror && Plugin.MirrorRing.Value;
+                bool cannon = k == Kind.Cannon;
+                bool ring = (k == Kind.Mirror && Plugin.MirrorRing.Value) || cannon;
                 float ringRadii = 0f, ringZ = 0f;
                 if (ring)
                 {
@@ -689,6 +705,7 @@ namespace MirrorStationKeeping
                     BodyInfo ob;
                     bool known = bodyInfo.TryGetValue(parent.GetInstanceID(), out ob) && ob.visR > 0f;
                     float baseRadii = Plugin.MirrorOrbitRadii.Value > 0f ? Plugin.MirrorOrbitRadii.Value : (known ? radial.magnitude / ob.visR : 1.2f);
+                    if (cannon) baseRadii = CannonBase(parent, ob, known, baseRadii);
                     int slot0 = index, onRing = Mathf.Max(1, g.members.Count), ringNo = 0, ringsUsed = 1;
                     if (known)
                     {
@@ -702,7 +719,7 @@ namespace MirrorStationKeeping
                     if (ringRadii <= 0f) ringRadii = baseRadii;
                     // 1.4.2: stagger the rings along the Sun line: inner back, middle on the terminator, outer forward, so beams aimed
                     // at the body pass beside the rings inside them instead of into them
-                    if (known && Plugin.MirrorRingStagger.Value > 0f)
+                    if (known && !cannon && Plugin.MirrorRingStagger.Value > 0f)
                     {
                         double sz = DesignSize(__instance, k) * Mathf.Max(1f, Plugin.Spacing.Value);
                         float mid = (ringsUsed - 1) * 0.5f, dk = ringNo - mid;   // 1.5.0: centred on the rings in use (1.4.2: on MirrorRings)
@@ -720,8 +737,8 @@ namespace MirrorStationKeeping
                         double rKm = ob.realKm * baseRadii;
                         double per;
                         ang += OrbitPhase(ob, rKm, out per);
-                        if (ringNo == 0 && orbitLogged.Add(parent.GetInstanceID()))
-                            Plugin.Log.LogInfo(string.Format("Mirror orbit at {0}: {1:0} km ({2:0.0} radii), true period {3:0.0} h, clock {4}{5}",
+                        if (ringNo == 0 && orbitLogged.Add(parent.GetInstanceID() * 2 + (cannon ? 1 : 0)))
+                            Plugin.Log.LogInfo(string.Format((cannon ? "Solar cannon" : "Mirror") + " orbit at {0}: {1:0} km ({2:0.0} radii), true period {3:0.0} h, clock {4}{5}",
                                 ob.name, rKm, rKm / ob.realKm, per / 3600.0, Plugin.OrbitClock.Value,
                                 string.Equals(Plugin.OrbitClock.Value, "Game", StringComparison.OrdinalIgnoreCase) ? "" : " (" + Plugin.VisualOrbitSeconds.Value + " s per orbit)"));
                     }
@@ -733,7 +750,7 @@ namespace MirrorStationKeeping
                 pivot.rotation = q * pivot.rotation;
 
                 // 1.3.2: distance from the body, in body radii (0 = the game's own)
-                float radii = k == Kind.Mirror ? Plugin.MirrorOrbitRadii.Value : Plugin.ShadeDistanceRadii.Value;
+                float radii = k == Kind.Mirror ? Plugin.MirrorOrbitRadii.Value : k == Kind.Cannon ? MirrorReadout.Plugin.CannonOrbitRadii.Value : Plugin.ShadeDistanceRadii.Value;
                 BodyInfo db;
                 if (bodyInfo.TryGetValue(parent.GetInstanceID(), out db) && db.visR > 0f)
                 {
@@ -758,7 +775,9 @@ namespace MirrorStationKeeping
                 //   Mirror: face bisects the Sun and the body (bounces sunlight down onto it); edge along the ring.
                 //   Shade: face square to the Sun; edge along the body's north-south line, so the array lines up.
                 Vector3 pos = spawn.position;
-                if (k == Kind.Mirror && Plugin.MirrorFaceSun.Value)
+                if (cannon)
+                    Orient(__instance, k, toSun, Vector3.Cross(toSun, pos - center));   // flat: face square to the Sun, no tilt toward the body
+                else if (k == Kind.Mirror && Plugin.MirrorFaceSun.Value)
                     Orient(__instance, k, toSun + (center - pos).normalized, Vector3.Cross(toSun, pos - center));
                 else if (k == Kind.Shade && Plugin.ShadeFaceSun.Value)
                     Orient(__instance, k, toSun, Vector3.Cross(toSun, inPlane));
@@ -767,7 +786,7 @@ namespace MirrorStationKeeping
                 {
                     g.logged = g.members.Count;
                     Plugin.Log.LogInfo(string.Format("{0} array at {1}: {2} models, {3:0.0} deg apart",
-                        k == Kind.Shade ? "Shade" : "Mirror", parent.parent != null ? parent.parent.name : parent.name, g.members.Count, g.step * Mathf.Rad2Deg));
+                        k == Kind.Shade ? "Shade" : k == Kind.Cannon ? "Solar cannon" : "Mirror", parent.parent != null ? parent.parent.name : parent.name, g.members.Count, g.step * Mathf.Rad2Deg));
                     g.posLogAt = Time.unscaledTime + 3f;
                 }
                 // 1.3.3: 3 s after the array changes, log where every model is and whether it draws (Mercury's 2nd shade check)
@@ -782,7 +801,7 @@ namespace MirrorStationKeeping
                         foreach (var r in m.Spawn.GetComponentsInChildren<MeshRenderer>(true)) { all++; if (r.enabled && r.gameObject.activeInHierarchy) on++; }
                         sb.AppendFormat(" [{0:0.00},{1:0.00},{2:0.00} r={3:0.00} active={4} renderers {5}/{6}]", o.x, o.y, o.z, o.magnitude, m.gameObject.activeInHierarchy, on, all);
                     }
-                    Plugin.Log.LogInfo((k == Kind.Shade ? "Shade" : "Mirror") + " positions at " + (parent.parent != null ? parent.parent.name : parent.name) + ":" + sb);
+                    Plugin.Log.LogInfo((k == Kind.Shade ? "Shade" : k == Kind.Cannon ? "Solar cannon" : "Mirror") + " positions at " + (parent.parent != null ? parent.parent.name : parent.name) + ":" + sb);
                 }
             }
             catch (Exception e)

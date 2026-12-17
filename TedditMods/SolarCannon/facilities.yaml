@@ -1,0 +1,39 @@
+enabled: true
+
+# Orbital mirror: a quarter of the materials (rounded up to the nearest 100) and of the upkeep.
+build_terraform_space_mirror:
+  maintenanceCostPerDay: 2.5
+  buildResources:
+    id_resource_glass: 6800
+    id_resource_plastic: 500
+    id_resource_steel: 300
+
+# Solar Cannon: a mirror-sized collector that converts sunlight into an infrared beam that does not spread.
+# Realistic Mirrors and Shades (1.6.0+) computes its heating, gives it the mirror's model and holds it flat to the Sun.
+build_terraform_solar_cannon:
+  facilityType: Terraformation
+  possiblePlacement: Orbit
+  icon: icons/cannon.png
+  name: "Solar Cannon"
+  description: "A collector the size of an orbital mirror turns sunlight into a tight infrared beam and aims it at another world. The beam does not spread with distance, but turning light into a beam and back into heat loses most of the power; the closer to the Sun it is built, the more it has to send."
+  maintenanceCostPerDay: 20
+  energyConsumption: 0
+  needWorkersToWork: 0
+  isLocked: true
+  specialAbility: SpaceMirrorOrShade
+  specialAbilityParameter: 0.216
+  upkeepStacking: false
+  upkeepStackingValue: 0
+  blockStacking: false
+  canBuildBy: None
+  timeToBuildInDays: 1600
+  constructionEquipmentCountIsRequired: true
+  facilityItemClass: SpaceMirrorOrShadeFacility
+  buildCost: 0
+  buildResources:
+    id_resource_glass: 27000
+    id_resource_plastic: 2000
+    id_resource_steel: 1000
+    id_resource_alloy: 2000
+    id_resource_raremetal: 1000
+    id_resource_chips: 500
