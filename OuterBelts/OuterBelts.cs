@@ -850,6 +850,8 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                 double share = Math.Max(0, Math.Min(1, d.giantShare()));
                 int giantsWanted = share > 0 && slots > 0 ? Math.Min(slots, Math.Max(1, (int)Math.Round(slots * share))) : 0;
                 int giants = all.Count(o => o != null && !o.IsInGameDestroy && IsOurs(o, out dd) && dd == d && IsGiant(o.idTranslation, d));
+                // Existing saves whose belt is already full still get their giants (one over the total until a small one is gone).
+                if (giants < giantsWanted) need = Math.Max(need, giantsWanted - giants);
                 for (int k = 0; k < need; k++)
                 {
                     bool giant = giants < giantsWanted;
