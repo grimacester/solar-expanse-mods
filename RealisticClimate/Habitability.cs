@@ -106,6 +106,13 @@ namespace RealisticClimate
             catch (Exception e) { Plugin.Log.LogError("habitability radiation build check hook failed: " + e); }
             try
             {
+                // Crew compartments are Surface/Orbit modules, so the game parks them inactive at space stations.
+                h.Patch(AccessTools.Method(typeof(ObjectInfoData), "CanAddFacility"), postfix: new HarmonyMethod(typeof(Climate), "PodStationPostfix"));
+                ok++;
+            }
+            catch (Exception e) { Plugin.Log.LogError("crew compartment station hook failed: " + e); }
+            try
+            {
                 h.Patch(AccessTools.Method(typeof(CanBuildParameter), "CanBuildCheckHabitabilityParametersAndPlanetCharacteristic"),
                     prefix: new HarmonyMethod(typeof(Climate), "GatePrefix"));
                 ok++;
@@ -153,6 +160,20 @@ namespace RealisticClimate
         // cloud cities only where a floating band exists. Other limits (gravity, pressure) stay the game's.
         static readonly HashSet<string> radLogged = new HashSet<string>();
         static readonly Dictionary<ObjectInfo, KeyValuePair<float, double>> radCache = new Dictionary<ObjectInfo, KeyValuePair<float, double>>();
+        static int podLogs;
+        static void PodStationPostfix(ObjectInfoData __instance, Data.ScriptableObject.FacilityBaseDescriptor __0, ref bool __result)
+        {
+            if (__result || !Plugin.PodHousing.Value || __instance == null || __0 == null || (int)__0.specialAbilityFacilityNew != 8192) return;
+            try
+            {
+                var o = __instance.ObjectInfo;
+                if (o == null || !IsStation(o)) return;
+                __result = true;
+                if (podLogs++ < 3) Plugin.Log.LogInfo("habitability: crew compartment " + __0.ID + " allowed at station " + SafeName(o));
+            }
+            catch { }
+        }
+
         static bool RadCheckPrefix(CanBuildParameter.TerraformParameterOneCanBuild __instance, ObjectInfo __0, Data.ScriptableObject.FacilityBaseDescriptor __1,
                                    ref CanBuildParameter.TerraformParameterOneCanBuild.CheckResult __result)
         {
