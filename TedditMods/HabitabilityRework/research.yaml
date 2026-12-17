@@ -94,7 +94,7 @@ research_hab_aerostat:
   newViewResearchTreeParent: research_lifesup_6
   requirementsResearch:
     - research_lifesup_6
-    - research_mat_upgr2
+    - research_mat_fibre2
   unlocks:
     - action: UnlockFacility
       id: build_hab_cloudcity
