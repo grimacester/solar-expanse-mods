@@ -24,7 +24,7 @@ using Game.UI.Windows.Windows;
 
 namespace AsteroidMassFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.asteroidmassfix", "Asteroid Mass Fix", "1.4.6")]
+    [BepInPlugin("com.grimacester.solarexpanse.asteroidmassfix", "Asteroid Mass Fix", "1.5.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -45,9 +45,10 @@ namespace AsteroidMassFix
             FuelPushScale = Config.Bind("Fix", "FuelPushScale", 0.943, "Realistic mode: fuel weight (t) = this x cube root of the real mass (kg). 0.943 = about 20% more fuel than the deposit total for an average rock.");
             LogMasses = Config.Bind("Debug", "LogMasses", true, "Log the asteroid masses used (at most every few seconds).");
             RealisticMass.Bind(Config);
+            ImpactLimit.Bind(Config);
             RealisticMass.LoadStore();
             new Harmony("com.grimacester.solarexpanse.asteroidmassfix").PatchAll();
-            Log.LogInfo("Asteroid Mass Fix active: all ships " + CountAllShips.Value + ", asteroid mass " + RockMass.Value + " x" + Multiplier.Value + "; push mass " + RealisticMass.Model.Value);
+            Log.LogInfo("Asteroid Mass Fix active: all ships " + CountAllShips.Value + ", asteroid mass " + RockMass.Value + " x" + Multiplier.Value + "; push mass " + RealisticMass.Model.Value + "; crash limit " + (ImpactLimit.Enabled.Value ? ImpactLimit.MaxKm.Value.ToString("0") + " km" : "off"));
         }
 
         float nextTick;

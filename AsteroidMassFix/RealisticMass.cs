@@ -264,13 +264,13 @@ namespace AsteroidMassFix
             {
                 var t = Traverse.Create(__instance);
                 var o = t.Field("objectInfo").GetValue<ObjectInfo>();
-                var extra = RealisticMass.TooltipLines(o);
-                if (extra == null) return;
+                var extra = RealisticMass.TooltipLines(o) + ImpactLimit.TooltipLine(o);
+                if (string.IsNullOrEmpty(extra)) return;
                 var tip = t.Field("showToolTipMass").GetValue();
                 if (tip == null) return;
                 var p = Traverse.Create(tip).Property("CustomTextFromCode");
                 var text = p.GetValue<string>() ?? "";
-                if (!text.Contains("Quality:")) p.SetValue(text + extra);
+                if (!text.Contains("Quality:") && !text.EndsWith(extra)) p.SetValue(text + extra);
             }
             catch (Exception e) { if (warned++ < 3) Plugin.Log.LogWarning("Mass tooltip skipped: " + e.Message); }
         }
