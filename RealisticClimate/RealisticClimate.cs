@@ -61,7 +61,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.9.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.9.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -71,7 +71,7 @@ namespace RealisticClimate
         internal static ConfigEntry<double> RainSpeed, ThermalInertia, MaxSwingShare;
         internal static ConfigEntry<bool> DaySwing, WaterTooltip, GasTooltip;
         internal static ConfigEntry<string> HabModel, BeltDose, FieldFactor, ShieldIds;
-        internal static ConfigEntry<double> ShieldPeople, SpaceGcr, SolarStorms, FloatMinLift, FloatMaxTempC, SpinMaxGravity, SupplyMult, UndergroundMinDose;
+        internal static ConfigEntry<double> ShieldPeople, SpaceGcr, SolarStorms, FloatMinLift, FloatMaxTempC, SpinMaxGravity, SupplyMult, UndergroundMinDose, FacilityMaxDose;
         internal static ConfigEntry<bool> SwapOldMagnets;
         internal static ConfigEntry<bool> HabTooltip;
         internal static ConfigEntry<string> SolarDays, ReleaseMt;
@@ -226,6 +226,9 @@ namespace RealisticClimate
             UndergroundMinDose = Config.Bind("Habitability", "UndergroundMinDoseMSv", 20.0,
                 "Underground habitats and lava-tube cities can be built only where a surface habitat would get at least this dose (mSv/yr), " +
                 "or where the surface is unlivable. Titan, Earth and Venus-like thick air: no need to dig in. 0 = anywhere.");
+            FacilityMaxDose = Config.Bind("Habitability", "FacilityMaxDoseMSv", 1000.0,
+                "Facilities the game limits by radiation (farms and the like) can be built where the outdoor dose is below this (mSv/yr), " +
+                "using Realistic Climate's dose with your shields. 1000 = radiation sickness for field workers over time.");
             SwapOldMagnets = Config.Bind("Habitability", "SwapOldMagnetosphereGenerators", true,
                 "Planet-wide magnetosphere generators already built (later start epochs, old saves) become Settlement Magnetic Shields, one for one.");
             FloatMaxTempC = Config.Bind("Habitability", "FloatingCityMaxTempC", 50.0, "Floating cities cannot sit in air hotter than this (cooling a kilometre-wide hull).");
@@ -274,7 +277,7 @@ namespace RealisticClimate
             }
             catch (Exception e) { Log.LogError("Pressure tooltip hook failed: " + e); }
             Climate.PatchHab(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.9.1: " + ok + "/11 hooks; habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.9.2: " + ok + "/12 hooks; habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);

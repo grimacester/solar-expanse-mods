@@ -98,6 +98,14 @@ namespace RealisticClimate
             catch (Exception e) { Plugin.Log.LogError("habitability tooltip hook failed: " + e); }
             try
             {
+                // Every facility's "radiation too high" check reads the game's old R value; judge it by Realistic Climate's dose instead.
+                h.Patch(AccessTools.Method(typeof(CanBuildParameter.TerraformParameterOneCanBuild), "Check"),
+                    prefix: new HarmonyMethod(typeof(Climate), "RadCheckPrefix"));
+                ok++;
+            }
+            catch (Exception e) { Plugin.Log.LogError("habitability radiation build check hook failed: " + e); }
+            try
+            {
                 h.Patch(AccessTools.Method(typeof(CanBuildParameter), "CanBuildCheckHabitabilityParametersAndPlanetCharacteristic"),
                     prefix: new HarmonyMethod(typeof(Climate), "GatePrefix"));
                 ok++;
@@ -143,6 +151,38 @@ namespace RealisticClimate
         // Build gates for housing: the radiation window (underground only where it is bad, surface only where it is mild) is
         // replaced by "outdoor work must not be lethal" (with the colony's own shields); 0g habitats up to SpinMaxGravity;
         // cloud cities only where a floating band exists. Other limits (gravity, pressure) stay the game's.
+        static readonly HashSet<string> radLogged = new HashSet<string>();
+        static readonly Dictionary<ObjectInfo, KeyValuePair<float, double>> radCache = new Dictionary<ObjectInfo, KeyValuePair<float, double>>();
+        static bool RadCheckPrefix(CanBuildParameter.TerraformParameterOneCanBuild __instance, ObjectInfo __0, Data.ScriptableObject.FacilityBaseDescriptor __1,
+                                   ref CanBuildParameter.TerraformParameterOneCanBuild.CheckResult __result)
+        {
+            if (!HabOn || __instance == null || __0 == null) return true;
+            try
+            {
+                if (Convert.ToInt32(__instance.terraformParameterSettingsCanBuild) != 5) return true;
+                KeyValuePair<float, double> hit; double outdoor;
+                if (radCache.TryGetValue(__0, out hit) && Time.unscaledTime - hit.Key < 2f) outdoor = hit.Value;
+                else
+                {
+                    var e = EnvOf(__0, __0.HabitabilityParameters);
+                    var player = Player();
+                    var d = player != null ? __0.GetObjectInfoData(player) : null;
+                    outdoor = ScoreOf(e, e.station ? Housing.Station : Housing.Surface, d != null && CountShields(d, __0) > 0, Done(player)).outdoor;
+                    if (radCache.Count > 500) radCache.Clear();
+                    radCache[__0] = new KeyValuePair<float, double>(Time.unscaledTime, outdoor);
+                }
+                var sc = new Score { outdoor = outdoor };
+                bool tooHigh = sc.outdoor > Plugin.FacilityMaxDose.Value;
+                __result = (CanBuildParameter.TerraformParameterOneCanBuild.CheckResult)(tooHigh ? 1 : 0);
+                string key = (__1 != null ? __1.ID : "?") + "@" + SafeName(__0);
+                if (radLogged.Count < 200 && radLogged.Add(key))
+                    Plugin.Log.LogInfo(string.Format(CultureInfo.InvariantCulture, "habitability: build check for {0}: outdoor {1:0.#} mSv/yr vs limit {2:0} -> {3} (game R limit {4:0.##}, game R {5:0.##})",
+                        key, sc.outdoor, Plugin.FacilityMaxDose.Value, tooHigh ? "too high" : "ok", __instance.max, __0.HabitabilityParameters != null ? __0.HabitabilityParameters.radiation : double.NaN));
+                return false;
+            }
+            catch (Exception ex) { if (habErrors++ < 5) Plugin.Log.LogWarning("habitability radiation build check left to the game: " + ex.Message); return true; }
+        }
+
         static bool GatePrefix(CanBuildParameter __instance, ObjectInfoData __0, Data.ScriptableObject.FacilityBaseDescriptor __1, ref bool __result)
         {
             if (!HabOn || __0 == null || __1 == null || oidObject == null) return true;
