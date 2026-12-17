@@ -1,5 +1,7 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// No Queue Popup 1.3.0 - BepInEx 5 plugin for Solar Expanse.
+// No Queue Popup 1.4.0 - BepInEx 5 plugin for Solar Expanse.
+// 1.4.0: one construction notice per body when nothing is under construction there any more, listing everything
+// finished since (BuildSummary.cs; cfg [Notifications] ConstructionSummary, false = the game's notice per building).
 // 1.3.0: a waiting item's tooltip always lists what it needs, what is missing here, and how much of that the
 // surface below (for an orbit) or the low orbit above (for a planet) holds. The game shows no resources in some cases.
 // 1.2.0: the construction queue no longer waits in strict order. The game only ever tries the FIRST
@@ -31,13 +33,15 @@ using Game.UI.Windows.Windows;
 
 namespace NoQueuePopup
 {
-    [BepInPlugin("com.grimacester.solarexpanse.noqueuepopup", "No Queue Popup", "1.3.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.noqueuepopup", "No Queue Popup", "1.4.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.noqueuepopup";
         const string PopupKey = "PopUp.AddBuildingToResourceQuery";
         static ManualLogSource Log;
         static bool started;
+        bool active;
+        void Update() { if (active) BuildSummary.Tick(); }
         static int replaced, rest;
 
         void Awake()
@@ -47,12 +51,14 @@ namespace NoQueuePopup
             started = true;
             Log = Logger;
             QueueSkipAhead.Init(Config, Log, new Harmony(HarmonyId + ".queue"));
+            BuildSummary.Init(Config, Log, new Harmony(HarmonyId + ".summary"));
+            active = true;
             try
             {
                 var target = AccessTools.Method(typeof(ObjectInfoWindow), "FacilityListOnOnClickCreateFacilityPart1");
                 if (target == null) { Log.LogWarning("FacilityListOnOnClickCreateFacilityPart1 not found (game updated?); popup left on"); return; }
                 new Harmony(HarmonyId).Patch(target, transpiler: new HarmonyMethod(typeof(Plugin).GetMethod("Transpiler", BindingFlags.Static | BindingFlags.NonPublic)));
-                if (replaced == 1 && rest == 1) Log.LogInfo("No Queue Popup 1.3.0 active: confirmation skipped, " + rest + "/1 partial-order hook");
+                if (replaced == 1 && rest == 1) Log.LogInfo("No Queue Popup 1.4.0 active: confirmation skipped, " + rest + "/1 partial-order hook");
                 else Log.LogWarning("No Queue Popup: expected 1 popup call and 1 partial hook, got " + replaced + "/" + rest + " (game updated?)");
             }
             catch (Exception e) { Log.LogError("No Queue Popup failed to hook: " + e); }

@@ -29,7 +29,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.5.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.5.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -880,7 +880,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                 {
                     bool giant = giants < giantsWanted;
                     string name;
-                    do name = d.prefix + (giant ? rng.Next(10000, 99999) : rng.Next(1000, 9999)); while (Exists(all, name));
+                    do name = d.prefix + (giant ? "BIG-" + rng.Next(1000, 9999) : rng.Next(1000, 9999).ToString()); while (Exists(all, name));
                     double total = R(30000, 150000); Mix mix = d.mix;
                     if (giant)
                     {
@@ -895,11 +895,12 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             if (made > 0) Plugin.Log.LogInfo("Created " + made + " asteroids in the Outer Belts groups");
         }
 
-        // Giants carry a 5-digit designation (KBO-12345); ordinary random bodies 4 digits.
+        // Giants are KBO-BIG-1234 (1.5.1); saves from 1.5.0 keep their 5-digit KBO-12345 giants. Ordinary random bodies 4 digits.
         internal static bool IsGiant(string id, BeltDef d)
         {
             if (id == null || d == null || !id.StartsWith(d.prefix)) return false;
             var rest = id.Substring(d.prefix.Length);
+            if (rest.StartsWith("BIG-")) return true;
             return rest.Length == 5 && rest.All(char.IsDigit);
         }
 
