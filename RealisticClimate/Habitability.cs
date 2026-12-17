@@ -747,6 +747,7 @@ namespace RealisticClimate
             }
         }
 
+        static readonly Dictionary<ObjectInfoData, string> podNote = new Dictionary<ObjectInfoData, string>();
         internal static double PodRatio(ObjectInfoData d)
         {
             if (d == null || !Plugin.PodHousing.Value) return 1;
@@ -764,7 +765,9 @@ namespace RealisticClimate
                 if (!(pods > 0)) return 1;
                 double inPods = Math.Min(over, pods), after = over - inPods;
                 double extra = Math.Max(0, Math.Min(1, Plugin.PodExtraShare.Value)); // game: 1 extra share over capacity; pods: 0.5 (between housed and overflow)
-                return (pop * 0.5 + after + inPods * extra) / (pop * 0.5 + over);
+                double ratio = (pop * 0.5 + after + inPods * extra) / (pop * 0.5 + over);
+                podNote[d] = string.Format(CultureInfo.InvariantCulture, "; housing {0:0} beds, {1:0} over: {2:0} in pods ({3:0} seats), {4:0} unhoused; pods cut supply x{5:0.00}", ph.Item2, over, inPods, pods, after, ratio);
+                return ratio;
             }
             catch { return 1; }
         }
@@ -805,7 +808,7 @@ namespace RealisticClimate
                     {
                         colonyLogged[o] = popNow;
                         Plugin.Log.LogInfo(string.Format(CultureInfo.InvariantCulture, "habitability colony {0}: {1:0} people, habitability {2:0}, supply {3:0.00}/day (x{4:0.##} of the game's base)",
-                            SafeName(o), popNow, hp.Result, __result, mult / Math.Max(1e-9, used) * Plugin.SupplyMult.Value));
+                            SafeName(o), popNow, hp.Result, __result, mult / Math.Max(1e-9, used) * Plugin.SupplyMult.Value) + (podNote.TryGetValue(__instance, out var pn) ? pn : ""));
                     }
                 }
             }
