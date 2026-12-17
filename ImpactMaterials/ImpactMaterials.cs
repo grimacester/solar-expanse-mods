@@ -28,11 +28,11 @@ using ScriptableObjectScripts;
 
 namespace ImpactMaterials
 {
-    [BepInPlugin("com.grimacester.solarexpanse.impactmaterials", "Impact Materials", "1.2.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.impactmaterials", "Impact Materials", "1.2.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
-        internal static ConfigEntry<bool> Vaporize, KeepStoredRaw, DumpResources, ScrapBuildings, CrewToOrbit, ModulesToOrbit;
+        internal static ConfigEntry<bool> Vaporize, KeepStoredRaw, DumpResources, LogBigGains, ScrapBuildings, CrewToOrbit, ModulesToOrbit;
         internal static ConfigEntry<double> VaporizeBelowK;
         internal static ConfigEntry<float> StoredQuality;
         internal static ConfigEntry<string> ShipResources;
@@ -59,7 +59,11 @@ namespace ImpactMaterials
                 "Space modules on the asteroid (pods, constructors, reactors, ...) move to the target's low orbit with the ships (the game loses all but the pushing modules).");
             DumpResources = Config.Bind("Debug", "LogResourceClasses", true,
                 "Log how every resource is classified (volatile / raw / manufactured) once after start.");
-            new Harmony("com.grimacester.solarexpanse.impactmaterials").PatchAll();
+            LogBigGains = Config.Bind("Debug", "LogBigStockGains", true,
+                "Log every single gain of 1,000 t or more in a stockpile, with the game code that caused it (to trace resources that appear from nowhere).");
+            var hm = new Harmony("com.grimacester.solarexpanse.impactmaterials");
+            hm.PatchAll();
+            if (LogBigGains.Value) GainWatch.Patch(hm);
             Log.LogInfo("Impact Materials active: vaporize " + Vaporize.Value + " (< " + VaporizeBelowK.Value + " K), keep stored raw " + KeepStoredRaw.Value);
         }
 
@@ -270,6 +274,60 @@ namespace ImpactMaterials
             row.Value = value;
             var ids = new ResourceDefinitionIDSave(); ids.id = rd.ID; row.resourceTypeIDSave = ids;
             addDeposit.Invoke(target, new object[] { row, true });
+        }
+    }
+}
+
+namespace ImpactMaterials
+{
+    // Diagnostic: who puts big lumps of stock into a stockpile (e.g. NASA storage at VENUS [ORBIT] after an asteroid crash).
+    static class GainWatch
+    {
+        static int depth, logs;
+        internal static void Patch(Harmony hm)
+        {
+            int n = 0;
+            var pre = new HarmonyMethod(typeof(GainWatch), "Pre"); var post = new HarmonyMethod(typeof(GainWatch), "Post");
+            foreach (var m in typeof(ObjectInfoData).GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                if (m.Name == "AddResources" || m.Name == "AddResourcesAndModules" || m.Name == "SendAllItems" || m.Name == "TransferResourcesTo")
+                    try { hm.Patch(m, prefix: pre, postfix: post); n++; } catch (Exception e) { Plugin.Log.LogWarning("gain watch " + m.Name + ": " + e.Message); }
+            Plugin.Log.LogInfo("Stock gain watch: " + n + " hooks (logs gains of 1,000 t or more)");
+        }
+        static double Total(ObjectInfoData d)
+        {
+            double t = 0; var rows = d == null ? null : d.ListRowResourcesData;
+            if (rows != null) foreach (var r in rows) if (r != null && r.ResourcesType != null && r.ResourcesType.ResourceType == ResourceDefinition.EResourceType.Normal && r.Value > 0) t += r.Value;
+            return t;
+        }
+        static Dictionary<string, double> Rows(ObjectInfoData d)
+        {
+            var o = new Dictionary<string, double>(); var rows = d == null ? null : d.ListRowResourcesData;
+            if (rows != null) foreach (var r in rows) if (r != null && r.ResourcesType != null && r.ResourcesType.ResourceType == ResourceDefinition.EResourceType.Normal) { double v; o.TryGetValue(r.ResourcesType.ID, out v); o[r.ResourcesType.ID] = v + r.Value; }
+            return o;
+        }
+        static void Pre(ObjectInfoData __instance, out Dictionary<string, double> __state)
+        {
+            __state = null;
+            try { if (depth++ == 0) __state = Rows(__instance); } catch { }
+        }
+        static void Post(ObjectInfoData __instance, Dictionary<string, double> __state, MethodBase __originalMethod)
+        {
+            depth = Math.Max(0, depth - 1);
+            if (__state == null || logs > 200) return;
+            try
+            {
+                var now = Rows(__instance); double gain = 0; var parts = new List<string>();
+                foreach (var kv in now) { double b; __state.TryGetValue(kv.Key, out b); double dv = kv.Value - b; if (dv > 0.5) { gain += dv; parts.Add(string.Format("{0} +{1:N0}", kv.Key.Replace("id_resource_", ""), dv)); } }
+                if (gain < 1000) return;
+                logs++;
+                var o = __instance.ObjectInfo; string co = "?";
+                try { var c = Traverse.Create(__instance).Field("company").GetValue<Game.Company>(); if (c != null) co = c.name; } catch { }
+                var st = new System.Diagnostics.StackTrace(2, false); var fr = new List<string>();
+                for (int i = 0; i < st.FrameCount && fr.Count < 8; i++) { var mm = st.GetFrame(i).GetMethod(); if (mm == null) continue; var nm = (mm.DeclaringType == null ? "" : mm.DeclaringType.Name + ".") + mm.Name; if (nm.Contains("GainWatch")) continue; fr.Add(nm); }
+                bool loading = false; try { loading = Manager.LoadSaveManager.OnExtractAllFromSaveData; } catch { }
+                Plugin.Log.LogWarning(string.Format("Stock gain {0:N0} t at {1} ({2}) via {3}{4}: {5} | from {6}", gain, o == null ? "?" : o.ObjectName, co, __originalMethod.Name, loading ? " DURING LOAD" : "", string.Join(", ", parts.ToArray()), string.Join(" < ", fr.ToArray())));
+            }
+            catch (Exception e) { if (logs++ < 3) Plugin.Log.LogWarning("gain watch: " + e.Message); }
         }
     }
 }
