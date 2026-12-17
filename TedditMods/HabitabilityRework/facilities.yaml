@@ -156,3 +156,12 @@ build_hab_station_shield:
 # Vanilla underground habitat: same building, clearer text about what it trades.
 build_habitatunder:
   description: "Habitats dug into rock or ice. The rock blocks almost all radiation indoors, but people outside still get the full dose. Living without a sky is confining (habitability -15). Only offered where the surface gets real radiation (20 mSv a year or more)."
+
+# Crew compartments work at space stations too (game: Surface, Orbit only, so they sit inactive there).
+# Realistic Climate counts their seats as overflow housing for supply (cfg CrewCompartmentHousing).
+module_crew_compartment:
+  possiblePlacement: Surface, Orbit, SpaceStation
+module_crew_medium:
+  possiblePlacement: Surface, Orbit, SpaceStation
+module_crew_large:
+  possiblePlacement: Surface, Orbit, SpaceStation

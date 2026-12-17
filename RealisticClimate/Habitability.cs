@@ -704,6 +704,29 @@ namespace RealisticClimate
             return r;
         }
 
+        // Crew compartments unloaded at a body (modules with CrewTransport: 5 / 20 / 100 seats) house the people the habitats
+        // cannot: the game bills everyone over habitat capacity an extra full share (0.5 + 1 instead of 0.5); people in pods
+        // pay only the housed share. Habitats fill first. Pods do not raise the population cap (GetPopulationHabitats untouched).
+        internal static double PodRatio(ObjectInfoData d)
+        {
+            if (d == null || !Plugin.PodHousing.Value) return 1;
+            try
+            {
+                var ph = d.GetPopulationHabitats();
+                double pop = Math.Max(0, ph.Item1), over = Math.Max(0, ph.Item1 - ph.Item2);
+                if (!(over > 0)) return 1;
+                double pods = 0;
+                var facs = d.ListFacility;
+                if (facs != null) foreach (var f in facs)
+                    if (f != null && f.facilityDescriptor != null && (int)f.facilityDescriptor.specialAbilityFacilityNew == 8192)
+                        pods += f.facilityDescriptor.specialAbilityParameter * Math.Max(f.Quantity, f.Enabled);
+                if (!(pods > 0)) return 1;
+                double after = Math.Max(0, over - pods);
+                return (pop * 0.5 + after) / (pop * 0.5 + over);
+            }
+            catch { return 1; }
+        }
+
         static void SupplyPostfix(ObjectInfoData __instance, ref double __result)
         {
             if (!HabOn || __instance == null || !(__result > 0) || oidObject == null) return;
@@ -731,6 +754,7 @@ namespace RealisticClimate
                 }
                 if (!(mult > 0)) return;
                 __result = __result / used * mult * Math.Max(0, Plugin.SupplyMult.Value); // colonies need more than food: see SupplyMultiplier
+                __result *= PodRatio(__instance);
                 if (__instance.company == Player())
                 {
                     double popNow = 0; try { popNow = __instance.GetPopulationHabitats().Item1; } catch { }

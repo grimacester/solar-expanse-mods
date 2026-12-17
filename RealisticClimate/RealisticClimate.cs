@@ -61,7 +61,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.9.7")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.9.8")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -71,6 +71,7 @@ namespace RealisticClimate
         internal static ConfigEntry<double> RainSpeed, ThermalInertia, MaxSwingShare;
         internal static ConfigEntry<bool> DaySwing, WaterTooltip, GasTooltip;
         internal static ConfigEntry<string> HabModel, BeltDose, FieldFactor, ShieldIds;
+        internal static ConfigEntry<bool> PodHousing;
         internal static ConfigEntry<double> ShieldPeople, SpaceGcr, SolarStorms, FloatMinLift, FloatMaxTempC, SpinMaxGravity, SupplyMult, UndergroundMinDose, FacilityMaxDose;
         internal static ConfigEntry<bool> SwapOldMagnets;
         internal static ConfigEntry<bool> HabTooltip;
@@ -220,6 +221,8 @@ namespace RealisticClimate
             FloatMinLift = Config.Bind("Habitability", "FloatingCityMinLift", 0.4,
                 "Floating cities need outside air at least this much denser (kg/m3) than their own 20 C breathable air at the same pressure. " +
                 "Titan ~3.6, Venus at 1 bar ~0.5, Earth ~0.");
+            PodHousing = Config.Bind("Habitability", "CrewCompartmentHousing", true,
+                "Crew compartments unloaded at a body or station house people the habitats cannot: they use supply at the housed rate instead of the over-capacity rate. Habitats fill first; pods do not raise the population cap. false = the game's rule (everyone over capacity pays the full extra share).");
             SupplyMult = Config.Bind("Habitability", "SupplyMultiplier", 5.0,
                 "Colony supply use x this (game 1). With 5, a 1,000-person colony at habitability ~40 eats about 1 supply a day. " +
                 "Habitability Rework returns 0.8 water per supply eaten (recycling), so water hauling stays near the game's.");
@@ -277,7 +280,7 @@ namespace RealisticClimate
             }
             catch (Exception e) { Log.LogError("Pressure tooltip hook failed: " + e); }
             Climate.PatchHab(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.9.7: " + ok + "/12 hooks; habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.9.8: " + ok + "/12 hooks; habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);
