@@ -22,6 +22,12 @@
 // 1.5.1: first ring at 1.75 radii. One ring until it is half full, then the mirrors alternate lower, upper, lower ... at one
 // equal spacing, both rings turning at the same angular rate (the upper ring faster in km/s) so they stay interleaved.
 // Visual orbit 40 s (50% faster). Shades at 2.5 radii (1.5 hit the Venus space elevator).
+// 1.5.4: models no longer jump. Each array's slots go by a fixed order (Unity instance id), and a model that is only
+// switched off for a moment (map layers, the radiation/magnetic-field view) keeps its slot, so the count and spacing hold;
+// only models this mod hides (units removed) or destroyed leave the array. 1.5.3 dropped every inactive model and re-added
+// it at the end of the list in whatever order Unity woke them, so the ring reshuffled each time. Ring and shade spacing now
+// come from the configured true size (MirrorSizeKm, ShadeSizeKm / FixedShadeUnits) instead of the meshes drawn that frame,
+// so a level-of-detail swap or a hidden mesh no longer flips the ring count.
 // 1.3.9: shades and mirrors twice the area (Realistic Mirrors and Shades 1.3.0 doubles their strength): shade 978 km
 // square, mirror 1103 km. A mirror ring too small for its mirrors moves out until they fit side by side; a shade block
 // whose shades would sit more than 12 deg apart moves out from the body until they fit.
@@ -153,6 +159,12 @@ namespace MirrorStationKeeping
         static readonly MethodInfo mCreate = AccessTools.Method(typeof(ObjectInfo), "CreateObjectOnOrbit");
         static bool busy, warned;
         static readonly Dictionary<ObjectOnOrbit, GameObject> hidden = new Dictionary<ObjectOnOrbit, GameObject>();
+        // 1.5.4: a rig this mod switched off (units removed). Anything else that is inactive keeps its place in the array.
+        internal static bool IsHidden(GameObject go)
+        {
+            foreach (var kv in hidden) if (ReferenceEquals(kv.Value, go)) return true;
+            return false;
+        }
 
         static MethodBase TargetMethod()
         {
@@ -299,9 +311,17 @@ namespace MirrorStationKeeping
             long key = ((long)parent.GetInstanceID() << 2) | (long)k;
             Group g;
             if (!groups.TryGetValue(key, out g)) groups[key] = g = new Group();
-            g.members.RemoveAll(m => m == null || !m.gameObject.activeInHierarchy);   // Unity null: model destroyed; 1.4.3: or hidden
+            // Unity null: model destroyed; 1.4.3: or hidden by this mod. 1.5.4: a model the game switches off for a moment
+            // (map layers, radiation view) stays, so the others keep their slots and spacing.
+            g.members.RemoveAll(m => m == null || ExtraModelsPatch.IsHidden(m.gameObject));
             index = g.members.IndexOf(sp);
-            if (index < 0) { g.members.Add(sp); index = g.members.Count - 1; }
+            if (index < 0)
+            {
+                // 1.5.4: fixed order by instance id, not by which model's Update ran first after waking up
+                g.members.Add(sp);
+                g.members.Sort((a, b) => a.GetInstanceID().CompareTo(b.GetInstanceID()));
+                index = g.members.IndexOf(sp);
+            }
             return g;
         }
 
@@ -359,8 +379,23 @@ namespace MirrorStationKeeping
 
         static float ModelAngle(SpawnPoinObjectOnOrbit sp, float dist)
         {
-            float size = LocalSize(sp.Spawn) * (KindOf(sp) == Kind.Shade ? ShadeSide : 1f);   // 1.3.6: square side, not the diamond's box
+            float size = DesignSize(sp, KindOf(sp));
             return dist > 1e-6f ? size / dist : 0f;
+        }
+
+        // 1.5.4: drawn size of one model (mirror width, shade side) in world units from the configured true size, so the
+        // layout does not follow whichever meshes are drawn this frame (LOD swaps, hidden meshes gave 0 and a one-ring layout).
+        // Falls back to the meshes when true size is off or the body is not measured yet.
+        static float DesignSize(SpawnPoinObjectOnOrbit sp, Kind k)
+        {
+            var parent = sp.transform.parent;
+            BodyInfo b;
+            if (Plugin.TrueSize.Value && parent != null && bodyInfo.TryGetValue(parent.GetInstanceID(), out b) && b.visR > 0f && b.realKm > 0)
+            {
+                if (k == Kind.Shade) return Plugin.FixedShadeUnits.Value > 0f ? Plugin.FixedShadeUnits.Value : (float)(Plugin.ShadeSizeKm.Value * b.visR / b.realKm);
+                return (float)(Plugin.MirrorSizeKm.Value * b.visR / b.realKm);
+            }
+            return LocalSize(sp.Spawn) * (k == Kind.Shade ? ShadeSide : 1f);   // 1.3.6: square side, not the diamond's box
         }
 
         // 1.3.1: largest dimension of the model from its meshes' own bounds x scale. Rotation does not change it
@@ -657,7 +692,7 @@ namespace MirrorStationKeeping
                     int slot0 = index, onRing = Mathf.Max(1, g.members.Count), ringNo = 0, ringsUsed = 1;
                     if (known)
                     {
-                        double sz = LocalSize(__instance.Spawn) * Mathf.Max(1f, Plugin.Spacing.Value);
+                        double sz = DesignSize(__instance, k) * Mathf.Max(1f, Plugin.Spacing.Value);
                         if (sz > 0)
                         {
                             ringNo = RingOf(index, g.members.Count, baseRadii * ob.visR, sz, out slot0, out onRing); ringRadii = (float)(RingR(baseRadii * ob.visR, sz, ringNo) / ob.visR);
@@ -669,7 +704,7 @@ namespace MirrorStationKeeping
                     // at the body pass beside the rings inside them instead of into them
                     if (known && Plugin.MirrorRingStagger.Value > 0f)
                     {
-                        double sz = LocalSize(__instance.Spawn) * Mathf.Max(1f, Plugin.Spacing.Value);
+                        double sz = DesignSize(__instance, k) * Mathf.Max(1f, Plugin.Spacing.Value);
                         float mid = (ringsUsed - 1) * 0.5f, dk = ringNo - mid;   // 1.5.0: centred on the rings in use (1.4.2: on MirrorRings)
                         if (sz > 0 && Mathf.Abs(dk) > 1e-3f)
                         {
@@ -706,7 +741,7 @@ namespace MirrorStationKeeping
                     if (ring) radii = ringRadii;
                     else if (k == Kind.Shade && radii > 0f)
                     {
-                        float sz = LocalSize(__instance.Spawn) * ShadeSide * Mathf.Max(0.5f, Plugin.Spacing.Value);
+                        float sz = DesignSize(__instance, k) * Mathf.Max(0.5f, Plugin.Spacing.Value);
                         radii = Mathf.Max(radii, sz / (MaxShadeStep * db.visR));
                     }
                 }
