@@ -9,6 +9,7 @@
 // HabitabilityClass::mirrorsAndShadesInfluenceEstimationIterationsCount passes of
 // HabitabilityParametersNew::UpdateTemperature on a copy of the target's parameters. "Without" is done by
 // setting this target's allocatedCount to 0 for the calculation, then putting it back.
+// 1.6.3: cannon models are named as cannons (1.6.2 drew one, laid out and tilted as a mirror, and never the second).
 // 1.6.2: readout = one row per aimed body (count + expected change only); cannons with no model get one drawn (StationKeeping).
 // 1.6.1: cannon model copied before the save loads (1.6.0 only on tooltip: no cannons drawn); also spaceStationModuleType.
 // 1.6.0: Solar Cannon (Teddit folder SolarCannon, facility build_terraform_solar_cannon): its own strength, a beam that does not
@@ -40,7 +41,7 @@ using UnityEngine;
 
 namespace MirrorReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.6.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.6.3")]
     [BepInDependency(OldStationKeeping, BepInDependency.DependencyFlags.SoftDependency)] // so it loads first when present
     public class Plugin : BaseUnityPlugin
     {
@@ -99,7 +100,7 @@ namespace MirrorReadout
                 ok++;
             }
             catch (Exception e) { Log.LogError("GetFinalStrengthForObject hook failed: " + e.Message); }
-            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.6.2: " + ok + "/3 hooks; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
+            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.6.3: " + ok + "/3 hooks; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
                 (Physics.Realistic ? ", " + AreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per mirror, " + ShadeAreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per shade" : ""));
 
             if (BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(OldStationKeeping))

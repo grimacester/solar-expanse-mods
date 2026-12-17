@@ -212,12 +212,22 @@ namespace MirrorStationKeeping
                     if (dict != null && dict.TryGetValue(company, out list) && list != null) foreach (var m in list) if (m != null && ReferenceEquals(m.IObjectOnOrbit, desc)) have++;
                     if (have == 0)
                     {
+                        // 1.6.3: the model the game makes from the mirror prefab does not name the cannon (1.6.2 log: "made 0",
+                        // and it was laid out as a mirror, tilted). Name it: every new model in the list is this cannon's.
+                        var before = new HashSet<ObjectOnOrbit>();
+                        if (dict != null && dict.TryGetValue(company, out list) && list != null) foreach (var m in list) if (m != null) before.Add(m);
                         busy = true; LookupPatch.ForceNew = true;
                         try { mCreate.Invoke(body, new object[] { desc, company }); }
                         finally { LookupPatch.ForceNew = false; busy = false; }
-                        dict = fModels(body); have = 0;
-                        if (dict != null && dict.TryGetValue(company, out list) && list != null) foreach (var m in list) if (m != null && ReferenceEquals(m.IObjectOnOrbit, desc)) have++;
-                        Plugin.Log.LogInfo(string.Format("Solar cannon x{0} at {1}: game had no model, made {2} (prefab {3})", built, body.name, have, desc.PrefabOnOrbit3dView != null ? "ok" : "MISSING"));
+                        dict = fModels(body); have = 0; int claimed = 0;
+                        if (dict != null && dict.TryGetValue(company, out list) && list != null)
+                            foreach (var m in list)
+                            {
+                                if (m == null) continue;
+                                if (!before.Contains(m)) { Claim(m, desc); claimed++; }
+                                if (ReferenceEquals(m.IObjectOnOrbit, desc)) have++;
+                            }
+                        Plugin.Log.LogInfo(string.Format("Solar cannon x{0} at {1}: game had no model, made {2} (new models named as cannons: {4}; prefab {3})", built, body.name, have, desc.PrefabOnOrbit3dView != null ? "ok" : "MISSING", claimed));
                     }
                     bool seen = false;
                     foreach (var kv in known) if (ReferenceEquals(kv.Key, d) && ReferenceEquals(kv.Value, desc)) { seen = true; break; }
@@ -226,6 +236,13 @@ namespace MirrorStationKeeping
                 }
                 catch (Exception e) { busy = false; LookupPatch.ForceNew = false; Plugin.Log.LogWarning("Solar cannon model failed: " + (e.InnerException ?? e).Message); }
             }
+        }
+        static readonly AccessTools.FieldRef<ObjectOnOrbit, FacilityBaseDescriptor> fOooDesc =
+            AccessTools.FieldRefAccess<ObjectOnOrbit, FacilityBaseDescriptor>("facilityBaseDescriptor");
+        internal static void Claim(ObjectOnOrbit m, FacilityBaseDescriptor desc)
+        {
+            try { m.IObjectOnOrbit = desc; } catch { }
+            try { fOooDesc(m) = desc; } catch { }
         }
         internal static void Resync()
         {
@@ -317,8 +334,10 @@ namespace MirrorStationKeeping
                 if (want <= have) { Plugin.Log.LogInfo(string.Format("{0} x{1} at {2}: drawing {3} models", desc.name, built, body.name, want)); return; }
 
                 busy = true; LookupPatch.ForceNew = true;
+                var known0 = new HashSet<ObjectOnOrbit>(list);
                 try { for (int i = have; i < want; i++) mCreate.Invoke(body, new object[] { desc, company }); }
                 finally { LookupPatch.ForceNew = false; busy = false; }
+                if (MirrorReadout.Plugin.IsCannon(desc)) foreach (var m in list) if (m != null && !known0.Contains(m)) Claim(m, desc);   // 1.6.3
                 Plugin.Log.LogInfo(string.Format("{0} x{1} at {2}: drawing {3} models (was {4})",
                     desc.name, built, body.name, want, have));
             }
