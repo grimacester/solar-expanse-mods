@@ -9,6 +9,7 @@
 // HabitabilityClass::mirrorsAndShadesInfluenceEstimationIterationsCount passes of
 // HabitabilityParametersNew::UpdateTemperature on a copy of the target's parameters. "Without" is done by
 // setting this target's allocatedCount to 0 for the calculation, then putting it back.
+// 1.6.2: readout = one row per aimed body (count + expected change only); cannons with no model get one drawn (StationKeeping).
 // 1.6.1: cannon model copied before the save loads (1.6.0 only on tooltip: no cannons drawn); also spaceStationModuleType.
 // 1.6.0: Solar Cannon (Teddit folder SolarCannon, facility build_terraform_solar_cannon): its own strength, a beam that does not
 //        spread: strength = cannons x MirrorAreaKm2 x Cannon.Efficiency x (dT/dM)^2 / (pi R^2). The cannon gets the mirror's
@@ -39,7 +40,7 @@ using UnityEngine;
 
 namespace MirrorReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.6.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.6.2")]
     [BepInDependency(OldStationKeeping, BepInDependency.DependencyFlags.SoftDependency)] // so it loads first when present
     public class Plugin : BaseUnityPlugin
     {
@@ -80,7 +81,7 @@ namespace MirrorReadout
                 // after the load had already skipped the cannon: Mercury showed no cannons)
                 foreach (var m in typeof(ObjectInfoData).GetMethods(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly))
                     if (m.Name == "OnLoad" || m.Name == "OnAfterLoad" || m.Name == "Create3dModelIfNeed" || m.Name == "AddFacility")
-                        h.Patch(m, prefix: new HarmonyMethod(typeof(CannonModel), "Early"));
+                        h.Patch(m, prefix: new HarmonyMethod(typeof(CannonModel), "Early"), postfix: new HarmonyMethod(typeof(MirrorStationKeeping.ExtraModelsPatch), "Track"));
                 ok++;
             }
             catch (Exception e) { Log.LogError("CreateObjectOnOrbit hook failed: " + e.Message); }
@@ -98,7 +99,7 @@ namespace MirrorReadout
                 ok++;
             }
             catch (Exception e) { Log.LogError("GetFinalStrengthForObject hook failed: " + e.Message); }
-            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.6.1: " + ok + "/3 hooks; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
+            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.6.2: " + ok + "/3 hooks; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
                 (Physics.Realistic ? ", " + AreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per mirror, " + ShadeAreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per shade" : ""));
 
             if (BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(OldStationKeeping))
@@ -230,24 +231,27 @@ namespace MirrorReadout
             {
                 if (!f.IsMirror()) return;
                 var targets = f.Targets;
-                if (targets == null || targets.Count < 2) return;
+                if (targets == null || targets.Count == 0) return;
                 int row = __result.FindIndex(r => r.Item1 == Key);
                 if (row < 0) return;
-                ObjectInfo first = targets[0].target;
-                var extra = new List<ValueTuple<string, string>>();
-                for (int i = 1; i < targets.Count; i++)
+                // 1.6.2 (Frank): one row per body that has units aimed at it, "Temp. change for Titan (2 cannons)" and the
+                // expected change only; the sunlight share went to the log. The game's own row (first target only) is replaced.
+                bool cannon = Plugin.IsCannon(f.facilityDescriptor);
+                var rows = new List<ValueTuple<string, string>>();
+                var seen = new HashSet<ObjectInfo>();
+                foreach (var t in targets)
                 {
-                    var t = targets[i];
                     if (t == null || t.allocatedCount <= 0) continue;
                     ObjectInfo oi = t.target;
-                    if (oi == null || oi == first) continue;
+                    if (oi == null || !seen.Add(oi)) continue;
                     double strength = f.GetFinalStrengthForObject(oi) ?? 0;
                     double delta = Delta(f, t, oi);
-                    extra.Add((Label(oi, t.allocatedCount, strength), Sun(t.allocatedCount, strength, Plugin.IsCannon(f.facilityDescriptor)) + Value(delta)));
+                    rows.Add((Label(oi, t.allocatedCount, cannon), Value(delta)));
                     Report(f, oi, t.allocatedCount, strength, delta);
                 }
-                if (extra.Count > 0 && (targets[0] == null || targets[0].allocatedCount <= 0)) { __result.RemoveAt(row); row--; } // 1.2.1: drop the empty primary row
-                if (extra.Count > 0) __result.InsertRange(row + 1, extra);
+                if (rows.Count == 0) return;   // nothing aimed: keep the game's row
+                __result.RemoveAt(row);
+                __result.InsertRange(row, rows);
             }
             catch (Exception e) { if (warned++ < 3) Plugin.Log.LogWarning("Mirror readout skipped: " + e); }
         }
@@ -277,14 +281,11 @@ namespace MirrorReadout
             return hp.temperature;
         }
 
-        static string Label(ObjectInfo oi, long mirrors, double strength)
+        static string Label(ObjectInfo oi, long units, bool cannon)
         {
             string name = CultureInfo.InvariantCulture.TextInfo.ToTitleCase((oi.ObjectName ?? "?").ToLowerInvariant());
-            string text = Language.LEManager.Get(Key, null);
-            if (string.IsNullOrEmpty(text) || text == Key) text = "Temperature Change For Primary Body";
-            int p = text.IndexOf("Primary Body", StringComparison.OrdinalIgnoreCase);
-            text = p >= 0 ? text.Substring(0, p) + name + text.Substring(p + "Primary Body".Length) : text + ": " + name;
-            return text;
+            string what = cannon ? (units == 1 ? "cannon" : "cannons") : (units == 1 ? "mirror" : "mirrors");
+            return "Temp. change for " + name + " (" + units + " " + what + ")";
         }
 
         // 1.2.1: mirror count and sunlight go in the value column; in the label they ran over the number

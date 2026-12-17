@@ -178,10 +178,60 @@ namespace MirrorStationKeeping
         // so 1.3.3 missed Mercury's 3rd shade until a reload.
         static readonly List<KeyValuePair<ObjectInfoData, FacilityBaseDescriptor>> known = new List<KeyValuePair<ObjectInfoData, FacilityBaseDescriptor>>();
         static float resyncAt;
+        // 1.6.2: Solar Cannon (Teddit facility). The game never drew a model for it (1.6.0/1.6.1: none at Mercury), so the
+        // orbit data that holds cannons is tracked here and the first model is made directly, the way the game makes a mirror's.
+        static readonly HashSet<ObjectInfoData> cannonHomes = new HashSet<ObjectInfoData>();
+        static readonly HashSet<ObjectInfoData> cannonTried = new HashSet<ObjectInfoData>();
+        internal static void Track(ObjectInfoData __instance)
+        {
+            try
+            {
+                var facs = __instance != null ? __instance.ListFacility : null;
+                if (facs == null) return;
+                foreach (var f in facs) if (f != null && MirrorReadout.Plugin.IsCannon(fFacDesc(f))) { cannonHomes.Add(__instance); return; }
+            }
+            catch { }
+        }
+        static void DrawCannons()
+        {
+            foreach (var d in new List<ObjectInfoData>(cannonHomes))
+            {
+                if (d == null || cannonTried.Contains(d)) continue;
+                try
+                {
+                    FacilityBaseDescriptor desc = null; long built = 0;
+                    foreach (var f in d.ListFacility) if (f != null && MirrorReadout.Plugin.IsCannon(fFacDesc(f))) { desc = fFacDesc(f); built += f.Quantity; }
+                    if (desc == null || built <= 0) continue;
+                    var oi = fObjectInfo(d); var company = fCompany(d);
+                    if (oi == null || company == null) continue;
+                    var body = fParent(oi);
+                    if (body == null) continue;
+                    cannonTried.Add(d);
+                    MirrorReadout.CannonModel.Ensure(desc);
+                    var dict = fModels(body); List<ObjectOnOrbit> list; int have = 0;
+                    if (dict != null && dict.TryGetValue(company, out list) && list != null) foreach (var m in list) if (m != null && ReferenceEquals(m.IObjectOnOrbit, desc)) have++;
+                    if (have == 0)
+                    {
+                        busy = true; LookupPatch.ForceNew = true;
+                        try { mCreate.Invoke(body, new object[] { desc, company }); }
+                        finally { LookupPatch.ForceNew = false; busy = false; }
+                        dict = fModels(body); have = 0;
+                        if (dict != null && dict.TryGetValue(company, out list) && list != null) foreach (var m in list) if (m != null && ReferenceEquals(m.IObjectOnOrbit, desc)) have++;
+                        Plugin.Log.LogInfo(string.Format("Solar cannon x{0} at {1}: game had no model, made {2} (prefab {3})", built, body.name, have, desc.PrefabOnOrbit3dView != null ? "ok" : "MISSING"));
+                    }
+                    bool seen = false;
+                    foreach (var kv in known) if (ReferenceEquals(kv.Key, d) && ReferenceEquals(kv.Value, desc)) { seen = true; break; }
+                    if (!seen) known.Add(new KeyValuePair<ObjectInfoData, FacilityBaseDescriptor>(d, desc));
+                    Sync(d, desc);
+                }
+                catch (Exception e) { busy = false; LookupPatch.ForceNew = false; Plugin.Log.LogWarning("Solar cannon model failed: " + (e.InnerException ?? e).Message); }
+            }
+        }
         internal static void Resync()
         {
             if (Time.unscaledTime < resyncAt) return;
             resyncAt = Time.unscaledTime + 5f;
+            DrawCannons();
             known.RemoveAll(kv => kv.Key == null);
             foreach (var kv in known.ToArray()) Sync(kv.Key, kv.Value);
         }
@@ -300,7 +350,7 @@ namespace MirrorStationKeeping
             if (kinds.TryGetValue(id, out k)) return k;
             var ooo = sp.GetComponentInChildren<ObjectOnOrbit>(true);
             if (ooo == null) return Kind.Unknown;   // model not spawned yet: look again next frame
-            var d = fDesc(ooo);
+            var d = (ooo.IObjectOnOrbit as FacilityBaseDescriptor) ?? fDesc(ooo);   // 1.6.2: the cannon uses the mirror's prefab, whose own field names the mirror
             k = Plugin.IsShadeOrMirror(d) ? (MirrorReadout.Plugin.IsCannon(d) ? Kind.Cannon : d.specialAbilityParameter < 0 ? Kind.Shade : Kind.Mirror) : Kind.None;
             kinds[id] = k;
             return k;
