@@ -706,7 +706,7 @@ namespace RealisticClimate
 
         // Crew compartments unloaded at a body (modules with CrewTransport: 5 / 20 / 100 seats) house the people the habitats
         // cannot: the game bills everyone over habitat capacity an extra full share (0.5 + 1 instead of 0.5); people in pods
-        // pay only the housed share. Habitats fill first. Pods do not raise the population cap (GetPopulationHabitats untouched).
+        // pay half that extra (cfg CrewCompartmentExtraShare 0.5: 1.0 share, between housed 0.5 and overflow 1.5). Habitats fill first. Pods do not raise the population cap (GetPopulationHabitats untouched).
         internal static double PodRatio(ObjectInfoData d)
         {
             if (d == null || !Plugin.PodHousing.Value) return 1;
@@ -721,8 +721,9 @@ namespace RealisticClimate
                     if (f != null && f.facilityDescriptor != null && (int)f.facilityDescriptor.specialAbilityFacilityNew == 8192)
                         pods += f.facilityDescriptor.specialAbilityParameter * Math.Max(f.Quantity, f.Enabled);
                 if (!(pods > 0)) return 1;
-                double after = Math.Max(0, over - pods);
-                return (pop * 0.5 + after) / (pop * 0.5 + over);
+                double inPods = Math.Min(over, pods), after = over - inPods;
+                double extra = Math.Max(0, Math.Min(1, Plugin.PodExtraShare.Value)); // game: 1 extra share over capacity; pods: 0.5 (between housed and overflow)
+                return (pop * 0.5 + after + inPods * extra) / (pop * 0.5 + over);
             }
             catch { return 1; }
         }

@@ -72,6 +72,7 @@ namespace RealisticClimate
         internal static ConfigEntry<bool> DaySwing, WaterTooltip, GasTooltip;
         internal static ConfigEntry<string> HabModel, BeltDose, FieldFactor, ShieldIds;
         internal static ConfigEntry<bool> PodHousing;
+        internal static ConfigEntry<double> PodExtraShare;
         internal static ConfigEntry<double> ShieldPeople, SpaceGcr, SolarStorms, FloatMinLift, FloatMaxTempC, SpinMaxGravity, SupplyMult, UndergroundMinDose, FacilityMaxDose;
         internal static ConfigEntry<bool> SwapOldMagnets;
         internal static ConfigEntry<bool> HabTooltip;
@@ -222,7 +223,9 @@ namespace RealisticClimate
                 "Floating cities need outside air at least this much denser (kg/m3) than their own 20 C breathable air at the same pressure. " +
                 "Titan ~3.6, Venus at 1 bar ~0.5, Earth ~0.");
             PodHousing = Config.Bind("Habitability", "CrewCompartmentHousing", true,
-                "Crew compartments unloaded at a body or station house people the habitats cannot: they use supply at the housed rate instead of the over-capacity rate. Habitats fill first; pods do not raise the population cap. false = the game's rule (everyone over capacity pays the full extra share).");
+                "Crew compartments unloaded at a body or station house people the habitats cannot, at a supply rate between housed and over-capacity (see CrewCompartmentExtraShare). Habitats fill first; pods do not raise the population cap. false = the game's rule (everyone over capacity pays the full extra share).");
+            PodExtraShare = Config.Bind("Habitability", "CrewCompartmentExtraShare", 0.5,
+                "Extra supply share for people living in crew compartments, on top of the housed 0.5. Game over-capacity = 1 (3x housed); 0.5 = 2x housed; 0 = like housed.");
             SupplyMult = Config.Bind("Habitability", "SupplyMultiplier", 5.0,
                 "Colony supply use x this (game 1). With 5, a 1,000-person colony at habitability ~40 eats about 1 supply a day. " +
                 "Habitability Rework returns 0.8 water per supply eaten (recycling), so water hauling stays near the game's.");
