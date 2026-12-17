@@ -518,6 +518,9 @@ namespace RealisticClimate
             return g;
         }
 
+        // Radiation's habitability cost: indoor dose, plus a quarter of the outdoor dose for outdoor workers (none on stations).
+        internal static double RadHit(Score a, Housing h) { return DosePen(a.indoor) + (h == Housing.Station ? 0 : 0.25 * DosePen(a.outdoor)); }
+
         internal struct Score { public double s, indoor, outdoor, gear, grav; public bool blocked; public string why; }
 
         // Score of one kind of housing here, with or without a magnetic shield.
@@ -543,11 +546,11 @@ namespace RealisticClimate
             double[] sh = shield ? new[] { 0.6, 0.05, 0.01 } : new[] { 1.0, 1, 1 };
             r.indoor = outdoor.gcr * wall[0] * sh[0] + outdoor.spe * wall[1] * sh[1] + outdoor.belt * wall[2] * sh[2];
             r.outdoor = outdoor.gcr * sh[0] + outdoor.spe * 0.5 * sh[1] + outdoor.belt * 0.5 * sh[2];
-            if (h == Housing.Station) { r.gear = 35; r.why = "full pressure suit"; }
+            if (h == Housing.Station) { r.gear = 0; r.why = "none (occasional spacewalks)"; }
             else if (h == Housing.Cloud) { r.gear = 10; r.why = "sealed suits for hull crews only"; } // people live and work inside
             else r.gear = Gear(e, out r.why);
-            r.blocked = r.outdoor > 55000 || r.gear >= 100 || (h == Housing.Cloud && !e.cloudOk);
-            r.s = 100 - r.grav - DosePen(r.indoor) - 0.5 * r.gear - 0.25 * DosePen(r.outdoor) - ConfOf(e, h);
+            r.blocked = (h == Housing.Station ? r.indoor : r.outdoor) > 55000 || r.gear >= 100 || (h == Housing.Cloud && !e.cloudOk);
+            r.s = 100 - r.grav - RadHit(r, h) - 0.5 * r.gear - ConfOf(e, h);
             if (r.blocked) r.s = Math.Min(r.s, -50);
             r.s = Math.Max(-100, Math.Min(100, r.s));
             return r;
@@ -676,13 +679,19 @@ namespace RealisticClimate
             if (d == null) return ScoreOf(e, best, false, done);
             Env ce; var c = ColonyOf(d, out ce);
             bool sh = c.shields > 0;
-            var r = ScoreOf(e, best, sh, done);
+            double total = c.cap.Sum();
+            if (!(total > 0)) return ScoreOf(e, best, sh, done); // nothing built yet: landers and tents
+            Score r = new Score(); double big = -1, s = 0; bool allBlocked = true;
             for (int i = 0; i < 6; i++)
                 if (c.cap[i] > 0)
                 {
                     var t = ScoreOf(e, (Housing)i, sh, done);
-                    if ((r.blocked && !t.blocked) || (t.blocked == r.blocked && t.s > r.s)) { r = t; best = (Housing)i; }
+                    s += t.s * c.cap[i] / total;
+                    if (!t.blocked) allBlocked = false;
+                    if (c.cap[i] > big) { big = c.cap[i]; r = t; best = (Housing)i; } // the main housing gives the doses and gear
                 }
+            r.s = s; r.blocked = allBlocked;
+            if (r.blocked) r.s = Math.Min(r.s, -50);
             return r;
         }
 
@@ -759,7 +768,7 @@ namespace RealisticClimate
                 {
                     AddNote(__instance, "temperature", "The station keeps its own climate inside (no habitability cost).");
                     AddNote(__instance, "composition", "People breathe the station's own recycled air (no habitability cost).");
-                    AddNote(__instance, "pressure", "Normal pressure inside. Spacewalks need full pressure suits (" + Pen(35 * 0.5) + ").");
+                    AddNote(__instance, "pressure", "Normal pressure inside. Only the occasional maintenance spacewalk needs a pressure suit (no habitability cost).");
                     AddNote(__instance, "gravity", spinSt ? "The station spins: people feel about 1 g (no habitability cost)."
                         : "Weightless: bones and muscles waste fast; hours of exercise every day (" + Pen(GravPen(0)) + ").");
                     return;
@@ -944,7 +953,7 @@ namespace RealisticClimate
             sb.Append("<size=14><font=\"Oxanium-Medium SDF\"><b><color=white>RADIATION</color></b></font></size>\n\n");
             double hit, worstIn;
             int kinds = 0; for (int i = 0; i < 6; i++) if (col.cap[i] > 0) kinds++;
-            if (col.pop > 0 && kinds > 0)
+            if (kinds > 0)
             {
                 // where your people actually live, weighted by housing capacity (as the colony score is)
                 double w = 0; hit = 0; worstIn = 0; string lines = ""; double outd = sc.outdoor;
@@ -952,24 +961,24 @@ namespace RealisticClimate
                 {
                     if (!(col.cap[i] > 0)) continue;
                     var a = ScoreOf(e, (Housing)i, coverage > 0, done);
-                    hit += col.cap[i] * (DosePen(a.indoor) + 0.25 * DosePen(a.outdoor)); w += col.cap[i];
+                    hit += col.cap[i] * RadHit(a, (Housing)i); w += col.cap[i];
                     worstIn = Math.Max(worstIn, a.indoor); if ((Housing)i != Housing.Cloud) outd = a.outdoor;
                     lines += "Indoors (" + HousingLabel((Housing)i) + "): " + Dose(a.indoor) + "\n";
                 }
                 hit /= w;
-                sb.Append("Outdoors: ").Append(Dose(outd)).Append('\n').Append(lines).Append('\n');
+                sb.Append(e.station ? "Outside the hull (spacewalks only): " : "Outdoors: ").Append(Dose(outd)).Append('\n').Append(lines).Append('\n');
                 sc.outdoor = outd;
             }
             else
             {
-                sb.Append("Outdoors: ").Append(Dose(sc.outdoor)).Append('\n');
+                sb.Append(e.station ? "Outside the hull (spacewalks only): " : "Outdoors: ").Append(Dose(sc.outdoor)).Append('\n');
                 sb.Append("Indoors").Append(h == Housing.Surface || h == Housing.Station ? "" : " (" + HousingLabel(h) + ")").Append(": ").Append(Dose(sc.indoor)).Append("\n\n");
-                hit = DosePen(sc.indoor) + 0.25 * DosePen(sc.outdoor); worstIn = sc.indoor;
+                hit = RadHit(sc, h); worstIn = sc.indoor;
             }
             sc.indoor = worstIn;
             string lin = Level(sc.indoor), lout = Level(sc.outdoor);
             sb.Append(char.ToUpper(lin[0])).Append(lin.Substring(1));
-            if (lout != lin) sb.Append("; ").Append(lout).Append(" for outdoor workers");
+            if (lout != lin && !e.station) sb.Append("; ").Append(lout).Append(" for outdoor workers");
             sb.Append(hit >= 0.5 ? " (" + Pen(hit) + ")." : ".");
             if (coverage > 0) sb.Append("\nYour magnetic shields cover ").Append(F(coverage * 100, "0")).Append("% of colonists.");
             if (sc.outdoor > 55000) sb.Append("\n<color=#ff7a6b>Crews cannot land until a magnetic shield is running here.</color>");
@@ -1009,7 +1018,7 @@ namespace RealisticClimate
             Housing hb;
             var player = Player();
             var sc = ReadyScore(player != null ? o.GetObjectInfoData(player) : null, e, done, out hb);
-            if (e.station) sb.Append("Lives inside the station; spacewalks in full pressure suits.\n");
+            if (e.station) sb.Append("Lives and works inside the station; maintenance crews make the occasional spacewalk.\n");
             else if (hb == Housing.Cloud) sb.Append("Lives and works in a floating city; hull crews wear sealed suits.\n");
             else
             {
