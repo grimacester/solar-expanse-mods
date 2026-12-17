@@ -1,7 +1,7 @@
 {
     "id": "com.grimacester.solar-cannon",
     "name": "Solar Cannon",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "author": "grimacester",
     "description": "Cheaper orbital mirrors (a quarter of the materials and upkeep) and the Solar Cannon: an orbital array that turns sunlight into a beam that does not spread, for heating distant worlds. Realistic Mirrors and Shades (1.6.0+) gives the cannon its physics and its place in orbit.",
     "workshopId": "",

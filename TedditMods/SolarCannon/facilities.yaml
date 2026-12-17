@@ -33,7 +33,6 @@ build_terraform_solar_cannon:
   buildResources:
     id_resource_glass: 27000
     id_resource_plastic: 2000
-    id_resource_steel: 1000
     id_resource_alloy: 2000
     id_resource_raremetal: 1000
     id_resource_chips: 500

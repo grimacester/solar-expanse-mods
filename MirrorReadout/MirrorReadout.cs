@@ -9,6 +9,7 @@
 // HabitabilityClass::mirrorsAndShadesInfluenceEstimationIterationsCount passes of
 // HabitabilityParametersNew::UpdateTemperature on a copy of the target's parameters. "Without" is done by
 // setting this target's allocatedCount to 0 for the calculation, then putting it back.
+// 1.6.1: cannon model copied before the save loads (1.6.0 only on tooltip: no cannons drawn); also spaceStationModuleType.
 // 1.6.0: Solar Cannon (Teddit folder SolarCannon, facility build_terraform_solar_cannon): its own strength, a beam that does not
 //        spread: strength = cannons x MirrorAreaKm2 x Cannon.Efficiency x (dT/dM)^2 / (pi R^2). The cannon gets the mirror's
 //        model, sits flat to the Sun in its own ring outside the mirrors (Cannon.OrbitRadii, default 2.25 radii). Readout says "cannons".
@@ -38,7 +39,7 @@ using UnityEngine;
 
 namespace MirrorReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.6.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.6.1")]
     [BepInDependency(OldStationKeeping, BepInDependency.DependencyFlags.SoftDependency)] // so it loads first when present
     public class Plugin : BaseUnityPlugin
     {
@@ -75,6 +76,11 @@ namespace MirrorReadout
             try
             {
                 h.Patch(AccessTools.Method(typeof(ObjectInfo), "CreateObjectOnOrbit"), prefix: new HarmonyMethod(typeof(CannonModel), "Prefix"));
+                // 1.6.1: copy the model before the game loads the save (1.6.0 copied it only when a tooltip was opened,
+                // after the load had already skipped the cannon: Mercury showed no cannons)
+                foreach (var m in typeof(ObjectInfoData).GetMethods(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly))
+                    if (m.Name == "OnLoad" || m.Name == "OnAfterLoad" || m.Name == "Create3dModelIfNeed" || m.Name == "AddFacility")
+                        h.Patch(m, prefix: new HarmonyMethod(typeof(CannonModel), "Early"));
                 ok++;
             }
             catch (Exception e) { Log.LogError("CreateObjectOnOrbit hook failed: " + e.Message); }
@@ -92,7 +98,7 @@ namespace MirrorReadout
                 ok++;
             }
             catch (Exception e) { Log.LogError("GetFinalStrengthForObject hook failed: " + e.Message); }
-            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.6.0: " + ok + "/3 hooks; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
+            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.6.1: " + ok + "/3 hooks; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
                 (Physics.Realistic ? ", " + AreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per mirror, " + ShadeAreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per shade" : ""));
 
             if (BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(OldStationKeeping))
@@ -331,6 +337,13 @@ namespace MirrorReadout
     {
         static bool done;
         internal static void Prefix(object __0) { if (!done && __0 is FacilityBaseDescriptor d && Plugin.IsCannon(d)) Ensure(d); }
+        static float lookAt = -99f;
+        internal static void Early()
+        {
+            if (done || Time.realtimeSinceStartup - lookAt < 0.5f) return;
+            lookAt = Time.realtimeSinceStartup;
+            foreach (var d in Resources.FindObjectsOfTypeAll<FacilityBaseDescriptor>()) if (d != null && Plugin.IsCannon(d)) { Ensure(d); return; }
+        }
         internal static void Ensure(FacilityBaseDescriptor cannon)
         {
             if (done || cannon == null) return;
@@ -346,12 +359,14 @@ namespace MirrorReadout
                     {
                         if (!f.DeclaringType.IsAssignableFrom(mirror.GetType())) continue;
                         bool unity = typeof(UnityEngine.Object).IsAssignableFrom(f.FieldType);
-                        bool scale = f.Name.IndexOf("scalePrefab", StringComparison.OrdinalIgnoreCase) >= 0;
+                        bool scale = f.Name.IndexOf("scalePrefab", StringComparison.OrdinalIgnoreCase) >= 0
+                                  || f.Name == "spaceStationModuleType" || f.Name.IndexOf("DistanceOnOrbit", StringComparison.OrdinalIgnoreCase) >= 0;
                         if (!unity && !scale) continue;
                         if (f.Name.IndexOf("icon", StringComparison.OrdinalIgnoreCase) >= 0 || f.Name.IndexOf("sprite", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                         var mine = f.GetValue(cannon); var theirs = f.GetValue(mirror);
                         if (theirs == null) continue;
                         if (unity && (mine as UnityEngine.Object) != null) continue;
+                        if (!unity && Equals(mine, theirs)) continue;
                         f.SetValue(cannon, theirs); n++; names.Add(f.Name);
                     }
                 Plugin.Log.LogInfo("Solar cannon: copied " + n + " model fields from the mirror (" + string.Join(", ", names.ToArray()) + ")");
