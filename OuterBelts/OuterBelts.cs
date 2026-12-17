@@ -29,13 +29,13 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.4.3")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.5.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<bool> Populate, RefillSmall, NamedKnown, ScaleMass, MixModels, Rings, OuterMainOn, CentaursOn, UpdateOld;
         internal static ConfigEntry<int> SmallOuterMain, SmallCentaurs, SmallKuiper;
-        internal static ConfigEntry<double> PerKmRadius, MaxDeposits, RoundMinRadius;
+        internal static ConfigEntry<double> PerKmRadius, MaxDeposits, RoundMinRadius, GiantShare, GiantDiameterKm, GiantSpread;
         internal static ConfigEntry<bool> RoundIcons;
         internal static Plugin Instance;
 
@@ -52,7 +52,10 @@ namespace OuterBelts
             UpdateOld = Config.Bind("General", "UpdateOldDeposits", true, "On load, named bodies still carrying the old 1.0 deposits (five easy rows) get the current layered deposits, unless they have been mined.");
             SmallOuterMain = Config.Bind("Counts", "OuterMainBeltTotal", 10, "Objects kept in the Outer Main Belt: named bodies plus small random ones to make up the total.");
             SmallCentaurs = Config.Bind("Counts", "CentaursTotal", 10, "Objects kept among the Centaurs: named bodies plus small random ones to make up the total.");
-            SmallKuiper = Config.Bind("Counts", "KuiperBeltTotal", 10, "Objects kept in the Kuiper Belt: named bodies plus small random ones to make up the total.");
+            SmallKuiper = Config.Bind("Counts", "KuiperBeltTotal", 10, "Objects kept in the Kuiper Belt: named bodies plus random ones to make up the total (a share of the random ones are giants, see [Giants]).");
+            GiantShare = Config.Bind("Giants", "KuiperGiantShare", 0.25, "Share of the random Kuiper Belt objects that are giants: too big to crash into anything safely, so they are pulled into orbit, mined and settled (end-game colonies). At least one when above 0. 0 = none.");
+            GiantDiameterKm = Config.Bind("Giants", "GiantAsteroidSizeKm", 200.0, "Typical asteroid size (diameter, km) of a giant. Its deposit total follows from its radius at DepositsPerKmRadius (200 km = about 1.8 Mt).");
+            GiantSpread = Config.Bind("Giants", "GiantAsteroidSizeSpread", 0.2, "Random spread of a giant's asteroid size: 0.2 = 80% to 120% of GiantAsteroidSizeKm.");
             PerKmRadius = Config.Bind("Scale", "DepositsPerKmRadius", 17900.0, "Total deposits (t) of a named body per km of its real radius. The game's own big bodies use about 17,900 (Ceres 470 km = 8.4 Mt).");
 RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodies at least this big (real radius, km) use the game's Ceres model instead of a lumpy asteroid. 0 = off.");
             RoundIcons = Config.Bind("Look", "RoundIcons", true, "Named bodies that use the round model also get a round icon (favourites bar, popups, lists): the icon of the moon whose surface they wear, else Ceres's.");
@@ -92,6 +95,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
     {
         public int id; public string key, prefix; public double au, aMin, aMax, eMin, eMax, iMax; public Mix mix; public Body[] named;
         public Func<int> smallCount; public Color ringColor; public Func<bool> enabled = () => true;
+        public Func<double> giantShare = () => 0;   // share of the random bodies created as giants (5-digit designation)
         public ObjectInfoGroups group;
     }
 
@@ -130,7 +134,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                 new Body("HYLONOME", 37, 25.2, 0.25, 4.1, L(("nitrogen", .45), ("co2", .35), ("water", .20))),
                 new Body("ECHECLUS", 32, 10.7, 0.46, 4.3, L(("co2", .45), ("nitrogen", .35), ("noblegas", .20))),
                 new Body("NESSUS", 30, 24.6, 0.52, 15.6, L(("co2", .50), ("nitrogen", .30), ("volatile", .20))) } },
-            new BeltDef { id = 102, key = "CelestialBodiesNames.KuiperBelt", prefix = "KBO-", ringColor = new Color(0.45f, 0.75f, 1f, 1), au = 40, aMin = 31, aMax = 50, eMin = 0, eMax = 0.25, iMax = 30, mix = Kuiper,
+            new BeltDef { id = 102, key = "CelestialBodiesNames.KuiperBelt", prefix = "KBO-", ringColor = new Color(0.45f, 0.75f, 1f, 1), giantShare = () => Plugin.GiantShare.Value, au = 40, aMin = 31, aMax = 50, eMin = 0, eMax = 0.25, iMax = 30, mix = Kuiper,
                 smallCount = () => Plugin.SmallKuiper.Value, named = new[] {
                 new Body("ORCUS", 455, 39.4, 0.22, 20.6, L(("nitrogen", .50), ("water", .35), ("noblegas", .15))),
                 new Body("SALACIA", 423, 42.2, 0.10, 23.9, L(("co2", .45), ("nitrogen", .35), ("water", .20))),
@@ -841,14 +845,45 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                 int ever = all.Count(o => o != null && IsOurs(o, out dd) && dd == d);
                 int want = d.smallCount();   // total for the group, named included
                 int need = Plugin.RefillSmall.Value ? want - alive : want - ever;
+                // Giants (1.5.0): a share of the random slots, at least one when the share is above 0.
+                int slots = Math.Max(0, want - d.named.Length);
+                double share = Math.Max(0, Math.Min(1, d.giantShare()));
+                int giantsWanted = share > 0 && slots > 0 ? Math.Min(slots, Math.Max(1, (int)Math.Round(slots * share))) : 0;
+                int giants = all.Count(o => o != null && !o.IsInGameDestroy && IsOurs(o, out dd) && dd == d && IsGiant(o.idTranslation, d));
                 for (int k = 0; k < need; k++)
                 {
+                    bool giant = giants < giantsWanted;
                     string name;
-                    do name = d.prefix + rng.Next(1000, 9999); while (Exists(all, name));
-                    if (Create(d, name, R(d.aMin, d.aMax), R(d.eMin, d.eMax), R(0, d.iMax), d.mix, R(30000, 150000), subTypes)) made++; else return;
+                    do name = d.prefix + (giant ? rng.Next(10000, 99999) : rng.Next(1000, 9999)); while (Exists(all, name));
+                    double total = R(30000, 150000); Mix mix = d.mix;
+                    if (giant)
+                    {
+                        double spread = Math.Max(0, Math.Min(0.9, Plugin.GiantSpread.Value));
+                        double diameter = Plugin.GiantDiameterKm.Value * R(1 - spread, 1 + spread);
+                        total = diameter / 2 * Plugin.PerKmRadius.Value;
+                        mix = GiantMix(d.mix);
+                    }
+                    if (Create(d, name, R(d.aMin, d.aMax), R(d.eMin, d.eMax), R(0, d.iMax), mix, total, subTypes)) { made++; if (giant) giants++; } else return;
                 }
             }
             if (made > 0) Plugin.Log.LogInfo("Created " + made + " asteroids in the Outer Belts groups");
+        }
+
+        // Giants carry a 5-digit designation (KBO-12345); ordinary random bodies 4 digits.
+        internal static bool IsGiant(string id, BeltDef d)
+        {
+            if (id == null || d == null || !id.StartsWith(d.prefix)) return false;
+            var rest = id.Substring(d.prefix.Length);
+            return rest.Length == 5 && rest.All(char.IsDigit);
+        }
+
+        // Giants get layered deposits like the game's big bodies: the belt's main resource (easy surface row + big deep row)
+        // plus one of its second resources underground.
+        static Mix GiantMix(Mix small)
+        {
+            var second = small.seconds != null && small.seconds.Length > 0 ? small.seconds[rng.Next(small.seconds.Length)] : small.parts[0].res;
+            double main = R(0.55, 0.7);
+            return new Mix(small.subType, (small.parts[0].res, main), (second, 1 - main)) { layered = true };
         }
 
         static bool Exists(List<ObjectInfo> all, string name)
@@ -889,7 +924,8 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                 try { o = create.Invoke(mgr, args) as ObjectInfo; }
                 finally { pending.Remove(name); }
                 if (o == null) { broken = true; Plugin.Log.LogWarning("Could not create " + name + "; Outer Belts stops creating for this session"); return false; }
-                Plugin.Log.LogInfo(string.Format("Created {0} in {1}: a {2:0.##} AU, e {3:0.##}, i {4:0.#}Â°, deposits {5:N0} t", name, d.group.ObjectName, a, e, inc, total));
+                Plugin.Log.LogInfo(string.Format("Created {0} in {1}: a {2:0.##} AU, e {3:0.##}, i {4:0.#}Â°, deposits {5:N0} t{6}", name, d.group.ObjectName, a, e, inc, total,
+                    IsGiant(name, d) ? string.Format(" (giant, asteroid size {0:0} km)", 2 * total / Plugin.PerKmRadius.Value) : ""));
                 return true;
             }
             catch (Exception ex) { broken = true; Plugin.Log.LogWarning("Create " + name + " failed; Outer Belts stops creating for this session: " + ex); return false; }
