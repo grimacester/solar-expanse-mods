@@ -28,7 +28,7 @@ using ScriptableObjectScripts;
 
 namespace ImpactMaterials
 {
-    [BepInPlugin("com.grimacester.solarexpanse.impactmaterials", "Impact Materials", "1.4.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.impactmaterials", "Impact Materials", "1.4.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -359,6 +359,10 @@ namespace ImpactMaterials
             var text = pending; pending = null;
             try
             {
+                // 1.4.1: the UI adds the extra line only when NotificationData.addExtraText is on (NotificationUI::SetData);
+                // the impact notification has it off, so 1.4.0 showed nothing. Other impacts pass no extra text, so this is safe.
+                var f = __0 == null ? null : AccessTools.Field(__0.GetType(), "addExtraText");
+                if (f != null) f.SetValue(__0, true);
                 show2.Invoke(__instance, new object[] { text, __0, __1, __2, __3, __4 });
                 Plugin.Log.LogInfo("Crash notice on " + (__2 == null ? "?" : __2.ObjectName) + ": " + text);
                 return false;
