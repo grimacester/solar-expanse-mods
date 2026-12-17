@@ -728,9 +728,29 @@ namespace RealisticClimate
         // Crew compartments unloaded at a body (modules with CrewTransport: 5 / 20 / 100 seats) house the people the habitats
         // cannot: the game bills everyone over habitat capacity an extra full share (0.5 + 1 instead of 0.5); people in pods
         // pay half that extra (cfg CrewCompartmentExtraShare 0.5: 1.0 share, between housed 0.5 and overflow 1.5). Habitats fill first. Pods do not raise the population cap (GetPopulationHabitats untouched).
+        // The game caches "can be here" per facility (Facility.validCanAddFacility, set when the module was added or loaded);
+        // pods added while stations refused them stay disabled with a locked slider. Unlock them once and switch them on.
+        static readonly HashSet<Facility> podsUnlocked = new HashSet<Facility>();
+        static void UnlockPods(ObjectInfoData d)
+        {
+            var o = d.ObjectInfo;
+            if (o == null || !IsStation(o)) return;
+            var facs = d.ListFacility;
+            if (facs == null) return;
+            foreach (var f in facs)
+            {
+                if (f == null || f.facilityDescriptor == null || (int)f.facilityDescriptor.specialAbilityFacilityNew != 8192 || f.ValidCanAddFacility || podsUnlocked.Contains(f)) continue;
+                podsUnlocked.Add(f);
+                f.ValidCanAddFacility = true;
+                f.Enabled = f.Quantity;
+                Plugin.Log.LogInfo("habitability: unlocked " + f.Quantity + " crew compartment(s) " + f.facilityDescriptor.ID + " at station " + SafeName(o) + ", enabled " + f.Enabled);
+            }
+        }
+
         internal static double PodRatio(ObjectInfoData d)
         {
             if (d == null || !Plugin.PodHousing.Value) return 1;
+            try { UnlockPods(d); } catch (Exception e) { if (podLogs++ < 3) Plugin.Log.LogWarning("crew compartment unlock: " + e.Message); }
             try
             {
                 var ph = d.GetPopulationHabitats();
