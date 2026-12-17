@@ -6,6 +6,8 @@
 // and redraws the bar as soon as something changes parent, instead of only on load.
 // 1.1.0: an asteroid captured around a moon is listed under that moon's planet as well.
 // 1.2.0: a chosen moon's orbit (cfg MoonOrbits, default Luna) is listed under its planet, right after the moon.
+// 1.3.0: whole-asteroid pushes into a moon's orbit (Frank 2026-12-17). The game hides the "whole asteroid" box when the
+//        target is an orbit whose parent is a moon (ResourcesList::SetSpacecraft); cfg MoonOrbitCapture shows it.
 // 1.2.2: a body used up as a space elevator counterweight, or destroyed, leaves the popup at once (and stays out on load).
 using System;
 using System.Collections.Generic;
@@ -20,7 +22,7 @@ using Game.Info;
 
 namespace CapturedMoons
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.2.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.3.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -42,6 +44,17 @@ namespace CapturedMoons
 
             var h = new Harmony("com.grimacester.solarexpanse.capturedmoons");
             int n = 0;
+            if (Config.Bind("General", "MoonOrbitCapture", true,
+                "Allow pushing a whole asteroid into the orbit of a moon (the base game only allows planet orbits). Physically fine: Callisto holds satellites out to ~50,000 km, Europa ~13,600 km.").Value)
+            {
+                try
+                {
+                    var set = AccessTools.Method(typeof(UIPlanMissionElements.ResourcesList), "SetSpacecraft");
+                    h.Patch(set, prefix: new HarmonyMethod(typeof(MoonOrbit), "Pre"), finalizer: new HarmonyMethod(typeof(MoonOrbit), "Fin"));
+                    Log.LogInfo("Captured Moons: whole-asteroid pushes into moon orbits allowed");
+                }
+                catch (Exception e) { Log.LogWarning("Captured Moons: moon-orbit capture hook failed: " + e.Message); }
+            }
             var c = typeof(MajorObjectsDynamic).GetNestedType("<>c", BindingFlags.NonPublic);
             var filter = c != null ? AccessTools.Method(c, "<RenderMajorObjectsView>b__15_3") : null;
             if (filter != null && filter.ReturnType == typeof(bool))
@@ -209,6 +222,38 @@ namespace CapturedMoons
                 Redraw(__instance);
             }
             catch (Exception e) { Log.LogWarning("Destroy redraw skipped: " + e.Message); }
+        }
+    }
+
+    // While the plan-mission cargo list decides whether to show "whole asteroid", a moon whose orbit is the target counts as a planet.
+    static class MoonOrbit
+    {
+        static ObjectInfo moon; static int logs;
+        static object Get(object o, string name)
+        {
+            if (o == null) return null;
+            var t = o.GetType();
+            var p = AccessTools.Property(t, name); if (p != null) return p.GetValue(o, null);
+            var f = AccessTools.Field(t, name); return f != null ? f.GetValue(o) : null;
+        }
+        static void Pre(object __instance)
+        {
+            moon = null;
+            try
+            {
+                var target = Get(Get(Get(__instance, "tabCargo"), "PlanMissionWindow"), "PMMissionParameter");
+                var oi = Get(target, "Target") as ObjectInfo;
+                if (oi == null || oi.objectTypes != EObjectTypes.Orbit || oi.parentObjectInfo == null || oi.parentObjectInfo.objectTypes != EObjectTypes.Moons) return;
+                moon = oi.parentObjectInfo;
+                moon.objectTypes = EObjectTypes.Planet;
+                if (logs++ < 5) Plugin.Log.LogInfo("Captured Moons: whole asteroid offered for " + oi.ObjectName);
+            }
+            catch (Exception e) { moon = null; if (logs++ < 5) Plugin.Log.LogWarning("Captured Moons: moon-orbit check skipped: " + e.Message); }
+        }
+        static Exception Fin(Exception __exception)
+        {
+            if (moon != null) { moon.objectTypes = EObjectTypes.Moons; moon = null; }
+            return __exception;
         }
     }
 }
