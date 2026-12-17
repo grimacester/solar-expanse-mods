@@ -6,9 +6,6 @@
 // and redraws the bar as soon as something changes parent, instead of only on load.
 // 1.1.0: an asteroid captured around a moon is listed under that moon's planet as well.
 // 1.2.0: a chosen moon's orbit (cfg MoonOrbits, default Luna) is listed under its planet, right after the moon.
-// 1.3.1: a captured body's distance to the Sun is its new parent's (Frank 2026-12-17: Salacia in Venus orbit made Kuiper-belt
-//        solar power after every load). ObjectInfo.DistanceToSunInAU takes the first SolarBody.a up the parent chain; during load
-//        the captured body still has its own (42 AU) and EnergyProductionFacility.StackAndSetup caches the output from it.
 // 1.3.0: whole-asteroid pushes into a moon's orbit (Frank 2026-12-17). The game hides the "whole asteroid" box when the
 //        target is an orbit whose parent is a moon (ResourcesList::SetSpacecraft); cfg MoonOrbitCapture shows it.
 // 1.2.2: a body used up as a space elevator counterweight, or destroyed, leaves the popup at once (and stays out on load).
@@ -25,7 +22,7 @@ using Game.Info;
 
 namespace CapturedMoons
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.3.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.3.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -47,12 +44,6 @@ namespace CapturedMoons
 
             var h = new Harmony("com.grimacester.solarexpanse.capturedmoons");
             int n = 0;
-            try
-            {
-                h.Patch(AccessTools.PropertyGetter(typeof(ObjectInfo), "DistanceToSunInAU"), prefix: new HarmonyMethod(typeof(Plugin), nameof(DistPre)));
-                Log.LogInfo("Captured Moons: captured bodies use their parent's distance to the Sun");
-            }
-            catch (Exception e) { Log.LogWarning("Captured Moons: distance hook failed: " + e.Message); }
             if (Config.Bind("General", "MoonOrbitCapture", true,
                 "Allow pushing a whole asteroid into the orbit of a moon (the base game only allows planet orbits). Physically fine: Callisto holds satellites out to ~50,000 km, Europa ~13,600 km.").Value)
             {
@@ -91,19 +82,6 @@ namespace CapturedMoons
             if (n == 2) Log.LogInfo("Captured Moons active; moon orbits listed for: "
                 + (allMoonOrbits ? "every moon" : (orbitMoons.Count > 0 ? string.Join(", ", orbitMoons.ToArray()) : "none")));
             else Log.LogWarning("Captured Moons: only " + n + "/2 hooks found (game updated?)");
-        }
-
-        static readonly HashSet<int> distLogged = new HashSet<int>();
-        static bool DistPre(ObjectInfo __instance, ref float __result)
-        {
-            if (!Captured(__instance)) return true;
-            var p = __instance.parentObjectInfo;
-            if (p == null) return true;
-            var t = p.objectTypes;
-            if (t != EObjectTypes.Planet && t != EObjectTypes.Moons && t != EObjectTypes.Orbit) return true;   // still in its own solar orbit
-            __result = p.DistanceToSunInAU;
-            if (distLogged.Add(__instance.id)) Log.LogInfo(string.Format("Captured Moons: {0} orbits {1}, distance to the Sun {2:0.###} AU", __instance.ObjectName, p.ObjectName, __result));
-            return false;
         }
 
         static bool Captured(ObjectInfo o)
