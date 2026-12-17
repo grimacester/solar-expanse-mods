@@ -339,7 +339,7 @@ namespace RealisticClimate
         // ---------- environment ----------
         internal struct Env
         {
-            public double P, g, X, O2, CO2, Tmin, Tmax, Tmean, gcr, spe, belt, d;
+            public double P, g, X, O2, CO2, CH4, Tmin, Tmax, Tmean, gcr, spe, belt, d;
             public bool station, cloudOk, rotary; public double cloudP, lift;
         }
 
@@ -443,7 +443,7 @@ namespace RealisticClimate
                     if (!(info.resourceMolarMass > 0)) continue;
                     double kPa = kv.Value * molar / (atmMass * info.resourceMolarMass) * e.P * Atm / 1000;
                     string id = ResId(kv.Key);
-                    if (id == "oxygen") e.O2 += kPa; else if (id == "co2") e.CO2 += kPa;
+                    if (id == "oxygen") e.O2 += kPa; else if (id == "co2") e.CO2 += kPa; else if (id == "fuel") e.CH4 += kPa;   // 1.9.13: the game's gas "fuel" = methane (Titan)
                 }
             // floating city: a sphere of warm breathable air (20 C, outside pressure) floats where the outside air is
             // denser by FloatingCityMinLift kg/m3. Dense air = high pressure, heavy molecules, cold (rho = P M / R T).
@@ -515,6 +515,9 @@ namespace RealisticClimate
                     if (e.O2 < 11) need(20, "sealed oxygen mask");
                     else if (e.O2 < 16) need(5, "loose oxygen mask");
                     else if (e.O2 > 50) need(20, "sealed mask (oxygen toxicity)");
+                    // 1.9.13 (Frank): methane is not toxic (it only displaces oxygen, counted above), but with oxygen it burns:
+                    // 5-15% methane is explosive once there is enough oxygen (about 12% of the air or more)
+                    if (Flammable(e)) need(25, "spark-proof gear (flammable air)");
                     if (e.CO2 >= 3) need(20, "sealed mask (CO2)");
                     else if (e.CO2 >= 1) need(8, "air mask on long shifts (CO2)");
                 }
@@ -955,20 +958,28 @@ namespace RealisticClimate
             }
         }
 
+        internal static bool Flammable(Env e)
+        {
+            double kPa = e.P * Atm / 1000;
+            return kPa > 0 && e.CH4 / kPa >= 0.05 && e.O2 / kPa >= 0.12;
+        }
+
         static string AirNote(Env e)
         {
             string w0; double v0 = GearPart(e, 0, out w0);
             if (e.P * Atm / 1000 < 6.3) return "No breathable air; the pressure suit supplies oxygen (counted under pressure).";
             if (v0 >= 100) return "Nobody breathes this air: the pressure keeps everyone inside.";
             string w; double v = GearPart(e, 1, out w);
-            if (v <= 0) return e.CO2 >= 0.1 ? "People can breathe the air; homes run CO2 scrubbers (no habitability cost)." : "People can breathe the air (no habitability cost).";
+            string ch4 = e.CH4 >= 0.1 && !Flammable(e) ? " Methane (" + (100 * e.CH4 / (e.P * Atm / 1000)).ToString("0.#") + "% of the air) is not poisonous; it only burns once there is oxygen." : "";
+            if (v <= 0) return (e.CO2 >= 0.1 ? "People can breathe the air; homes run CO2 scrubbers (no habitability cost)." : "People can breathe the air (no habitability cost).") + ch4;
             string p = GearHit(e, 1, v);
             switch (w)
             {
-                case "sealed oxygen mask": return "Too little oxygen to breathe: sealed oxygen masks outdoors" + p + ".";
+                case "sealed oxygen mask": return "Too little oxygen to breathe: sealed oxygen masks outdoors" + p + "." + ch4;
                 case "loose oxygen mask": return "Thin oxygen: outdoor workers wear light oxygen masks" + p + ".";
                 case "sealed mask (oxygen toxicity)": return "So much oxygen it is toxic: sealed masks outdoors" + p + ".";
                 case "sealed mask (CO2)": return "Poisonous CO2: sealed masks outdoors" + p + ".";
+                case "spark-proof gear (flammable air)": return "Methane and oxygen together make the air explosive: spark-proof tools and sealed masks outdoors" + p + ".";
                 default: return "CO2 causes headaches over a long shift: outdoor workers carry air masks" + p + ".";
             }
         }
@@ -1117,6 +1128,7 @@ namespace RealisticClimate
                     if (e.Tmax > 30) homes.Add("air conditioning");
                     if (e.Tmin < 0) homes.Add("heating");
                     if (e.CO2 >= 0.1) homes.Add("CO2 scrubbers");
+                    if (Flammable(e)) homes.Add("methane alarms");
                     if (p1 > 0 && e.O2 < 16) homes.Add("oxygen-enriched air");
                 }
                 string home = closed ? "Lives in sealed habitats" : homes.Count > 0 ? "Lives in ordinary buildings with " + string.Join(" and ", homes.ToArray()) : "Lives in ordinary buildings";
