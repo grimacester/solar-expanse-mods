@@ -1,0 +1,10 @@
+{
+    "id": "com.grimacester.asteroid-impact",
+    "name": "Asteroid Impact Techs",
+    "version": "1.0.0",
+    "author": "grimacester",
+    "description": "Techs that raise Asteroid Mass Fix's crash limit: Precision De-orbit (after Atlas and Mass Driver Propulsion) and Tidal Breakup Delivery.",
+    "workshopId": "",
+    "preview": "",
+    "tags": []
+}

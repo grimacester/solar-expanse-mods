@@ -24,7 +24,7 @@ using Game.UI.Windows.Windows;
 
 namespace AsteroidMassFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.asteroidmassfix", "Asteroid Mass Fix", "1.5.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.asteroidmassfix", "Asteroid Mass Fix", "1.6.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -48,7 +48,7 @@ namespace AsteroidMassFix
             ImpactLimit.Bind(Config);
             RealisticMass.LoadStore();
             new Harmony("com.grimacester.solarexpanse.asteroidmassfix").PatchAll();
-            Log.LogInfo("Asteroid Mass Fix active: all ships " + CountAllShips.Value + ", asteroid mass " + RockMass.Value + " x" + Multiplier.Value + "; push mass " + RealisticMass.Model.Value + "; crash limit " + (ImpactLimit.Enabled.Value ? ImpactLimit.MaxKm.Value.ToString("0") + " km" : "off"));
+            Log.LogInfo("Asteroid Mass Fix active: all ships " + CountAllShips.Value + ", asteroid mass " + RockMass.Value + " x" + Multiplier.Value + "; push mass " + RealisticMass.Model.Value + "; crash limit " + (ImpactLimit.Enabled.Value ? ImpactLimit.MaxKg.Value.ToString("0.00E+0") + " kg (techs x" + ImpactLimit.DeorbitFactor.Value + ", " + ImpactLimit.RocheKg.Value.ToString("0.0E+0") + " kg)" : "off"));
         }
 
         float nextTick;

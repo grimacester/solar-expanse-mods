@@ -1,0 +1,38 @@
+enabled: true
+
+# Asteroid impact techs. Asteroid Mass Fix (1.6.0+, [CrashLimit]) reads these ids and raises the crash mass limit.
+
+research_impact_deorbit:
+  name: "Precision De-orbit"
+  description: "Pushers park the asteroid in low orbit first and lower it in, so it strikes at orbital speed instead of interplanetary speed, with about half the energy. Asteroids twice as heavy can be crashed."
+  icon: icons/deorbit.png
+  researchType: Engineering
+  researchSubType: SubBranch_Spacecraft
+  isLocked: false
+  isLockedForUI: false
+  workHourToComplete: 7200000
+  stage: 0
+  subStage: -1
+  showInTree: false
+  newViewResearchTreeParent: research_sc_atlas
+  requirementsResearch:
+    - research_sc_atlas
+    - research_launch_massengine
+  unlocks: []
+
+research_impact_roche:
+  name: "Tidal Breakup Delivery"
+  description: "An asteroid parked inside a world's Roche limit is pulled apart by tides into a ring that rains down over years, and the heat radiates away between showers. Raises the crash limit to bodies about 135 km across."
+  icon: icons/roche.png
+  researchType: Engineering
+  researchSubType: SubBranch_Spacecraft
+  isLocked: false
+  isLockedForUI: false
+  workHourToComplete: 14400000
+  stage: 0
+  subStage: -1
+  showInTree: false
+  newViewResearchTreeParent: research_impact_deorbit
+  requirementsResearch:
+    - research_impact_deorbit
+  unlocks: []
