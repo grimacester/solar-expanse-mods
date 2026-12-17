@@ -12,6 +12,8 @@
 //        Jupiter's orbit, though the game counted it as Callisto's). The game hangs the rock's 3D object on the target's
 //        NBody and places it at a planet-sized fake distance. A second after it changes parent (push or load) the rock is
 //        re-hung on the moon and pulled in to a moon-sized distance (cfg MoonOrbitPlacement).
+// 1.4.1: 1.4.0 drew it inside Jupiter: the rock's holder was already under Callisto but offset back to Jupiter's centre
+//        (log: 80 from Callisto, 12.6 from Jupiter). The holder now sits on the moon and the fake distance is set in world units.
 // 1.2.2: a body used up as a space elevator counterweight, or destroyed, leaves the popup at once (and stays out on load).
 using System;
 using System.Collections.Generic;
@@ -26,7 +28,7 @@ using Game.Info;
 
 namespace CapturedMoons
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.4.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.4.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -229,7 +231,8 @@ namespace CapturedMoons
             Transform anchor = moonNb != null && moonNb != planetNb ? moonNb.transform : moon.transform;
             if (holder != null && holder.transform != anchor && !anchor.IsChildOf(holder.transform))
             {
-                holder.transform.SetParent(anchor, false);
+                if (holder.transform.parent != anchor) holder.transform.SetParent(anchor, false);
+                Log.LogInfo(string.Format("Moon placement {0}: holder was at local {1}, world {2:0.##} from {3}", a.ObjectName, holder.transform.localPosition, Vector3.Distance(holder.transform.position, moon.transform.position), moon.ObjectName));
                 holder.transform.localPosition = Vector3.zero;
             }
             if (fake != null)
@@ -239,12 +242,13 @@ namespace CapturedMoons
                     var ou = moonNb.GetComponent(tOU);
                     if (ou != null) Traverse.Create(fake).Field("orbitUniversal").SetValue(ou);
                 }
-                float cur = Vector3.Distance(a.transform.position, moon.transform.position);
                 float want = dMoonPlanet * 0.2f;
-                if (cur > want && cur > 0f)
+                float scale = holder != null ? Mathf.Abs(holder.transform.lossyScale.x) : Mathf.Abs(a.transform.parent != null ? a.transform.parent.lossyScale.x : 1f);
+                if (scale < 1e-6f) scale = 1f;
+                var tr = Traverse.Create(fake).Field("distanceFake");
+                float df = want / scale;
+                if (df < tr.GetValue<float>())
                 {
-                    var tr = Traverse.Create(fake).Field("distanceFake");
-                    float df = tr.GetValue<float>() * want / cur;
                     tr.SetValue(df);
                     var info = a.changeParentDataAdditionalInfo;
                     if (info != null) Traverse.Create(info).Field("randomFakeDistance").SetValue(df);
