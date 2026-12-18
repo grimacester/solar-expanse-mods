@@ -61,7 +61,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.9.14")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.9.15")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;

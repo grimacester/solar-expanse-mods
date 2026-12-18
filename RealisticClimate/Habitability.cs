@@ -131,7 +131,7 @@ namespace RealisticClimate
             PatchLegacy(h, ref ok);
         }
 
-        static System.Reflection.FieldInfo pmTarget, pmCargo, pmCrewReason;
+        static System.Reflection.FieldInfo pmTarget, pmCargo, pmCrewReason, pmCantLaunch = AccessTools.Field(typeof(PMMissionParameter), "checkHabitabilityReasonCantLaunch");
         static readonly HashSet<ObjectInfo> landLogged = new HashSet<ObjectInfo>();
 
         internal static double CountShields(ObjectInfoData d, ObjectInfo o)
@@ -251,13 +251,18 @@ namespace RealisticClimate
         // Crews cannot land where outdoor work is lethal, until a magnetic shield is on the surface.
         static void LandingPostfix(PMMissionParameter __instance, bool __0, ref bool __result)
         {
-            if (!HabOn || __0 || __instance == null || pmTarget == null || pmCargo == null) return;
+            if (!HabOn || __instance == null || pmTarget == null || pmCargo == null) return;
             try
             {
                 var target = pmTarget.GetValue(__instance) as ObjectInfo;
                 if (target == null || IsStation(target) || target.objectTypes == EObjectTypes.Orbit || IsSun(target)) return;
                 var cargo = pmCargo.GetValue(__instance) as CargoAll;
-                if (cargo == null || cargo.HowMuchCrew() <= 0) return;
+                bool crew = cargo != null && cargo.HowMuchCrew() > 0;
+                // 1.9.15: the game sets its "can't take crew there" flag when the destination is picked (no crew loaded yet, so
+                // this hook used to skip it); the Destination tab warning and the cargo step read that flag directly (Io, Frank 2026-12-18).
+                bool flagged = pmCrewReason != null && Convert.ToBoolean(pmCrewReason.GetValue(__instance));
+                if (!crew && !flagged) return;
+                if (__0 && !flagged) return;
                 var player = Player();
                 var d = player != null ? target.GetObjectInfoData(player) : null;
                 var e = EnvOf(target, target.HabitabilityParameters);
@@ -268,15 +273,15 @@ namespace RealisticClimate
                 if (livable)
                 {
                     // the game's own fixed-radiation/heat check may have said no: our model says yes
-                    if (!__result && pmCrewReason != null && Convert.ToBoolean(pmCrewReason.GetValue(__instance)))
+                    if (flagged)
                     {
                         pmCrewReason.SetValue(__instance, false);
-                        __result = true;
+                        if (crew && !__0) __result = !Convert.ToBoolean(pmCantLaunch.GetValue(__instance));   // crew was the only "no"
                         if (landLogged.Add(target)) Plugin.Log.LogInfo("habitability: crewed landing on " + SafeName(target) + " allowed" + (floating ? " (floating city)" : ""));
                     }
                     return;
                 }
-                if (!__result) return;
+                if (!crew || __0 || !__result) return;
                 if (pmCrewReason != null) pmCrewReason.SetValue(__instance, true);
                 __result = false;
                 if (landLogged.Add(target)) Plugin.Log.LogInfo("habitability: crewed landing on " + SafeName(target) + " blocked (outdoor work lethal; ship a magnetic shield first)");
