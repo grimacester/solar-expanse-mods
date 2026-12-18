@@ -61,7 +61,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.9.17")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.9.18")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -73,6 +73,7 @@ namespace RealisticClimate
         internal static ConfigEntry<string> HabModel, BeltDose, FieldFactor, ShieldIds;
         internal static ConfigEntry<bool> PodHousing;
         internal static ConfigEntry<double> PodExtraShare;
+        internal static ConfigEntry<double> VolcanismPenalty, VolcanicHeat;
         internal static ConfigEntry<double> ExplosiveAirPenalty, ShieldPeople, SpaceGcr, SolarStorms, FloatMinLift, FloatMaxTempC, SpinMaxGravity, SupplyMult, UndergroundMinDose, FacilityMaxDose;
         internal static ConfigEntry<bool> SwapOldMagnets;
         internal static ConfigEntry<bool> HabTooltip;
@@ -220,6 +221,10 @@ namespace RealisticClimate
             SpaceGcr = Config.Bind("Habitability", "SpaceCosmicRaysMSv", 660.0, "Cosmic-ray dose in open space, mSv per year (Curiosity cruise: 670).");
             ExplosiveAirPenalty = Config.Bind("Habitability", "ExplosiveAirPenalty", 20.0,
                 "Habitability lost where the air is explosive (at least 5% methane and 12% oxygen): fire and blast risk for everyone, indoors too. Space stations are exempt.");
+            VolcanismPenalty = Config.Bind("Habitability", "VolcanismPenalty", 20.0,
+                "Habitability lost per unit of the game's volcanism (penalty = (1 - extremeVolcanism) x this; Io 0.52 -> -10). Quakes, lava fields, sulfur frost: serious but local, settlers pick quiet sites. Stations exempt.");
+            VolcanicHeat = Config.Bind("Climate", "VolcanicHeatWm2", 4.4,
+                "Extra internal heat from tidal and volcanic activity, W/m2, times (1 - extremeVolcanism). 4.4 gives Io 0.4 + 2.1 = 2.5 W/m2 (measured). 0 = off.");
             SolarStorms = Config.Bind("Habitability", "SolarStormsMSvAt1AU", 100.0, "Average solar-storm dose unshielded at 1 AU, mSv per year (falls with 1/d^2).");
             FloatMinLift = Config.Bind("Habitability", "FloatingCityMinLift", 0.4,
                 "Floating cities need outside air at least this much denser (kg/m3) than their own 20 C breathable air at the same pressure. " +
@@ -291,7 +296,7 @@ namespace RealisticClimate
             }
             catch (Exception e) { Log.LogError("Pressure tooltip hook failed: " + e); }
             Climate.PatchHab(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.9.17: " + ok + "/13 hooks; habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.9.18: " + ok + "/13 hooks; habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);
@@ -456,7 +461,7 @@ namespace RealisticClimate
         struct AlbedoResult { public double A, gamma, clouds, ice, ocean, haze, deck, tauCloudIR; }
 
         // What one temperature step needs besides the air (1.2.3: shared with the water forecast).
-        struct Ctx { public ObjectInfo o; public string key; public double k, gameAlbedo, S, sigma, internalFlux; }
+        struct Ctx { public ObjectInfo o; public string key; public double k, gameAlbedo, S, sigma, internalFlux, volcFlux; }
 
         // Sunlight on the body, exactly as the game does.
         static double Sunlight(TerraformationConfig.HabitabilityParametersNew hp, ObjectInfo o)
@@ -469,7 +474,7 @@ namespace RealisticClimate
 
         static Ctx Context(TerraformationConfig.HabitabilityParametersNew hp, ObjectInfo o, double S, double sigma)
         {
-            var c = new Ctx { o = o, key = BodyKey(o), k = 1, gameAlbedo = hp.albedo, S = S, sigma = sigma, internalFlux = hp.internalFlux };
+            var c = new Ctx { o = o, key = BodyKey(o), k = 1, gameAlbedo = hp.albedo, S = S, sigma = sigma, internalFlux = hp.internalFlux, volcFlux = Math.Max(0, 1 - Math.Min(1, (double)hp.extremeVolcanism)) * Math.Max(0, Plugin.VolcanicHeat.Value) };
             if (Plugin.DynamicAlbedo.Value)
             {
                 double ra;
@@ -507,7 +512,7 @@ namespace RealisticClimate
         {
             al = AlbedoOf(c.key, c.gameAlbedo, c.o, air, T);
             A = Plugin.DynamicAlbedo.Value ? Math.Max(0.02, Math.Min(0.95, c.k * al.A)) : c.gameAlbedo;
-            teff = Math.Pow(Math.Max(c.S * (1 - A) / (4 * c.sigma), c.internalFlux / (4 * c.sigma)), 0.25);
+            teff = Math.Pow(Math.Max(c.S * (1 - A) / (4 * c.sigma), c.internalFlux / (4 * c.sigma)) + c.volcFlux / c.sigma, 0.25);   // volcanic heat adds to sunlight (whole surface, so no /4)
             tau = gasTau + al.tauCloudIR;
             return teff * Math.Pow(Math.Max(0, 1 - al.gamma / 2) * (1 + Coupling * tau), 0.25);
         }

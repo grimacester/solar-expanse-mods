@@ -345,7 +345,7 @@ namespace RealisticClimate
         internal struct Env
         {
             public double P, g, X, O2, CO2, CH4, Tmin, Tmax, Tmean, gcr, spe, belt, d;
-            public bool station, cloudOk, rotary; public double cloudP, lift;
+            public bool station, cloudOk, rotary; public double cloudP, lift, volc;
         }
 
         static bool IsStation(ObjectInfo o)
@@ -413,6 +413,8 @@ namespace RealisticClimate
         {
             var e = new Env();
             e.station = IsSpace(o);
+            e.volc = 1;
+            try { if (!e.station && hp != null) e.volc = Math.Max(0, Math.Min(1, (double)hp.extremeVolcanism)); } catch { }
             e.rotary = e.station && IsRotary(o);
             var body = e.station ? HostBody(o) : o;
             double d = 1;
@@ -580,7 +582,7 @@ namespace RealisticClimate
             else if (h == Housing.Cloud) { r.gear = 10; r.why = "sealed suits for hull crews only"; } // people live and work inside
             else r.gear = Gear(e, out r.why);
             r.blocked = (h == Housing.Station ? r.indoor : r.outdoor) > 55000 || r.gear >= 100 || (h == Housing.Cloud && !e.cloudOk);
-            r.s = 100 - r.grav - RadHit(r, h) - 0.5 * r.gear - ConfOf(e, h) - BlastHit(e, h);
+            r.s = 100 - r.grav - RadHit(r, h) - 0.5 * r.gear - ConfOf(e, h) - BlastHit(e, h) - VolcHit(e, h);
             if (r.blocked) r.s = Math.Min(r.s, -50);
             r.s = Math.Max(-100, Math.Min(100, r.s));
             return r;
@@ -964,6 +966,8 @@ namespace RealisticClimate
         }
 
         // 1.9.14 (Frank): explosive air costs habitability on top of the gear: fire and blast risk indoors too (stations exempt)
+        // 1.9.18 (Frank 2026-12-18): volcanism from the game's own extremeVolcanism value (1 = none, lower = more), so new volcanic worlds work by default.
+        internal static double VolcHit(Env e, Housing h) { return h == Housing.Station ? 0 : Math.Max(0, 1 - e.volc) * Math.Max(0, Plugin.VolcanismPenalty.Value); }
         internal static double BlastHit(Env e, Housing h) { return h == Housing.Station || !Flammable(e) ? 0 : Math.Max(0, Plugin.ExplosiveAirPenalty.Value); }
 
         internal static bool Flammable(Env e)
