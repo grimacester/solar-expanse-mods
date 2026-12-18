@@ -85,6 +85,11 @@ namespace RealisticClimate
             catch (Exception e) { Plugin.Log.LogError("habitability score hook failed: " + e); }
             try
             {
+                h.Patch(AccessTools.Method(typeof(UIBasicInfoPlanetCharacteristic), "FillInfo"), postfix: new HarmonyMethod(typeof(Climate), "CharTipPostfix"));
+            }
+            catch (Exception e) { Plugin.Log.LogError("characteristic tooltip hook failed: " + e); }
+            try
+            {
                 h.Patch(AccessTools.Method(typeof(ObjectInfoData), "GetSupplyDemandPerDay"), postfix: new HarmonyMethod(typeof(Climate), "SupplyPostfix"));
                 ok++;
             }
@@ -645,6 +650,35 @@ namespace RealisticClimate
             }
             catch (Exception ex) { if (habErrors++ < 5) Plugin.Log.LogWarning("habitability score for " + SafeName(o) + " left to the game: " + ex); }
             finally { inResult = false; }
+        }
+
+        // 1.9.19 (Frank 2026-12-18): planet-characteristic tooltips say what OUR model does with them, not the game's "decreases habitability by X%".
+        static void SetCharTip(object single, string text)
+        {
+            if (single == null) return;
+            var tip = Traverse.Create(single).Field("tooltip").GetValue() as ShowToolTip;
+            if (tip != null) tip.CustomTextFromCode = text;
+        }
+        static void CharTipPostfix(UIBasicInfoPlanetCharacteristic __instance, ObjectInfo __0)
+        {
+            if (!HabOn || __instance == null || __0 == null) return;
+            try
+            {
+                var hp = __0.HabitabilityParameters; if (hp == null) return;
+                var t = Traverse.Create(__instance);
+                double v = Math.Max(0, Math.Min(1, (double)hp.extremeVolcanism));
+                if (v < 0.999)
+                    SetCharTip(t.Field("extremeVolcanism").GetValue(), string.Format(CultureInfo.InvariantCulture,
+                        "Extreme volcanic activity on this object. Costs {0:0} habitability (quakes, lava fields, sulfur frost; settlers pick quiet sites) and adds {1:0.0} W/m² of internal heat. Can be used to produce energy.",
+                        (1 - v) * Math.Max(0, Plugin.VolcanismPenalty.Value), (1 - v) * Math.Max(0, Plugin.VolcanicHeat.Value)));
+                SetCharTip(t.Field("environmentalToxicity").GetValue(),
+                    "Toxic materials on this object. No separate habitability cost: toxic or unbreathable air is counted through the breathing gear people need outdoors.");
+                SetCharTip(t.Field("cryoVolcanism").GetValue(),
+                    "Cryovolcanic activity: cold eruptions of water, ammonia and nitrogen. No habitability cost.");
+                SetCharTip(t.Field("hydroCarbonLakes").GetValue(),
+                    "Lakes of liquid hydrocarbons. No habitability cost by themselves; methane in the air counts if it makes the air explosive.");
+            }
+            catch (Exception ex) { if (habErrors++ < 5) Plugin.Log.LogWarning("characteristic tooltip: " + ex.Message); }
         }
 
         static double VanillaResult(TerraformationConfig.HabitabilityParametersNew hp)
