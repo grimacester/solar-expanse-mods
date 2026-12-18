@@ -61,7 +61,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.9.15")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.9.16")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -285,7 +285,7 @@ namespace RealisticClimate
             }
             catch (Exception e) { Log.LogError("Pressure tooltip hook failed: " + e); }
             Climate.PatchHab(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.9.14: " + ok + "/13 hooks; habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.9.16: " + ok + "/13 hooks; habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);
@@ -755,6 +755,7 @@ namespace RealisticClimate
         public static bool DepositPrefix(TerraformationConfig.HabitabilityParametersNew __instance, ObjectInfo objectInfo, ref bool __result, out List<ResourceDefinition> __state)
         {
             __state = null;
+            if (__instance != null && objectInfo != null) Snapshot(__instance, objectInfo);
             if (!Plugin.Realistic || __instance == null || objectInfo == null || IsSun(objectInfo)) return true;
             try
             {
@@ -839,8 +840,78 @@ namespace RealisticClimate
         }
 
         // Take the forced numbers out again (the game stores a new dictionary at the end of its step).
+        // ---- 1.9.16: NaN guard (Frank 2026-12-18: Triton heated by a solar cannon, every deposit went NaN and most rows vanished) ----
+        class RowSnap { public RowResourcesData row; public double value; public object mf; public RowResourcesData.EResourceState state; public ResourceDefinition type; public bool primary; }
+        class Snap { public ObjectInfo o; public List<RowResourcesData> list; public List<RowSnap> rows; public double T, swing, P, sat; }
+        static readonly Dictionary<TerraformationConfig.HabitabilityParametersNew, Snap> snaps = new Dictionary<TerraformationConfig.HabitabilityParametersNew, Snap>();
+        static readonly System.Reflection.PropertyInfo pMf = AccessTools.Property(typeof(RowResourcesData), "MiningFactor");
+        static readonly System.Reflection.PropertyInfo pPrimary = AccessTools.Property(typeof(RowResourcesData), "ForcePrimary");
+        static int nanLogs;
+        static bool Bad(double v) { return double.IsNaN(v) || double.IsInfinity(v); }
+        static bool BadMf(object mf) { if (mf == null) return false; try { return Bad(Convert.ToDouble(mf)); } catch { return false; } }
+        static void Snapshot(TerraformationConfig.HabitabilityParametersNew hp, ObjectInfo o)
+        {
+            try
+            {
+                var list = o.ListRowResourcesData; if (list == null) { snaps.Remove(hp); return; }
+                var sn = new Snap { o = o, list = new List<RowResourcesData>(list), rows = new List<RowSnap>(), T = hp.temperature, swing = hp.temperatureSwings, P = hp.pressure };
+                foreach (var row in list)
+                {
+                    if (row == null) continue;
+                    if (Bad(row.Value) || BadMf(pMf != null ? pMf.GetValue(row, null) : null)) { snaps.Remove(hp); return; }   // already broken: nothing good to keep
+                    sn.rows.Add(new RowSnap { row = row, value = row.Value, mf = pMf != null ? pMf.GetValue(row, null) : null, state = row.ResourceState, type = row.ResourcesType, primary = pPrimary != null && Convert.ToBoolean(pPrimary.GetValue(row, null)) });
+                }
+                snaps[hp] = sn;
+            }
+            catch { snaps.Remove(hp); }
+        }
+        static void NanGuard(TerraformationConfig.HabitabilityParametersNew hp)
+        {
+            Snap sn;
+            if (hp == null || !snaps.TryGetValue(hp, out sn)) return;
+            snaps.Remove(hp);
+            var list = sn.o != null ? sn.o.ListRowResourcesData : null;
+            if (list == null) return;
+            var bad = new List<string>();
+            foreach (var row in list)
+                if (row != null && (Bad(row.Value) || BadMf(pMf != null ? pMf.GetValue(row, null) : null)))
+                    bad.Add((row.ResourcesType != null ? ResId(row.ResourcesType) : "?") + "/" + row.ResourceState + "=" + row.Value);
+            if (bad.Count == 0 && !Bad(hp.temperature) && !Bad(hp.pressure)) return;
+            if (nanLogs++ < 10)
+            {
+                var sb = new StringBuilder();
+                sb.AppendFormat(CultureInfo.InvariantCulture, "{0}: the game's condensation step produced NaN ({1}); rows put back as before the step. Before: T {2:0.###} C, swing {3:0.###} K, P {4:G4} atm; rows:",
+                    SafeName(sn.o), string.Join(", ", bad.ToArray()), sn.T, sn.swing, sn.P);
+                foreach (var x in sn.rows) sb.AppendFormat(CultureInfo.InvariantCulture, " {0}/{1}={2:G6} q{3}", x.type != null ? ResId(x.type) : "?", x.state, x.value, x.mf);
+                var d = hp.saturationPressureForBoilingOld;
+                if (d != null) foreach (var kv in d) if (kv.Key != null) sb.AppendFormat(CultureInfo.InvariantCulture, " sat[{0}]={1:G4}", ResId(kv.Key), kv.Value);
+                try
+                {
+                    foreach (var x in sn.rows.Select(y => y.type).Where(t => t != null).Distinct())
+                    {
+                        var ti = x.TerraformationInfo;
+                        sb.AppendFormat(CultureInfo.InvariantCulture, " info[{0}] L={1} Tb={2} Tm={3} Ptp={4} M={5}", ResId(x), ti.vaporizationLatentHeat, ti.baseTemperatureBoiling, ti.temperatureMelting, ti.pressureTriplePoint, ti.resourceMolarMass);
+                    }
+                }
+                catch { }
+                Plugin.Log.LogWarning(sb.ToString());
+            }
+            list.Clear();
+            foreach (var x in sn.rows)
+            {
+                x.row.ResourcesType = x.type; x.row.ResourceState = x.state; x.row.Value = x.value;
+                try { if (pMf != null) pMf.SetValue(x.row, x.mf, null); if (pPrimary != null) pPrimary.SetValue(x.row, x.primary, null); } catch { }
+                list.Add(x.row);
+            }
+            if (Bad(hp.temperature)) hp.temperature = sn.T;
+            if (Bad(hp.pressure)) hp.pressure = sn.P;
+            if (Bad(hp.temperatureSwings)) hp.temperatureSwings = sn.swing;
+            try { sn.o.UpdatePrimaryResourceCache(); } catch { }
+        }
+
         public static void DepositPostfix(TerraformationConfig.HabitabilityParametersNew __instance, List<ResourceDefinition> __state)
         {
+            NanGuard(__instance);
             if (__state == null || __instance == null) return;
             try
             {
