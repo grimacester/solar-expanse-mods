@@ -35,7 +35,7 @@ using Game.Info;
 
 namespace CapturedMoons
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.4.4")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.4.5")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -368,12 +368,20 @@ namespace CapturedMoons
     static class MoonOrbit
     {
         static ObjectInfo moon; static int logs;
+        static readonly Dictionary<string, MemberInfo> members = new Dictionary<string, MemberInfo>();
         static object Get(object o, string name)
         {
             if (o == null) return null;
-            var t = o.GetType();
-            var p = AccessTools.Property(t, name); if (p != null) return p.GetValue(o, null);
-            var f = AccessTools.Field(t, name); return f != null ? f.GetValue(o) : null;
+            var t = o.GetType(); var key = t.FullName + "." + name; MemberInfo mi;
+            if (!members.TryGetValue(key, out mi))   // 1.4.5: look up once (AccessTools.Property logged a warning on every call)
+            {
+                const BindingFlags all = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+                mi = (MemberInfo)AccessTools.GetDeclaredFields(t).FirstOrDefault(x => x.Name == name);
+                for (var bt = t; mi == null && bt != null; bt = bt.BaseType) mi = (MemberInfo)bt.GetField(name, all | BindingFlags.DeclaredOnly) ?? bt.GetProperty(name, all | BindingFlags.DeclaredOnly);
+                members[key] = mi;
+            }
+            var p = mi as PropertyInfo; if (p != null) return p.GetValue(o, null);
+            var f = mi as FieldInfo; return f != null ? f.GetValue(o) : null;
         }
         static void Pre(object __instance)
         {
