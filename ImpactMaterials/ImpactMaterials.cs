@@ -28,7 +28,7 @@ using ScriptableObjectScripts;
 
 namespace ImpactMaterials
 {
-    [BepInPlugin("com.grimacester.solarexpanse.impactmaterials", "Impact Materials", "1.5.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.impactmaterials", "Impact Materials", "1.5.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -60,7 +60,7 @@ namespace ImpactMaterials
                 "Space modules on the asteroid (pods, constructors, reactors, ...) move to the target's low orbit with the ships (the game loses all but the pushing modules).");
             DumpResources = Config.Bind("Debug", "LogResourceClasses", true,
                 "Log how every resource is classified (volatile / raw / manufactured) once after start.");
-            LogBigGains = Config.Bind("Debug", "LogBigStockGains", true,
+            LogBigGains = Config.Bind("Debug", "LogBigStockGains", false,
                 "Log every single gain of 1,000 t or more in a stockpile, with the game code that caused it (to trace resources that appear from nowhere).");
             var hm = new Harmony("com.grimacester.solarexpanse.impactmaterials");
             hm.PatchAll();
@@ -447,7 +447,7 @@ namespace ImpactMaterials
         static void Pre(ObjectInfoData __instance, out Dictionary<string, double> __state)
         {
             __state = null;
-            try { if (depth++ == 0) __state = Rows(__instance); } catch { }
+            try { if (depth++ == 0 && logs <= 200) __state = Rows(__instance); } catch { }   // 1.5.1: no snapshot once the log cap is reached
         }
         static void Post(ObjectInfoData __instance, Dictionary<string, double> __state, MethodBase __originalMethod)
         {
