@@ -61,7 +61,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.9.16")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.9.17")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -265,6 +265,12 @@ namespace RealisticClimate
             catch (Exception e) { Log.LogError("UpdateDepositStates hook failed: " + e); }
             try
             {
+                h.Patch(AccessTools.PropertySetter(typeof(RowResourcesData), "Value"), prefix: new HarmonyMethod(typeof(Climate), "RowValuePre"));
+                h.Patch(AccessTools.PropertySetter(typeof(RowResourcesData), "MiningFactor"), prefix: new HarmonyMethod(typeof(Climate), "RowMfPre"));
+            }
+            catch (Exception e) { Log.LogError("NaN guard hook failed: " + e); }
+            try
+            {
                 var m = AccessTools.Method(typeof(TerraformationConfig.HabitabilityParametersNew), "UpdateTemperatureSwings");
                 h.Patch(m, postfix: new HarmonyMethod(typeof(Climate), "SwingPostfix"));
                 ok++;
@@ -285,7 +291,7 @@ namespace RealisticClimate
             }
             catch (Exception e) { Log.LogError("Pressure tooltip hook failed: " + e); }
             Climate.PatchHab(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.9.16: " + ok + "/13 hooks; habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.9.17: " + ok + "/13 hooks; habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);
@@ -842,7 +848,7 @@ namespace RealisticClimate
         // Take the forced numbers out again (the game stores a new dictionary at the end of its step).
         // ---- 1.9.16: NaN guard (Frank 2026-12-18: Triton heated by a solar cannon, every deposit went NaN and most rows vanished) ----
         class RowSnap { public RowResourcesData row; public double value; public object mf; public RowResourcesData.EResourceState state; public ResourceDefinition type; public bool primary; }
-        class Snap { public ObjectInfo o; public List<RowResourcesData> list; public List<RowSnap> rows; public double T, swing, P, sat; }
+        class Snap { public ObjectInfo o; public List<RowResourcesData> list; public List<RowSnap> rows; public double T, swing, P; }
         static readonly Dictionary<TerraformationConfig.HabitabilityParametersNew, Snap> snaps = new Dictionary<TerraformationConfig.HabitabilityParametersNew, Snap>();
         static readonly System.Reflection.PropertyInfo pMf = AccessTools.Property(typeof(RowResourcesData), "MiningFactor");
         static readonly System.Reflection.PropertyInfo pPrimary = AccessTools.Property(typeof(RowResourcesData), "ForcePrimary");
@@ -865,6 +871,22 @@ namespace RealisticClimate
             }
             catch { snaps.Remove(hp); }
         }
+        // 1.9.17: refuse NaN/Infinity at the source, so no listener (mining, stockpiles, power) ever sees it; log where it came from.
+        static int setLogs;
+        public static bool RowValuePre(RowResourcesData __instance, double __0)
+        {
+            if (!double.IsNaN(__0) && !double.IsInfinity(__0)) return true;
+            if (setLogs++ < 6)
+                Plugin.Log.LogWarning("NaN guard: refused " + __0 + " for " + (__instance.ResourcesType != null ? ResId(__instance.ResourcesType) : "?") + "/" + __instance.ResourceState + " (kept " + __instance.Value + "). Source:\n" + Environment.StackTrace);
+            return false;
+        }
+        public static bool RowMfPre(RowResourcesData __instance, float? __0)
+        {
+            if (!__0.HasValue || (!float.IsNaN(__0.Value) && !float.IsInfinity(__0.Value))) return true;
+            if (setLogs++ < 6)
+                Plugin.Log.LogWarning("NaN guard: refused quality " + __0.Value + " for " + (__instance.ResourcesType != null ? ResId(__instance.ResourcesType) : "?") + "/" + __instance.ResourceState + ". Source:\n" + Environment.StackTrace);
+            return false;
+        }
         static void NanGuard(TerraformationConfig.HabitabilityParametersNew hp)
         {
             Snap sn;
@@ -880,7 +902,7 @@ namespace RealisticClimate
             if (nanLogs++ < 10)
             {
                 var sb = new StringBuilder();
-                sb.AppendFormat(CultureInfo.InvariantCulture, "{0}: the game's condensation step produced NaN ({1}); rows put back as before the step. Before: T {2:0.###} C, swing {3:0.###} K, P {4:G4} atm; rows:",
+                sb.AppendFormat(CultureInfo.InvariantCulture, "{0}: the game's condensation step produced NaN ({1}); bad values reset. Before: T {2:0.###} C, swing {3:0.###} K, P {4:G4} atm; rows:",
                     SafeName(sn.o), string.Join(", ", bad.ToArray()), sn.T, sn.swing, sn.P);
                 foreach (var x in sn.rows) sb.AppendFormat(CultureInfo.InvariantCulture, " {0}/{1}={2:G6} q{3}", x.type != null ? ResId(x.type) : "?", x.state, x.value, x.mf);
                 var d = hp.saturationPressureForBoilingOld;
@@ -896,12 +918,11 @@ namespace RealisticClimate
                 catch { }
                 Plugin.Log.LogWarning(sb.ToString());
             }
-            list.Clear();
-            foreach (var x in sn.rows)
+            foreach (var row in list)
             {
-                x.row.ResourcesType = x.type; x.row.ResourceState = x.state; x.row.Value = x.value;
-                try { if (pMf != null) pMf.SetValue(x.row, x.mf, null); if (pPrimary != null) pPrimary.SetValue(x.row, x.primary, null); } catch { }
-                list.Add(x.row);
+                if (row == null) continue;
+                if (Bad(row.Value)) { var old = sn.rows.FirstOrDefault(x => x.row == row); row.Value = old != null ? old.value : 0; }
+                try { if (pMf != null && BadMf(pMf.GetValue(row, null))) pMf.SetValue(row, (float?)1f, null); } catch { }
             }
             if (Bad(hp.temperature)) hp.temperature = sn.T;
             if (Bad(hp.pressure)) hp.pressure = sn.P;
