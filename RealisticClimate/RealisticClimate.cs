@@ -61,7 +61,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.10.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.10.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -238,7 +238,7 @@ namespace RealisticClimate
                 "Extra supply share for people living in crew compartments, on top of the housed 0.5. Game over-capacity = 1 (3x housed); 0.5 = 2x housed; 0 = like housed.");
             SupplyMult = Config.Bind("Habitability", "SupplyMultiplier", 5.0,
                 "Colony supply use x this (game 1). With 5, a 1,000-person colony at habitability ~40 eats about 1 supply a day. " +
-                "Habitability Rework returns 0.8 water per supply eaten (recycling), so water hauling stays near the game's.");
+                "Habitability Rework returns 0.53 water per supply eaten (recycling: 53% of the farm water with no techs, 90% with all hydroponic techs).");
             UndergroundMinDose = Config.Bind("Habitability", "UndergroundMinDoseMSv", 20.0,
                 "Underground habitats and lava-tube cities can be built only where a surface habitat would get at least this dose (mSv/yr), " +
                 "or where the surface is unlivable. Titan, Earth and Venus-like thick air: no need to dig in. 0 = anywhere.");
@@ -312,7 +312,7 @@ namespace RealisticClimate
             catch (Exception e) { Log.LogError("Pressure tooltip hook failed: " + e); }
             Climate.PatchHab(h, ref ok);
             Climate.PatchPopulation(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.10.1: " + ok + "/14 hooks; population growth " + PopModel.Value + " (max " + (PopMaxRate.Value * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%/yr, food " + PopFoodYears.Value + " yr); habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.10.2: " + ok + "/14 hooks; population growth " + PopModel.Value + " (max " + (PopMaxRate.Value * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%/yr, food " + PopFoodYears.Value + " yr); habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);

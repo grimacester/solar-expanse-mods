@@ -1,10 +1,11 @@
 enabled: true
 
 # Habitability Rework: water recycling. Realistic Climate 1.7.0+ multiplies colony supply use (SupplyMultiplier, default 5).
-# Real habitats recover 90-98% of their water, so each supply eaten returns 0.8 water to the colony's storage
-# (a supply is made from 1 water + 0.2 volatiles). Net new water stays near the base game's.
+# Each supply eaten returns 0.53 water to the colony's storage (Frank 2026-12-21). A hydroponic farm needs 1 water per
+# supply with no techs (53% recovered) and 0.59 with all four farm techs (+70% output: 90% recovered), so recycling
+# never makes water. Earth farms and station farm modules get no techs: 53%. Above ~0.58 the full tech set creates water.
 humanLifeSupport:
   byproducts:
     - resource: id_resource_water
-      rate: 0.8
+      rate: 0.53
       target: Storage
