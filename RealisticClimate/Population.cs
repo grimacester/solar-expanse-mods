@@ -5,7 +5,7 @@
 // an input, the ceiling is 1%/yr, and dividing the stock by the orbital period starves outer bodies (Titan 37 years of
 // supplies -> food 0.38).
 //
-// Habitability model: rate = (housing + food + habitability) / 3 x MaxRate (0.02):
+// Habitability model: rate = (housing + food + habitability) / 3 x MaxRate (0.01; the game has no deaths):
 //   housing      = the game's own term, unchanged;
 //   food         = years the stockpile lasts / FoodYears (5), capped at 1; 1 whenever intake covers use;
 //                  the game's negative term when the stockpile is empty and the colony is short;

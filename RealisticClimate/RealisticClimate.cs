@@ -61,7 +61,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.10.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.10.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -255,7 +255,9 @@ namespace RealisticClimate
                 "lasts / FoodYears (1 whenever intake covers use; negative when empty and short, as in the game); habitability = (score - HabitabilityZero) / " +
                 "(HabitabilityFull - HabitabilityZero), -1..1. Comm-sat bonus and minimum population stay the game's. Game: the game's rule " +
                 "((housing + food) / 2 x 1%, food = stockpile / the body's year in days + daily surplus; habitability not used).");
-            PopMaxRate = Config.Bind("Population", "MaxRate", 0.02, "Growth per year when housing, food and habitability are all at their best (game 0.01). Comm-sats add up to 10% of it.");
+            PopMaxRate = Config.Bind("Population", "MaxRate", 0.01, "Growth per year when housing, food and habitability are all at their best (game 0.01; the game has no deaths, so this is net growth). Comm-sats add up to 10% of it.");
+            var popMigrated = Config.Bind("Population", "DefaultsUpdated1101", false, "Set by the mod once it has moved MaxRate from the 1.10.0 default (0.02) to 0.01. Leave it.");
+            if (!popMigrated.Value) { popMigrated.Value = true; if (Math.Abs(PopMaxRate.Value - 0.02) < 1e-9) { PopMaxRate.Value = 0.01; Logger.LogInfo("Population MaxRate: 1.10.0 default 0.02 changed to the new default 0.01 (Frank 2026-12-21)"); } }
             PopFoodYears = Config.Bind("Population", "FoodYears", 5.0, "Years of supply in stock (at the current shortfall) that count as fully fed.");
             PopHabZero = Config.Bind("Population", "HabitabilityZero", 50.0, "Habitability score that adds nothing to growth. Lower scores pull growth down.");
             PopHabFull = Config.Bind("Population", "HabitabilityFull", 100.0, "Habitability score that counts fully.");
@@ -310,7 +312,7 @@ namespace RealisticClimate
             catch (Exception e) { Log.LogError("Pressure tooltip hook failed: " + e); }
             Climate.PatchHab(h, ref ok);
             Climate.PatchPopulation(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.10.0: " + ok + "/14 hooks; population growth " + PopModel.Value + " (max " + (PopMaxRate.Value * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%/yr, food " + PopFoodYears.Value + " yr); habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.10.1: " + ok + "/14 hooks; population growth " + PopModel.Value + " (max " + (PopMaxRate.Value * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%/yr, food " + PopFoodYears.Value + " yr); habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);
