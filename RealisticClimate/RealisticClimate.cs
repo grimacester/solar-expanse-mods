@@ -257,7 +257,7 @@ namespace RealisticClimate
                 "((housing + food) / 2 x 1%, food = stockpile / the body's year in days + daily surplus; habitability not used).");
             PopMaxRate = Config.Bind("Population", "MaxRate", 0.01, "Growth per year when housing, food and habitability are all at their best (game 0.01; the game has no deaths, so this is net growth). Comm-sats add up to 10% of it.");
             var popMigrated = Config.Bind("Population", "DefaultsUpdated1101", false, "Set by the mod once it has moved MaxRate from the 1.10.0 default (0.02) to 0.01. Leave it.");
-            if (!popMigrated.Value) { popMigrated.Value = true; if (Math.Abs(PopMaxRate.Value - 0.02) < 1e-9) { PopMaxRate.Value = 0.01; Logger.LogInfo("Population MaxRate: 1.10.0 default 0.02 changed to the new default 0.01 (Frank 2026-12-21)"); } }
+            if (!popMigrated.Value) { popMigrated.Value = true; if (Math.Abs(PopMaxRate.Value - 0.02) < 1e-9) { PopMaxRate.Value = 0.01; Logger.LogInfo("Population MaxRate: 1.10.0 default 0.02 changed to the new default 0.01"); } }
             PopFoodYears = Config.Bind("Population", "FoodYears", 5.0, "Years of supply in stock (at the current shortfall) that count as fully fed.");
             PopHabZero = Config.Bind("Population", "HabitabilityZero", 50.0, "Habitability score that adds nothing to growth. Lower scores pull growth down.");
             PopHabFull = Config.Bind("Population", "HabitabilityFull", 100.0, "Habitability score that counts fully.");
@@ -867,7 +867,7 @@ namespace RealisticClimate
         }
 
         // Take the forced numbers out again (the game stores a new dictionary at the end of its step).
-        // ---- 1.9.16: NaN guard (Frank 2026-12-18: Triton heated by a solar cannon, every deposit went NaN and most rows vanished) ----
+        // ---- 1.9.16: NaN guard (Triton heated by a solar cannon, every deposit went NaN and most rows vanished) ----
         class RowSnap { public RowResourcesData row; public double value; public object mf; public RowResourcesData.EResourceState state; public ResourceDefinition type; public bool primary; }
         class Snap { public ObjectInfo o; public List<RowResourcesData> list; public List<RowSnap> rows; public double T, swing, P; }
         static readonly Dictionary<TerraformationConfig.HabitabilityParametersNew, Snap> snaps = new Dictionary<TerraformationConfig.HabitabilityParametersNew, Snap>();

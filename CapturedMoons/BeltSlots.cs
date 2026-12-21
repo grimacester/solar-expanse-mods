@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Captured Moons 1.5: captured asteroids free their belt slot (Frank 2026-12-21).
+// Captured Moons 1.5: captured asteroids free their belt slot.
 // The game keeps its belts stocked per asteroid sub-type, not per belt (IL, build 27091798):
 // ObjectInfoManager::SpawnAsteroidIfNeed (run from AddDestroyObject, i.e. when something is destroyed, never during a load)
 // counts every live Asteroid-typed body of each respawn sub-type (C, D, H, M, S) and, for each sub-type under
@@ -7,7 +7,7 @@
 // ObjectInfoManager::ChangeParent (a push into orbit, replayed from listChangeParent on load) takes the body out of its
 // group's member list, but the count above still includes it.
 // cfg [Belts] CapturedReplacement:
-//   OneForOne (1.5.1 default, Frank: "I want the game belts to do the same" as Kuiper/Centaurs): every asteroid captured out
+//   OneForOne (1.5.1 default, player: "I want the game belts to do the same" as Kuiper/Centaurs): every asteroid captured out
 //     of one of the game's respawn belts gets one new random asteroid in that belt. The replacement's name is derived from
 //     the captured body (id + name), so a save already holding it is never given a second one (no side file; the game
 //     saves the name in listCreatedObject, which it never shrinks).

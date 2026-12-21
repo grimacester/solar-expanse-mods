@@ -264,7 +264,7 @@ namespace RealisticClimate
                 var cargo = pmCargo.GetValue(__instance) as CargoAll;
                 bool crew = cargo != null && cargo.HowMuchCrew() > 0;
                 // 1.9.15: the game sets its "can't take crew there" flag when the destination is picked (no crew loaded yet, so
-                // this hook used to skip it); the Destination tab warning and the cargo step read that flag directly (Io, Frank 2026-12-18).
+                // this hook used to skip it); the Destination tab warning and the cargo step read that flag directly (Io, 2026-12-18).
                 bool flagged = pmCrewReason != null && Convert.ToBoolean(pmCrewReason.GetValue(__instance));
                 if (!crew && !flagged) return;
                 if (__0 && !flagged) return;
@@ -527,7 +527,7 @@ namespace RealisticClimate
                     if (e.O2 < 11) need(20, "sealed oxygen mask");
                     else if (e.O2 < 16) need(5, "loose oxygen mask");
                     else if (e.O2 > 50) need(20, "sealed mask (oxygen toxicity)");
-                    // 1.9.13 (Frank): methane is not toxic (it only displaces oxygen, counted above), but with oxygen it burns:
+                    // 1.9.13: methane is not toxic (it only displaces oxygen, counted above), but with oxygen it burns:
                     // 5-15% methane is explosive once there is enough oxygen (about 12% of the air or more)
                     if (Flammable(e)) need(25, "spark-proof gear (flammable air)");
                     if (e.CO2 >= 3) need(20, "sealed mask (CO2)");
@@ -652,7 +652,7 @@ namespace RealisticClimate
             finally { inResult = false; }
         }
 
-        // 1.9.19 (Frank 2026-12-18): planet-characteristic tooltips say what OUR model does with them, not the game's "decreases habitability by X%".
+        // 1.9.19: planet-characteristic tooltips say what OUR model does with them, not the game's "decreases habitability by X%".
         static void SetCharTip(object single, string text)
         {
             if (single == null) return;
@@ -722,7 +722,7 @@ namespace RealisticClimate
             var done = Done(d.company);
             var curve = SupplyCurve();
             double housed = Math.Min(c.pop, total), mult = 0, score = 0, weight = 0;
-            // people move into the best housing first (Frank 2026-12-17); the rest fill the next best
+            // people move into the best housing first; the rest fill the next best
             var share6 = new double[6]; double left = housed;
             var rank = new double[6]; var order = new List<int>();
             for (int i = 0; i < 6; i++)
@@ -999,8 +999,8 @@ namespace RealisticClimate
             }
         }
 
-        // 1.9.14 (Frank): explosive air costs habitability on top of the gear: fire and blast risk indoors too (stations exempt)
-        // 1.9.18 (Frank 2026-12-18): volcanism from the game's own extremeVolcanism value (1 = none, lower = more), so new volcanic worlds work by default.
+        // 1.9.14: explosive air costs habitability on top of the gear: fire and blast risk indoors too (stations exempt)
+        // 1.9.18: volcanism from the game's own extremeVolcanism value (1 = none, lower = more), so new volcanic worlds work by default.
         internal static double VolcHit(Env e, Housing h) { return h == Housing.Station ? 0 : Math.Max(0, 1 - e.volc) * Math.Max(0, Plugin.VolcanismPenalty.Value); }
         internal static double BlastHit(Env e, Housing h) { return h == Housing.Station || !Flammable(e) ? 0 : Math.Max(0, Plugin.ExplosiveAirPenalty.Value); }
 

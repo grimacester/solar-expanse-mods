@@ -235,7 +235,7 @@ namespace MirrorReadout
                 if (targets == null || targets.Count == 0) return;
                 int row = __result.FindIndex(r => r.Item1 == Key);
                 if (row < 0) return;
-                // 1.6.2 (Frank): one row per body that has units aimed at it, "Temp. change for Titan (2 cannons)" and the
+                // 1.6.2: one row per body that has units aimed at it, "Temp. change for Titan (2 cannons)" and the
                 // expected change only; the sunlight share went to the log. The game's own row (first target only) is replaced.
                 bool cannon = Plugin.IsCannon(f.facilityDescriptor);
                 var rows = new List<ValueTuple<string, string>>();

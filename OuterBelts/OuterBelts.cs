@@ -165,7 +165,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         static List<ObjectInfo> All() { return tm.Field("allObjectInfos").GetValue<List<ObjectInfo>>(); }
         static IList Groups() { return tm.Field("allObjectInfosGroups").GetValue() as IList; }
 
-        // 1.6.0: bodies the player moved into orbit around another body (Frank 2026-12-21: Orcus, Varda at Mars, Salacia and
+        // 1.6.0: bodies the player moved into orbit around another body (Orcus, Varda at Mars, Salacia and
         // Bienor at Venus, Chariklo at Callisto). The game records every such move in inGameChangeSystemData.listChangeParent
         // (saved, replayed by ChangeParent on load) and sets parentObjectInfo; belt bodies have no parentObjectInfo.
         internal static HashSet<int> MovedIds()

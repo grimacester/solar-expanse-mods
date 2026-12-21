@@ -4,7 +4,7 @@
 // An asteroid, comet or dwarf planet pushed into a planet's or moon's orbit still has its own SolarBody while a save loads,
 // so EnergyProductionFacility.StackAndSetup works out (and keeps) its solar power at its old distance: Salacia captured at
 // Venus made 0.55E from 100 arrays after a load (Kuiper belt, 42 AU) instead of ~1.9KE, until a new facility re-stacked them.
-// 1.0.1: 1.0.0 alone did not help (Frank 2026-12-17): at load StackAndSetup runs before Captured Moons re-parents the body,
+// 1.0.1: 1.0.0 alone did not help: at load StackAndSetup runs before Captured Moons re-parents the body,
 //        so the 1/d^2 factor (multiplayerEnergyDistance) was still cached from 42 AU. Now each daily ProductEnergy of a solar
 //        facility/module on a captured body refreshes that factor from the current distance.
 // Fix: a captured small body (parent is a planet, moon or orbit) uses its parent's distance to the Sun.

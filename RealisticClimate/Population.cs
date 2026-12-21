@@ -1,4 +1,4 @@
-// Realistic Climate: population growth from housing, food and habitability (Frank 2026-12-21).
+// Realistic Climate: population growth from housing, food and habitability.
 //
 // Game (ObjectInfoData::GetBirthChance, build 0.26.12.2.15): rate = (housing + food) / 2 x populationParameter (0.01),
 // housing = free / (2h + |free|), food = (stock / body's year in days + intake - use) / (2k + |...|). Habitability is not

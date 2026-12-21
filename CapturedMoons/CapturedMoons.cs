@@ -6,9 +6,9 @@
 // and redraws the bar as soon as something changes parent, instead of only on load.
 // 1.1.0: an asteroid captured around a moon is listed under that moon's planet as well.
 // 1.2.0: a chosen moon's orbit (cfg MoonOrbits, default Luna) is listed under its planet, right after the moon.
-// 1.3.0: whole-asteroid pushes into a moon's orbit (Frank 2026-12-17). The game hides the "whole asteroid" box when the
+// 1.3.0: whole-asteroid pushes into a moon's orbit. The game hides the "whole asteroid" box when the
 //        target is an orbit whose parent is a moon (ResourcesList::SetSpacecraft); cfg MoonOrbitCapture shows it.
-// 1.4.0: an asteroid pushed into a moon's orbit was drawn circling the planet (Frank 2026-12-17: Chariklo at Callisto showed in
+// 1.4.0: an asteroid pushed into a moon's orbit was drawn circling the planet (Chariklo at Callisto showed in
 //        Jupiter's orbit, though the game counted it as Callisto's). The game hangs the rock's 3D object on the target's
 //        NBody and places it at a planet-sized fake distance. A second after it changes parent (push or load) the rock is
 //        re-hung on the moon and pulled in to a moon-sized distance (cfg MoonOrbitPlacement).
@@ -19,7 +19,7 @@
 //        the planet at a fifth of the moon-planet distance, and the game's orbit steering for it is switched off.
 // 1.4.3: 1.4.2 kept the rock fixed beside the moon (it led Callisto round Jupiter). Now it circles the moon in the moon's orbit
 //        plane, MoonOrbitSpeed times as fast as the moon goes round its planet (inner orbits are faster).
-// 1.4.4: a fifth of the moon-planet distance looked far too wide (Frank: nearer Ganymede than Callisto on the inner side).
+// 1.4.4: a fifth of the moon-planet distance looked far too wide (player: nearer Ganymede than Callisto on the inner side).
 //        Distance is now MoonOrbitRadii (default 4) times the moon's drawn radius, capped at 8% of the moon-planet distance.
 // 1.5.0: a captured asteroid frees its belt slot so the belt can grow a new one (BeltSlots.cs).
 // 1.5.1: cfg [Belts] CapturedReplacement OneForOne (default): each asteroid captured out of a game belt gets one replacement there; TypeMinimum = 1.5.0.

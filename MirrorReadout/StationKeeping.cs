@@ -536,7 +536,7 @@ namespace MirrorStationKeeping
             return (float)(2 * Math.PI * ((visualClock % p) / p));
         }
         // 1.5.3: OrbitClock Scaled. Game speed relative to the slowest speed button: TimeController::SetTime1 sets
-        // Economic::baseTimeScale x Economic::multiTime2 (5000 game seconds per real second in Frank's game).
+        // Economic::baseTimeScale x Economic::multiTime2 (5000 game seconds per real second in a test game).
         static double refScale; static bool refLogged;
         static double SpeedFactor(Manager.TimeController tc)
         {
