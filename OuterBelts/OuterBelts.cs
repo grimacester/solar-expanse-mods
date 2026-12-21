@@ -13,6 +13,9 @@
 // Save safety: the asteroids are saved under the game's own Outer Belt group (same orbit), and moved into the new
 // groups when the save loads. A save made with this mod still loads after the mod is removed: the asteroids stay,
 // listed under Outer Belt.
+// 1.6.0: a body pushed into orbit around a planet or moon (Orcus at Mars, Chariklo at Callisto) leaves its group and no longer
+// counts toward the group's total, so a new random body is found in its place (cfg FreeCapturedSlots). The body stays,
+// listed under the body it orbits (and in favourites, which are kept by id).
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -29,14 +32,14 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.5.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.6.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<bool> Populate, RefillSmall, NamedKnown, ScaleMass, MixModels, Rings, OuterMainOn, CentaursOn, UpdateOld;
         internal static ConfigEntry<int> SmallOuterMain, SmallCentaurs, SmallKuiper;
         internal static ConfigEntry<double> PerKmRadius, MaxDeposits, RoundMinRadius, GiantShare, GiantDiameterKm, GiantSpread;
-        internal static ConfigEntry<bool> RoundIcons;
+        internal static ConfigEntry<bool> RoundIcons, FreeCaptured;
         internal static Plugin Instance;
 
         void Awake()
@@ -49,6 +52,7 @@ namespace OuterBelts
             NamedKnown = Config.Bind("General", "NamedBodiesKnown", true, "Named bodies (Orcus, Chiron, Interamnia, ...) are already known to every company, like Ceres. Small ones must be found by observatories, like the game's own new asteroids.");
             OuterMainOn = Config.Bind("General", "OuterMainBelt", false, "Populate the Outer Main Belt (2.8-3.3 AU, dark water/carbon-rich asteroids with a little nitrogen). Off by default: it overlaps the game's Outer Belt and adds little. Bodies already in a save stay in its group.");
             CentaursOn = Config.Bind("General", "Centaurs", true, "Populate the Centaurs (Chiron, Chariklo, ... scattered between Jupiter and Neptune; no Regions ring, they are not a belt).");
+            FreeCaptured = Config.Bind("General", "FreeCapturedSlots", true, "A body pushed into orbit around a planet or moon leaves its group (Centaurs, Kuiper Belt, ...): it no longer counts toward the group's total, so a new random body is found in its place. The captured body itself stays, listed under the body it orbits. false = it keeps its place in the group (1.5 behaviour).");
             UpdateOld = Config.Bind("General", "UpdateOldDeposits", true, "On load, named bodies still carrying the old 1.0 deposits (five easy rows) get the current layered deposits, unless they have been mined.");
             SmallOuterMain = Config.Bind("Counts", "OuterMainBeltTotal", 10, "Objects kept in the Outer Main Belt: named bodies plus small random ones to make up the total.");
             SmallCentaurs = Config.Bind("Counts", "CentaursTotal", 10, "Objects kept among the Centaurs: named bodies plus small random ones to make up the total.");
@@ -160,6 +164,26 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
 
         static List<ObjectInfo> All() { return tm.Field("allObjectInfos").GetValue<List<ObjectInfo>>(); }
         static IList Groups() { return tm.Field("allObjectInfosGroups").GetValue() as IList; }
+
+        // 1.6.0: bodies the player moved into orbit around another body (Frank 2026-12-21: Orcus, Varda at Mars, Salacia and
+        // Bienor at Venus, Chariklo at Callisto). The game records every such move in inGameChangeSystemData.listChangeParent
+        // (saved, replayed by ChangeParent on load) and sets parentObjectInfo; belt bodies have no parentObjectInfo.
+        internal static HashSet<int> MovedIds()
+        {
+            var ids = new HashSet<int>();
+            var change = tm == null ? null : tm.Field("inGameChangeSystemData").GetValue();
+            var list = change == null ? null : Traverse.Create(change).Field("listChangeParent").GetValue() as IEnumerable;
+            if (list == null) return ids;
+            foreach (var e in list) if (e != null) ids.Add(Traverse.Create(e).Field("objectInfoToChangeID").GetValue<int>());
+            return ids;
+        }
+
+        internal static bool Captured(ObjectInfo o, HashSet<int> moved)
+        {
+            return Plugin.FreeCaptured.Value && o != null && !o.IsInGameDestroy && o.parentObjectInfo != null && moved.Contains(o.id);
+        }
+
+        static readonly HashSet<int> freedLogged = new HashSet<int>();
 
         internal static bool IsOurs(ObjectInfo o, out BeltDef def)
         {
@@ -798,6 +822,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         internal static int Regroup()
         {
             int moved = 0, pruned = 0;
+            var movedIds = MovedIds();
             // 1.3.1: a destroyed body must never (re)enter a group list. The game's VirtualDestroy takes it out of its
             // group but leaves parentObjectInfoGropup, so a destroyed body saved under Outer Belt was moved back in here,
             // and ordering observation of the group then looped until the game crashed (stack overflow).
@@ -811,7 +836,24 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             foreach (var o in All())
             {
                 BeltDef d;
-                if (!IsOurs(o, out d) || d.group == null || o.IsInGameDestroy || o.parentObjectInfoGropup == d.group) continue;
+                if (!IsOurs(o, out d) || d.group == null || o.IsInGameDestroy) continue;
+                if (Captured(o, movedIds))
+                {
+                    // 1.6.0: out of every group list (the game's ChangeParent already took it out of the group it was in;
+                    // before 1.6.0 this method put it back into ours on every load). parentObjectInfoGropup keeps pointing
+                    // at its home group, as the game leaves it for its own captured asteroids.
+                    bool wasListed = false;
+                    var oldG = o.parentObjectInfoGropup;
+                    if (oldG != null) wasListed |= Traverse.Create(oldG).Field("objectInGroup").GetValue<List<ObjectInfo>>().Remove(o);
+                    foreach (var dd in defs)
+                        if (dd.group != null) wasListed |= Traverse.Create(dd.group).Field("objectInGroup").GetValue<List<ObjectInfo>>().Remove(o);
+                    o.parentObjectInfoGropup = d.group;
+                    if (wasListed) rowsDirty = true;
+                    if (freedLogged.Add(o.id))
+                        Plugin.Log.LogInfo("freed belt slot: " + o.idTranslation + " from " + d.group.ObjectName + " (now orbits " + o.parentObjectInfo.ObjectName + ")");
+                    continue;
+                }
+                if (o.parentObjectInfoGropup == d.group) continue;
                 var old = o.parentObjectInfoGropup;
                 if (old != null) Traverse.Create(old).Field("objectInGroup").GetValue<List<ObjectInfo>>().Remove(o);
                 o.parentObjectInfoGropup = d.group;
@@ -855,6 +897,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         {
             var all = All();
             var subTypes = (tm.Field("asteroidSubTypeNeedIfNotSpawn").GetValue() as IEnumerable).Cast<ObjectSubType>().ToList();
+            var movedIds = MovedIds();
             int made = 0;
             foreach (var d in defs)
             {
@@ -865,15 +908,16 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                     var total = Math.Min(b.radiusKm * Plugin.PerKmRadius.Value, Plugin.MaxDeposits.Value);
                     if (Create(d, b.name, b.a, b.e, b.i, b.mix, total, subTypes)) made++; else return;
                 }
-                BeltDef dd; int alive = all.Count(o => o != null && !o.IsInGameDestroy && IsOurs(o, out dd) && dd == d);
-                int ever = all.Count(o => o != null && IsOurs(o, out dd) && dd == d);
+                // 1.6.0: captured bodies (in orbit around a planet or moon) no longer count toward the group's total.
+                BeltDef dd; int alive = all.Count(o => o != null && !o.IsInGameDestroy && IsOurs(o, out dd) && dd == d && !Captured(o, movedIds));
+                int ever = all.Count(o => o != null && IsOurs(o, out dd) && dd == d && !Captured(o, movedIds));
                 int want = d.smallCount();   // total for the group, named included
                 int need = Plugin.RefillSmall.Value ? want - alive : want - ever;
                 // Giants (1.5.0): a share of the random slots, at least one when the share is above 0.
                 int slots = Math.Max(0, want - d.named.Length);
                 double share = Math.Max(0, Math.Min(1, d.giantShare()));
                 int giantsWanted = share > 0 && slots > 0 ? Math.Min(slots, Math.Max(1, (int)Math.Round(slots * share))) : 0;
-                int giants = all.Count(o => o != null && !o.IsInGameDestroy && IsOurs(o, out dd) && dd == d && IsGiant(o.idTranslation, d));
+                int giants = all.Count(o => o != null && !o.IsInGameDestroy && IsOurs(o, out dd) && dd == d && IsGiant(o.idTranslation, d) && !Captured(o, movedIds));
                 // Existing saves whose belt is already full still get their giants (one over the total until a small one is gone).
                 if (giants < giantsWanted) need = Math.Max(need, giantsWanted - giants);
                 for (int k = 0; k < need; k++)

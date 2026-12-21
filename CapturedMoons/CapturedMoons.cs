@@ -21,6 +21,7 @@
 //        plane, MoonOrbitSpeed times as fast as the moon goes round its planet (inner orbits are faster).
 // 1.4.4: a fifth of the moon-planet distance looked far too wide (Frank: nearer Ganymede than Callisto on the inner side).
 //        Distance is now MoonOrbitRadii (default 4) times the moon's drawn radius, capped at 8% of the moon-planet distance.
+// 1.5.0: a captured asteroid frees its belt slot so the belt can grow a new one (cfg [Belts] FreeBeltSlots, BeltSlots.cs).
 // 1.2.2: a body used up as a space elevator counterweight, or destroyed, leaves the popup at once (and stays out on load).
 using System;
 using System.Collections.Generic;
@@ -35,7 +36,7 @@ using Game.Info;
 
 namespace CapturedMoons
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.4.5")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.5.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -96,6 +97,7 @@ namespace CapturedMoons
                 else Log.LogWarning("Captured Moons: destroy hook not found; a destroyed asteroid stays in the popup until reload");
             }
             catch (Exception e) { Log.LogWarning("Captured Moons: destroy hook failed: " + e.Message); }
+            BeltSlots.Setup(h, Config);
             if (n == 2) Log.LogInfo("Captured Moons active; moon orbits listed for: "
                 + (allMoonOrbits ? "every moon" : (orbitMoons.Count > 0 ? string.Join(", ", orbitMoons.ToArray()) : "none")));
             else Log.LogWarning("Captured Moons: only " + n + "/2 hooks found (game updated?)");
@@ -197,6 +199,7 @@ namespace CapturedMoons
         {
             if (logged++ < 20) Log.LogInfo((__0 != null ? __0.ObjectName : "?") + " now orbits " + (__1 != null ? __1.ObjectName : "?") + "; redrawing the bottom bar");
             Redraw(__0);
+            BeltSlots.Captured(__0);
             if (placeFix && Captured(__0) && __1 != null && (__1.objectTypes == EObjectTypes.Moons || (__1.parentObjectInfo != null && __1.parentObjectInfo.objectTypes == EObjectTypes.Moons)))
                 pending[__0] = Time.realtimeSinceStartup + 1f;
         }
@@ -209,6 +212,7 @@ namespace CapturedMoons
         static float nextCheck;
         void Update()
         {
+            BeltSlots.Tick();
             if (pending.Count == 0 || Time.realtimeSinceStartup < nextCheck) return;
             nextCheck = Time.realtimeSinceStartup + 0.5f;
             if (Manager.LoadSaveManager.OnExtractAllFromSaveData) return;
