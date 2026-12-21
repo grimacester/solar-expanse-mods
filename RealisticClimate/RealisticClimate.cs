@@ -61,7 +61,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.9.19")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.10.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -77,6 +77,9 @@ namespace RealisticClimate
         internal static ConfigEntry<double> ExplosiveAirPenalty, ShieldPeople, SpaceGcr, SolarStorms, FloatMinLift, FloatMaxTempC, SpinMaxGravity, SupplyMult, UndergroundMinDose, FacilityMaxDose;
         internal static ConfigEntry<bool> SwapOldMagnets;
         internal static ConfigEntry<bool> HabTooltip;
+        internal static ConfigEntry<string> PopModel;
+        internal static ConfigEntry<double> PopMaxRate, PopFoodYears, PopHabZero, PopHabFull;
+        internal static ConfigEntry<bool> PopLog;
         internal static ConfigEntry<string> SolarDays, ReleaseMt;
         internal static IEnumerable<double> ReleaseAmounts()
         {
@@ -247,6 +250,16 @@ namespace RealisticClimate
             FloatMaxTempC = Config.Bind("Habitability", "FloatingCityMaxTempC", 50.0, "Floating cities cannot sit in air hotter than this (cooling a kilometre-wide hull).");
             SpinMaxGravity = Config.Bind("Habitability", "SpinHabitatMaxGravity", 0.5, "Spin habitats are offered where surface gravity is below this (m/s2).");
             HabTooltip = Config.Bind("Habitability", "Tooltip", true, "Habitability tooltip: LIVING HERE section with every housing option and the recommended one.");
+            PopModel = Config.Bind("Population", "GrowthModel", "Habitability",
+                "Habitability: yearly growth = (housing + food + habitability) / 3 x MaxRate. Housing is the game's own term; food = years the stockpile " +
+                "lasts / FoodYears (1 whenever intake covers use; negative when empty and short, as in the game); habitability = (score - HabitabilityZero) / " +
+                "(HabitabilityFull - HabitabilityZero), -1..1. Comm-sat bonus and minimum population stay the game's. Game: the game's rule " +
+                "((housing + food) / 2 x 1%, food = stockpile / the body's year in days + daily surplus; habitability not used).");
+            PopMaxRate = Config.Bind("Population", "MaxRate", 0.02, "Growth per year when housing, food and habitability are all at their best (game 0.01). Comm-sats add up to 10% of it.");
+            PopFoodYears = Config.Bind("Population", "FoodYears", 5.0, "Years of supply in stock (at the current shortfall) that count as fully fed.");
+            PopHabZero = Config.Bind("Population", "HabitabilityZero", 50.0, "Habitability score that adds nothing to growth. Lower scores pull growth down.");
+            PopHabFull = Config.Bind("Population", "HabitabilityFull", 100.0, "Habitability score that counts fully.");
+            PopLog = Config.Bind("Population", "LogGrowth", true, "Write each colony's yearly growth and its parts to the BepInEx log.");
             Config.SettingChanged += (s, e) => { Climate.Reload(); Climate.ReloadSwing(); Climate.ReloadHab(); Phases.Apply(); };
             Climate.Reload();
             Climate.ReloadHab();
@@ -296,7 +309,8 @@ namespace RealisticClimate
             }
             catch (Exception e) { Log.LogError("Pressure tooltip hook failed: " + e); }
             Climate.PatchHab(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.9.19: " + ok + "/13 hooks; habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Climate.PatchPopulation(h, ref ok);
+            Log.LogInfo("Realistic Climate 1.10.0: " + ok + "/14 hooks; population growth " + PopModel.Value + " (max " + (PopMaxRate.Value * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%/yr, food " + PopFoodYears.Value + " yr); habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);
