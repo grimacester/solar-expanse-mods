@@ -21,7 +21,8 @@
 //        plane, MoonOrbitSpeed times as fast as the moon goes round its planet (inner orbits are faster).
 // 1.4.4: a fifth of the moon-planet distance looked far too wide (Frank: nearer Ganymede than Callisto on the inner side).
 //        Distance is now MoonOrbitRadii (default 4) times the moon's drawn radius, capped at 8% of the moon-planet distance.
-// 1.5.0: a captured asteroid frees its belt slot so the belt can grow a new one (cfg [Belts] FreeBeltSlots, BeltSlots.cs).
+// 1.5.0: a captured asteroid frees its belt slot so the belt can grow a new one (BeltSlots.cs).
+// 1.5.1: cfg [Belts] CapturedReplacement OneForOne (default): each asteroid captured out of a game belt gets one replacement there; TypeMinimum = 1.5.0.
 // 1.2.2: a body used up as a space elevator counterweight, or destroyed, leaves the popup at once (and stays out on load).
 using System;
 using System.Collections.Generic;
@@ -36,7 +37,7 @@ using Game.Info;
 
 namespace CapturedMoons
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.5.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.5.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
