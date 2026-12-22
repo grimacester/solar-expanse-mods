@@ -37,6 +37,9 @@
 // (ObjectInfoData.CreatedCargoToTakeNormal) the start's stock reads ReserveTonnes lower, so the game's own rules do the
 // rest: Fly with what is available takes stock minus the reserve; Wait for cargo waits until the load plus the reserve
 // is there. Propellant and life-support supplies are not held back (the near-zero legs' 1 t minimum is propellant).
+// 1.7.0: a surface-to-orbit route whose launch building is gone (rails demolished after an elevator was built) waited forever
+// without a word: it asks for one launcher type, and the game never picks another. It now switches to the launcher that is
+// there and says so in a notification (see LostLauncherPatch; cfg [LostLauncher] SwitchLauncher).
 // 1.6.1: log only real changes: a route that keeps cycling through the same states (every catapult launch) writes each state once per
 // 180 game days, plus one line when it has sat in one waiting state for 60 days.
 // 1.5.9: less log noise: 'Route tick' per ship (fleets no longer flip-flop), repeated fuel lines once per game day.
@@ -61,11 +64,11 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace CyclicFastestFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.6.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.7.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
-        internal static ConfigEntry<bool> LogPicks, QueueOn;
+        internal static ConfigEntry<bool> LogPicks, QueueOn, SwitchLauncher;
         internal static ConfigEntry<int> RecheckDays, MaxHoldDays;
         internal static ConfigEntry<double> ReserveTonnes;
 
@@ -118,8 +121,9 @@ namespace CyclicFastestFix
             RecheckDays = Config.Bind("CargoQueue", "RecheckDays", 5, "How often a waiting route re-checks the stock (the game alone waits 30 days).");
             MaxHoldDays = Config.Bind("CargoQueue", "MaxHoldDays", 180, "A waiting route holds later routes back for at most this many game days; after that, routes whose cargo is there load without it.");
             ReserveTonnes = Config.Bind("CargoReserve", "ReserveTonnes", 10.0, "Tonnes of each cargo resource a cyclic route always leaves at its pickup body, so local industry using it keeps running (0 = off). Propellant and life-support supplies are not held back.");
+            SwitchLauncher = Config.Bind("LostLauncher", "SwitchLauncher", true, "When the launch building a surface-to-orbit route uses no longer exists on that body, switch the route to the best launcher that is there, and say so in a notification. Off = the route waits forever, as in the base game.");
             new Harmony("com.grimacester.solarexpanse.cyclicfastestfix").PatchAll();
-            Log.LogInfo("Cyclic Fastest Fix 1.6.2 active (cargo reserve " + ReserveTonnes.Value.ToString("0.#") + " t, no-transfer rescue, near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
+            Log.LogInfo("Cyclic Fastest Fix 1.7.0 active (lost launcher switch " + (SwitchLauncher.Value ? "on" : "off") + ", cargo reserve " + ReserveTonnes.Value.ToString("0.#") + " t, no-transfer rescue, near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
         }
     }
 
@@ -775,6 +779,106 @@ namespace CyclicFastestFix
                 if (raw != null && !raw.ContainsKey(__0)) raw[__0] = __result;
                 __result = Math.Max(0, __result - Plugin.ReserveTonnes.Value);
             }
+        }
+    }
+
+    // 1.7.0. A route keeps the launcher TYPE it was planned with (CycleMissionsData.lvTypeA / lvTypeB). GetLV looks for launchers of
+    // exactly that type on the body; when the building is gone it finds none, the load is then sized from the bare container
+    // (more than 179,000 t on Earth), and Wait for cargo waits forever. Seen: UPLIFT EARTH, set to magnetic rails that were replaced
+    // by a space elevator, idle for about 30 game years with 108,000 t of oxygen in stock.
+    // Only orbital container routes (mass driver, rails, rotary, elevator): a ship route may depend on its launcher in other ways.
+    // The test is whether the BUILDING exists, in any state. The game's launcher list also drops one that is short of power,
+    // switched off or busy launching, and none of those may change a route.
+    [HarmonyPatch(typeof(SpaceCraftCyclicalMissionController), "TryPlanCycleMission")]
+    static class LostLauncherPatch
+    {
+        const double CheckDays = 5;
+        static readonly AccessTools.FieldRef<SpaceCraftCyclicalMissionController, CustomUpdate.Spacecraft> fSc =
+            AccessTools.FieldRefAccess<SpaceCraftCyclicalMissionController, CustomUpdate.Spacecraft>("sc");
+        static readonly AccessTools.FieldRef<SpaceCraftCyclicalMissionController, DateTime?> fLastTry =
+            AccessTools.FieldRefAccess<SpaceCraftCyclicalMissionController, DateTime?>("lastTryCycleMission");
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CycleMissionsData, State> states =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<CycleMissionsData, State>();
+        class State { public DateTime last = DateTime.MinValue; public bool told; }
+        static int warned;
+
+        static void Prefix(SpaceCraftCyclicalMissionController __instance)
+        {
+            try
+            {
+                if (!Plugin.SwitchLauncher.Value || __instance == null) return;
+                var sc = fSc(__instance);
+                if (sc == null) return;
+                var cd = sc.CycleMissionsData;
+                if (cd == null || cd.lvTypeA == null || cd.Pause || cd.Company == null || !cd.Company.IsPlayer) return;
+                var type = sc.GetTypeSpaceCraft();
+                if (type == null || !type.LowOrbitContainer) return;
+                var now = MonoBehaviourSingleton<TimeController>.Instance.CurrentTime;
+                var st = states.GetOrCreateValue(cd);
+                if (now >= st.last && (now - st.last).TotalDays < CheckDays) return;
+                st.last = now;
+                Check(__instance, cd, st);
+            }
+            catch (Exception e) { if (warned++ < 6) Plugin.Log.LogWarning("Lost launcher check skipped: " + e.Message); }
+        }
+
+        // The launcher type a building stands in for (null: not a launch building).
+        static string LauncherOf(Facility f)
+        {
+            var b = f as Game.ObjectInfoDataScripts.CustomFacilitiesAndModules.FacilityBonus;
+            var data = b != null ? b.BonusData : null;
+            return data != null && (int)data.bonus == 19 && !string.IsNullOrEmpty(data.fakeLVId) ? data.fakeLVId : null;   // 19: what GetListLaunchFacility asks for
+        }
+
+        static void Check(SpaceCraftCyclicalMissionController ctrl, CycleMissionsData cd, State st)
+        {
+            var old = cd.lvTypeA;
+            if (old.ID == null || !old.ID.EndsWith("_Fake", StringComparison.Ordinal)) return;   // a real rocket: may simply be away
+            var data = cd.A != null ? cd.A.GetObjectInfoData(cd.Company) : null;
+            if (data == null || data.ListFacility == null || data.ListFacility.Count == 0) return;
+            var all = SerializedMonoBehaviourSingleton<AllScriptableObjectManager>.Instance.AllLaunchVehicleType;
+            Data.ScriptableObject.LaunchVehicleType best = null; Facility bestAt = null; double bestLoad = 0; bool coming = false;
+            foreach (var f in data.ListFacility)
+            {
+                string id = f != null ? LauncherOf(f) : null;
+                if (id == null) continue;
+                if (id == old.ID) { st.told = false; return; }   // the building is there, whatever its state
+                if (f.BuildProgress < 1f || f.Enabled < 1) { coming = true; continue; }
+                var t = all.GetByID(id);
+                if (t == null) continue;
+                double load = t.MaxPayloadOnThisObject(cd.A, cd.Company);
+                if (load > bestLoad) { best = t; bestAt = f; bestLoad = load; }
+            }
+            string route = string.IsNullOrEmpty(cd.customNameFromPlanMission) ? cd.A.ObjectName + " <-> " + (cd.B != null ? cd.B.ObjectName : "?") : cd.customNameFromPlanMission;
+            if (best == null)
+            {
+                if (coming || st.told) return;   // one is being built or switched off: look again later
+                st.told = true;
+                Plugin.Log.LogInfo("Lost launcher: route " + route + " needs " + old.ID + " at " + cd.A.ObjectName + ", which is gone, and there is no other launcher to switch to");
+                Notice(cd, "Route " + route + " can't launch: " + old.Name + " is no longer on " + cd.A.ObjectName + ", and there is no other launcher there.");
+                return;
+            }
+            cd.lvTypeA = best;
+            fLastTry(ctrl) = null;   // plan now instead of up to 30 days later
+            st.told = false;
+            Plugin.Log.LogInfo(string.Format("Lost launcher: route {0} switched from {1} to {2} at {3} (up to {4:N0} t a launch)", route, old.ID, best.ID, cd.A.ObjectName, bestLoad));
+            Notice(cd, "Route " + route + " now launches with " + bestAt.Name + ": " + old.Name + " is no longer on " + cd.A.ObjectName + ".");
+        }
+
+        static void Notice(CycleMissionsData cd, string words)
+        {
+            try
+            {
+                var nm = MonoBehaviourSingleton<Manager.NotificationManager>.Instance;
+                var src = nm != null ? nm.GetNotification((ScriptableObjectScripts.ENotificationActionAfterClick)26) : null;   // the game's own cyclic mission warning: its icon and sound
+                var text = AccessTools.Field(typeof(ScriptableObjectScripts.NotificationData), "notification");
+                if (src == null || text == null) return;
+                var note = UnityEngine.Object.Instantiate(src);
+                text.SetValue(note, words.Replace("{", "(").Replace("}", ")"));
+                note.addExtraText = false;
+                nm.ShowNotification(note, cd.Company, cd.A, null, new object[0]);
+            }
+            catch (Exception e) { if (warned++ < 6) Plugin.Log.LogWarning("Lost launcher notice: " + e.Message); }
         }
     }
 }
