@@ -9,6 +9,7 @@
 // HabitabilityClass::mirrorsAndShadesInfluenceEstimationIterationsCount passes of
 // HabitabilityParametersNew::UpdateTemperature on a copy of the target's parameters. "Without" is done by
 // setting this target's allocatedCount to 0 for the calculation, then putting it back.
+// 1.7.0: mirrors aimed at other planets in an existing game become Solar Cannons once (Convert.cs); the Solar Cannon data ships in this mod's folder.
 // 1.6.6: models no longer vanish when magnetic field lines are drawn at the body (StationKeeping.cs).
 // 1.6.5: models no longer jump while a ship is dragged over the map (StationKeeping.cs).
 // 1.6.4: less work per frame for the drawn models, and a log line when models jump (StationKeeping.cs, MoveWatch.cs).
@@ -44,7 +45,7 @@ using UnityEngine;
 
 namespace MirrorReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.6.6")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.7.0")]
     [BepInDependency(OldStationKeeping, BepInDependency.DependencyFlags.SoftDependency)] // so it loads first when present
     public class Plugin : BaseUnityPlugin
     {
@@ -78,6 +79,7 @@ namespace MirrorReadout
                 "The beam does not spread, so every target gets all of it. 0.1935 = about 3x one mirror at Mars when built at Mercury (0.387 AU); built farther from the Sun it sends less.");
             CannonOrbitRadii = Config.Bind("Cannon", "OrbitRadii", 2.25f,
                 "Solar Cannon ring distance from the body's centre, in body radii (display only). If the body's mirror rings reach farther, the cannons sit just outside them.");
+            MirrorConvert.Bind(Config);
             var h = new Harmony("com.grimacester.solarexpanse.mirrorreadout");
             int ok = 0;
             try
@@ -105,7 +107,7 @@ namespace MirrorReadout
                 ok++;
             }
             catch (Exception e) { Log.LogError("GetFinalStrengthForObject hook failed: " + e.Message); }
-            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.6.6: " + ok + "/3 hooks; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
+            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.7.0: " + ok + "/3 hooks; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
                 (Physics.Realistic ? ", " + AreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per mirror, " + ShadeAreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per shade" : ""));
 
             if (BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(OldStationKeeping))
@@ -158,6 +160,7 @@ namespace MirrorReadout
         internal static bool Prefix(SpaceMirrorOrShadeFacility __instance, ObjectInfo __0, ref double? __result)
         {
             if (!Realistic || __0 == null) return true;
+            MirrorConvert.Check(__instance);
             try
             {
                 if (__instance.facilityDescriptor == null) return true;
