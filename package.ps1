@@ -1,5 +1,7 @@
 # Builds the Steam Workshop item folders from out\ and workshop-items.psd1, and checks that shipping a fix in several
 # items is safe. Run build.ps1 first. Uploads nothing.
+# Also writes <Out>-notes\: <item>.txt (the "Base game fixes included" text that MUST go in that item's description),
+# change-notes.tsv (item, Steam change note) and release-notes.md (section for the GitHub release). Texts: fix-notes.psd1.
 # Usage: .\package.ps1 -Out <new folder> [-Previous <folders with earlier releases>]
 # BepInEx loads one copy per plugin GUID: the highest version. So for every DLL also found under -Previous, this one must
 # have a higher version, or be the same file. Otherwise a player with an old and a new copy could get the old one.
@@ -18,7 +20,9 @@ function Read-Plugin([string]$dll) {
 }
 if ((Test-Path $Out) -and (Get-ChildItem $Out)) { throw "$Out is not empty" }
 $items = Import-PowerShellDataFile "$PSScriptRoot\workshop-items.psd1"
-$bad = @(); $plugins = @{}; $guids = @{}
+$notes = Import-PowerShellDataFile "$PSScriptRoot\fix-notes.psd1"
+$fixes = $items.SolarExpanseBugFixes
+$bad = @($fixes | ? { -not $notes[$_] } | % { "$_ has no line in fix-notes.psd1" }); $plugins = @{}; $guids = @{}
 foreach ($mod in ($items.Values | % { $_ } | Sort-Object -Unique)) {
   $dll = "$PSScriptRoot\out\$mod\$mod.dll"
   if (-not (Test-Path $dll)) { throw "$dll is missing: run build.ps1" }
@@ -48,4 +52,19 @@ foreach ($item in $items.Keys | Sort-Object) {
   foreach ($mod in $items[$item]) { Copy-Item "$PSScriptRoot\out\$mod\$mod.dll" "$Out\$item\$mod.dll" }
   '{0,-26} {1}' -f $item, (($items[$item] | % { "$_ $($plugins[$_].Version)" }) -join ', ')
 }
+# Notes: every item says which base-game fixes it carries.
+$utf8 = New-Object Text.UTF8Encoding $false; $n = "$Out-notes"
+New-Item -ItemType Directory -Force $n | Out-Null
+$tail = 'Some fixes ship in several of my mods. That is safe: only the newest copy of each one runs, and each shared fix has an off switch in BepInEx\config.'
+$tsv = @(); $md = @('**Base game fixes included**', '', 'These base-game fixes now also ship inside the mods they relate to. If you have several copies, only the newest one runs.', '', '| Fix | What it does | Included in |', '|---|---|---|')
+foreach ($item in $items.Keys | Sort-Object) {
+  $has = @($items[$item] | ? { $fixes -contains $_ }); if (-not $has) { continue }
+  $text = @('Base game fixes included:') + ($has | % { "- $($plugins[$_].Name) $($plugins[$_].Version): $($notes[$_])" }) + $tail
+  [IO.File]::WriteAllText("$n\$item.txt", ($text -join "`n") + "`n", $utf8)
+  $tsv += "$item`tBase game fixes included: " + (($has | % { "$($plugins[$_].Name) $($plugins[$_].Version)" }) -join ', ') + '.'
+}
+foreach ($f in $fixes) { $md += "| $($plugins[$f].Name) $($plugins[$f].Version) | $($notes[$f]) | " + ((@($items.Keys | ? { $items[$_] -contains $f } | Sort-Object | % { switch ($_) { 'SolarExpanseBugFixes' { 'Bug Fixes' } 'SolarExpanseCompatPatches' { 'Compatibility Patches' } default { $plugins[$_].Name } } })) -join ', ') + ' |' }
+[IO.File]::WriteAllText("$n\change-notes.tsv", ($tsv -join "`n") + "`n", $utf8)
+[IO.File]::WriteAllText("$n\release-notes.md", ($md -join "`n") + "`n", $utf8)
+"notes for $($tsv.Count) items in $n"
 "$($items.Count) items, $($plugins.Count) plugins; checked against $old earlier DLLs"
