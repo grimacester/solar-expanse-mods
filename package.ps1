@@ -51,7 +51,7 @@ foreach ($item in $items.Keys | Sort-Object) {
   New-Item -ItemType Directory -Force "$Out\$item" | Out-Null
   foreach ($mod in $items[$item]) { Copy-Item "$PSScriptRoot\out\$mod\$mod.dll" "$Out\$item\$mod.dll" }
   # Teddit data shipped inside an item (Teddit loads plugins\<id>\teddit.json; without Teddit the files are ignored)
-  $data = @{ HabitabilityRework = 'HabitabilityRework'; MirrorReadout = 'SolarCannon' }
+  $data = @{ HabitabilityRework = 'HabitabilityRework'; MirrorReadout = 'SolarCannon'; ImpactMaterials = 'AsteroidImpact' }
   if ($data[$item]) { Copy-Item "$PSScriptRoot\TedditMods\$($data[$item])\*" "$Out\$item\" -Recurse }
   '{0,-26} {1}' -f $item, (($items[$item] | % { "$_ $($plugins[$_].Version)" }) -join ', ')
 }

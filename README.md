@@ -82,7 +82,7 @@ These are data mods for [Teddit](https://steamcommunity.com/sharedfiles/filedeta
 | Data mod | Pairs with | What it adds |
 |---|---|---|
 | **Solar Cannon** (ships inside the Realistic Mirrors and Shades Workshop item; from GitHub, put it in its own `TedditMods` folder or in `MirrorReadout`, not both) | Realistic Mirrors and Shades | Orbital mirrors at a quarter of the materials and upkeep, and the Solar Cannon facility and tech: an orbital array that turns sunlight into a beam that does not spread. |
-| **Asteroid Impact Techs** | Asteroid Mass Fix | Precision De-orbit (doubles the crash limit) and Tidal Breakup Delivery (crash limit 2.5e18 kg). |
+| **Asteroid Impact Techs** (ships inside the Impact Materials Workshop item; from GitHub, put it in its own `TedditMods` folder or in `ImpactMaterials`, not both) | Asteroid Mass Fix | Precision De-orbit (doubles the crash limit) and Tidal Breakup Delivery (crash limit 2.5e18 kg). |
 
 ## Compatibility patches for other mods
 
