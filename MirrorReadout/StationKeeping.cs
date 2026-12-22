@@ -28,6 +28,8 @@
 // it at the end of the list in whatever order Unity woke them, so the ring reshuffled each time. Ring and shade spacing now
 // come from the configured true size (MirrorSizeKm, ShadeSizeKm / FixedShadeUnits) instead of the meshes drawn that frame,
 // so a level-of-detail swap or a hidden mesh no longer flips the ring count.
+// 1.6.5: while a ship is dragged the game draws a drop ring ('ObjectOrbit(Clone)') round each body, 1.27x its radius. It was
+// measured as if it were the body, so at Venus, Mars and Mercury every model grew and moved until the drag ended.
 // 1.6.4: the same layout with far less work: an array is checked once per frame instead of once per model, the body is measured
 // once per 2 s instead of once per model, and each model's parts are looked up once. Sudden moves go to the log (MoveWatch.cs).
 // 1.3.9: shades and mirrors twice the area (Realistic Mirrors and Shades 1.3.0 doubles their strength): shade 978 km
@@ -646,6 +648,7 @@ namespace MirrorStationKeeping
                 foreach (var rr in body.GetComponentsInChildren<MeshRenderer>(false))
                 {
                     if (rr.GetComponentInParent<SpawnPoinObjectOnOrbit>() != null) continue;   // our own models
+                    if (rr.GetComponentInParent<Game.VisualizationScripts.ObjectOrbitVisualization>() != null) continue;   // 1.6.5: the drag-and-drop ring
                     if (!rr.enabled || !rr.gameObject.activeInHierarchy || MeshRadius(rr) <= 0f || rr.name.IndexOf("Aurora", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                     cands.Add(rr); maxR = Mathf.Max(maxR, MeshRadius(rr));
                 }

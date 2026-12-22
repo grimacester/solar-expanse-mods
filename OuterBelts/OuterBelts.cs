@@ -13,6 +13,7 @@
 // Save safety: the asteroids are saved under the game's own Outer Belt group (same orbit), and moved into the new
 // groups when the save loads. A save made with this mod still loads after the mod is removed: the asteroids stay,
 // listed under Outer Belt.
+// 1.6.1: no more 55-70 ms hitch every 10 s: the search window and the region rings are looked up once, not again and again.
 // 1.6.0: a body pushed into orbit around a planet or moon (Orcus at Mars, Chariklo at Callisto) leaves its group and no longer
 // counts toward the group's total, so a new random body is found in its place (cfg FreeCapturedSlots). The body stays,
 // listed under the body it orbits (and in favourites, which are kept by id).
@@ -32,7 +33,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.6.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.6.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -565,9 +566,12 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         // Regions view: copy the game's Outer Belt colour ring, scaled out to the new belt and tinted.
         static readonly Dictionary<BeltDef, List<GameObject>> rings = new Dictionary<BeltDef, List<GameObject>>();
         static bool ringsLogged, ringsFailed;
+        static bool WantsRing(BeltDef d) { return d.ringColor.a > 0 && d.id != 102 && d.id != 101 && d.enabled(); }
+        static bool HasRing(BeltDef d) { List<GameObject> have; return rings.TryGetValue(d, out have) && have.All(g => g != null); }
         static void ApplyRings()
         {
             if (ringsFailed) return;
+            if (ringsLogged && defs.All(d => !WantsRing(d) || HasRing(d))) return;   // nothing to draw: skip the search through every loaded object
             var markers = Resources.FindObjectsOfTypeAll<LayerMarker>().Where(m => m != null && m.gameObject.scene.IsValid()).ToList();
             var region = markers.Where(m => { int l = (int)m.LayerLabel; return l == 64 || l == 128 || l == 256; }).ToList();
             if (!ringsLogged)
@@ -587,9 +591,8 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             var layers = lm == null ? null : Traverse.Create(lm).Field("layersObjects").GetValue() as IDictionary;
             foreach (var d in defs)
             {
-                if (d.ringColor.a <= 0 || d.id == 102 || d.id == 101 || !d.enabled()) continue;   // Kuiper: the game shades it; Centaurs: not a belt   // the game already shades the Kuiper Belt (its "Outer_belt" region)
-                List<GameObject> have;
-                if (rings.TryGetValue(d, out have) && have.All(g => g != null)) continue;
+                if (!WantsRing(d)) continue;   // Kuiper: the game shades it; Centaurs: not a belt   // the game already shades the Kuiper Belt (its "Outer_belt" region)
+                if (HasRing(d)) continue;
                 var clone = UnityEngine.Object.Instantiate(src.gameObject, src.transform.parent);
                 clone.name = "OuterBelts_ring_" + d.id;
                 // Map scene units by Neptune (30.1 AU): the Centaurs ring ends just inside the Kuiper Belt's inner line.
@@ -767,11 +770,14 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         static readonly MethodInfo sortByAU = AccessTools.Method(typeof(Game.UI.Windows.Windows.SearchObjectWindow), "SortByAU", Type.EmptyTypes);
         static readonly MethodInfo findRow = AccessTools.Method(typeof(Game.UI.Windows.Windows.SearchObjectWindow), "FindSearchRow", new[] { typeof(ObjectInfoGroups) });
         // The window spawns its rows in a coroutine; if that ran before our groups existed, rebuild it once it is done.
+        static Game.UI.Windows.Windows.SearchObjectWindow searchWindow;
         static void CheckSearchRows()
         {
             if (Time.realtimeSinceStartup < nextRowCheck) return;
             nextRowCheck = Time.realtimeSinceStartup + 10f;
-            var w = Resources.FindObjectsOfTypeAll<Game.UI.Windows.Windows.SearchObjectWindow>().FirstOrDefault(x => x != null && x.gameObject.scene.IsValid());
+            // Looked up once: walking every loaded object each time was a 55-70 ms hitch every 10 s (Frame Timer 2026-12-21).
+            if (searchWindow == null) searchWindow = Resources.FindObjectsOfTypeAll<Game.UI.Windows.Windows.SearchObjectWindow>().FirstOrDefault(x => x != null && x.gameObject.scene.IsValid());
+            var w = searchWindow;
             if (w == null || findRow == null) return;
             var tw = Traverse.Create(w);
             bool finished = tw.Field("spawnRowsCorutineFinish").GetValue<bool>();
