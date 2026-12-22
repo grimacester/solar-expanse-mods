@@ -46,14 +46,14 @@ namespace EarthGov
             { City, new KeyValuePair<int, string>(27, null) }, { Farm, new KeyValuePair<int, string>(9, null) },
             { Steel, new KeyValuePair<int, string>(6, P + "steel") }, { Glass, new KeyValuePair<int, string>(6, P + "glass") },
             { Plastic, new KeyValuePair<int, string>(12, P + "plastic") }, { Alloy, new KeyValuePair<int, string>(2, P + "alloy") },
-            { Chips, new KeyValuePair<int, string>(2, P + "chips") }, { Electro, new KeyValuePair<int, string>(20, null) },
+            { Chips, new KeyValuePair<int, string>(2, P + "chips") }, { Electro, new KeyValuePair<int, string>(30, P + "hydrogen") },
             { Refinery, new KeyValuePair<int, string>(286, P + "fuel") },
         };
 
         // mines, and the surplus per day Earth offers to space in 2020
         internal static readonly Dictionary<string, double> Mines = new Dictionary<string, double>
         {
-            { Water, 5 }, { Metal, 9.25 }, { Silicon, 5.3 }, { Carbon, 1 }, { Uran, .05 }, { Nitrogen, .5 }, { Noble, .04 }, { Rare, 0 },
+            { Water, 5 }, { Metal, 9.25 }, { Silicon, 5.3 }, { Carbon, 5 }, { Uran, .25 }, { Nitrogen, .5 }, { Noble, .04 }, { Rare, 0 },
         };
         internal const int RareMines = 6;
 
@@ -93,6 +93,9 @@ namespace EarthGov
             }
         }
 
+        // Hydrogen takes over from fuel: every refinery that closes after 2100 is rebuilt as an electrolysis plant (same water intake).
+        internal double Converted(double y) { return y <= 2100 ? 0 : Factories[Refinery].Key * (Growth(Refinery, 2100) - Growth(Refinery, y)); }
+
         static void Add(Dictionary<string, double> d, string k, double v) { double o; d.TryGetValue(k, out o); d[k] = o + v; }
         internal static double Get(Dictionary<string, double> d, string k) { double v; return d.TryGetValue(k, out v) ? v : 0; }
         internal static int Get(Dictionary<string, int> d, string k) { int v; return d.TryGetValue(k, out v) ? v : 0; }
@@ -120,6 +123,7 @@ namespace EarthGov
                 if (!Specs.ContainsKey(f.Key)) continue;
                 double count = f.Value.Key * Growth(f.Key, at.Year);
                 if (f.Value.Value != null) count *= at.Extra(f.Value.Value);
+                if (f.Key == Electro) count += Converted(at.Year);
                 n[f.Key] = f.Key == Refinery ? (int)Math.Round(count) : Math.Max(1, (int)Math.Round(count));
             }
             for (int turn = 0; turn < 30; turn++)

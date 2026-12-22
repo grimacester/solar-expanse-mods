@@ -30,7 +30,7 @@ using ScriptableObjectScripts;
 
 namespace EarthGov
 {
-    [BepInPlugin("com.grimacester.solarexpanse.earthgov", "EarthGov Economy", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.earthgov", "EarthGov Economy", "1.1.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -117,6 +117,28 @@ namespace EarthGov
             yield return null;
             if (mine != load) yield break;
             try { Economy.Begin(fresh); } catch (Exception e) { Plugin.Warn("start", e); }
+        }
+    }
+
+    // The game writes a company's number table to the save as an empty list: it makes the entries but never adds them.
+    // Only this mod's own entries are put in.
+    [HarmonyPatch]
+    static class MemoryPatch
+    {
+        static System.Reflection.MethodBase TargetMethod()
+        {
+            return typeof(DictionaryStringInt).GetMethods().First(m => m.Name == "op_Implicit" && m.ReturnType == typeof(DictionaryStringInt));
+        }
+
+        static void Postfix(Dictionary<string, int> __0, DictionaryStringInt __result)
+        {
+            try
+            {
+                var list = AccessTools.Field(typeof(DictionaryStringInt), "stringInt").GetValue(__result) as List<StringInt>;
+                if (list == null || list.Count > 0 || __0 == null) return;
+                foreach (var kv in __0) if (kv.Key.StartsWith("earthgov.")) list.Add(new StringInt { key = kv.Key, val = kv.Value });
+            }
+            catch (Exception e) { Plugin.Warn("memory", e); }
         }
     }
 

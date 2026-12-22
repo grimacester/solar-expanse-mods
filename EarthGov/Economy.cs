@@ -83,13 +83,14 @@ namespace EarthGov
         static Spec Describe(FacilityBaseDescriptor d)
         {
             var s = new Spec { Use = d.EnergyConsumption };
-            if (d.refinerData != null)
+            // Every power plant in the game's data carries a battery recipe (metal and carbon) it never runs: only the abilities count.
+            if (d.refinerData != null && (d.specialAbilityFacilityNew & ESpecialAbilityFacilityNew.Refiner) != 0)
             {
                 foreach (var i in d.refinerData.Input ?? new RefinerData.RefineryDataItem[0]) if (i.resource != null) s.In[i.resource.ID] = i.ratePerDay;
                 foreach (var o in d.refinerData.GetOutput(Gov, d) ?? new RefinerData.RefineryDataItem[0]) if (o.resource != null) s.Out[o.resource.ID] = o.ratePerDay;
             }
             var e = d.energyProductionData;
-            if (e != null && e.energyProduction > 0)
+            if (e != null && e.energyProduction > 0 && (d.specialAbilityFacilityNew & ESpecialAbilityFacilityNew.EnergyProduction) != 0)
             {
                 double au = Earth.DistanceToSunInAU;
                 s.Make = e.energyProduction * (e.solarPanels && au > 0 ? 1 / (au * au) : 1);
@@ -110,7 +111,7 @@ namespace EarthGov
             {
                 Year = Year,
                 Extra = r => Recall("x." + Short(r), 1000000) / 1e6,
-                Sales = r => Market.Cheap(r) ? Market.Sales(r) : 0,
+                Sales = r => r == Plan.P + "water" ? Market.Sales(r) : 0,
                 Fusion = Have(Plan.Fusion),
                 CoalMax = Recall("coal", int.MaxValue),
             };
@@ -162,6 +163,7 @@ namespace EarthGov
         static void Align(bool fresh)
         {
             double year = Year;
+            Count();
             var before = Summary();
             var mined = Plan.Mined(year, new Dictionary<string, double>(Plan.Quality));
             Deposits(mined);
@@ -231,7 +233,7 @@ namespace EarthGov
             var rows = Rows(res);
             // the new deposit lies where the old ones do (silicon on the surface, ores underground); water goes underground, so the sea stays as it is
             if (!keepOthers && rows.Count > 0) states[res] = rows.OrderByDescending(x => x.MiningFactor ?? 0).First().ResourceState;
-            if (!keepOthers) foreach (var r in rows) if ((r.MiningFactor ?? 0) >= quality - .001f) Earth.RemoveDeposit(r);
+            foreach (var r in rows) if ((r.MiningFactor ?? 0) >= quality - .001f && (!keepOthers || r.ResourceState == RowResourcesData.EResourceState.Underground)) Earth.RemoveDeposit(r);
             Add(res, amount, quality, keepOthers ? RowResourcesData.EResourceState.Underground : EState(res));
         }
 
@@ -395,7 +397,8 @@ namespace EarthGov
         {
             var parts = new List<string>();
             foreach (var f in Data.ListFacility) if (f != null && f.facilityDescriptor != null && f.Quantity > 0) parts.Add(f.facilityDescriptor.ID.Replace("build_", "") + " " + f.Quantity);
-            return string.Join(", ", parts.ToArray()) + "; power " + powerMade.ToString("N0") + " of " + powerUse.ToString("N0") + " used";
+            return string.Join(", ", parts.ToArray()) + "; power " + powerMade.ToString("N0") + " of " + powerUse.ToString("N0") + " used; t/day made/used: "
+                + string.Join(", ", MadePerDay.Keys.Union(UsePerDay.Keys).OrderBy(x => x).Select(x => Short(x) + " " + Plan.Get(MadePerDay, x).ToString("0.##") + "/" + Plan.Get(UsePerDay, x).ToString("0.##")).ToArray());
         }
     }
 }
