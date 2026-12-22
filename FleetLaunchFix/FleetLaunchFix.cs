@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Fleet Launch Fix 1.3.1 - BepInEx 5 plugin for Solar Expanse.
+// Fleet Launch Fix 1.4.0 - BepInEx 5 plugin for Solar Expanse.
 // A mission sometimes never departs: it launches, then sits at the start forever while its progress climbs
 // past 100% and its planned intercept drifts into the past. It happens to a ship that once flew as an
 // extra member of a multi-ship mission (one beyond the formation slots the game draws): the game switches
@@ -21,6 +21,10 @@
 // end of its route (the state that triggers the game's 288 report) is put back at the route's start A, and the route plans again.
 // 1.3.0: routes are no longer deleted on load when a route ship sits away from both ends (the game's loader drops such a
 // route without a word); they load with their ships wherever they are, and the off-route repair takes over from there.
+// 1.4.0: a route that ends at a space elevator's counterweight is paused instead of put back at its start. The game lands any
+//        ship sent to a counterweight in the parent body's low orbit (TrajectoryObject.EndObjectInfo), so the ship never
+//        arrives and the 1.2.0 repair sent it off again, empty, for ever (seen 2026-12-21: SAIL VT-GWEN, since 2267).
+//        The ship stays where it landed, and a notification says why.
 // 1.3.1: the off-route repair now finds the route's ship (the game's tick passes none; it was never firing).
 // To remove: delete the plugin folder.
 using System;
@@ -33,7 +37,7 @@ using Game.UI.Windows.Elements.PlanMissionElements;
 
 namespace FleetLaunchFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.fleetlaunchfix", "Fleet Launch Fix", "1.3.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.fleetlaunchfix", "Fleet Launch Fix", "1.4.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.fleetlaunchfix";
@@ -110,7 +114,7 @@ namespace FleetLaunchFix
                 else Log.LogWarning("Route load hook not found (game updated?)");
             }
             catch (Exception e) { Log.LogWarning("Route load hook failed: " + e.Message); }
-            Log.LogInfo("Fleet Launch Fix 1.3.2 active: " + n + "/6 hooks");
+            Log.LogInfo("Fleet Launch Fix 1.4.0 active: " + n + "/6 hooks");
         }
 
         static string Name(Spacecraft sc)
@@ -383,6 +387,35 @@ namespace FleetLaunchFix
             finally { loadingPlayer = false; }
         }
 
+        // 1.4.0: true when this route end is an elevator counterweight and the ship was landed in its parent's low orbit instead.
+        static bool Counterweight(ObjectInfo end, ObjectInfo cur)
+        {
+            try { return end.IsUseInSpaceElevator && end.parentObjectInfo != null && AtEnd(cur, end.parentObjectInfo); } catch { return false; }
+        }
+
+        static void PauseForCounterweight(CycleMissionsData cd, ObjectInfo weight, ObjectInfo cur, Spacecraft lead)
+        {
+            cd.Pause = true;
+            string route = string.IsNullOrEmpty(cd.customNameFromPlanMission) ? cd.A.ObjectName + " <-> " + cd.B.ObjectName : cd.customNameFromPlanMission;
+            string body = weight.parentObjectInfo.ObjectName;
+            Log.LogInfo("Route " + route + " paused: " + weight.ObjectName + " is the counterweight of " + body + "'s space elevator, so ships sent there land at " +
+                cur.ObjectName + ". " + Name(lead) + " stays there.");
+            try
+            {
+                var nm = MonoBehaviourSingleton<Manager.NotificationManager>.Instance;
+                var src = nm != null ? nm.GetNotification((ScriptableObjectScripts.ENotificationActionAfterClick)26) : null;   // the game's own cyclic mission warning: its icon and sound
+                if (src == null) return;
+                var note = UnityEngine.Object.Instantiate(src);
+                var text = AccessTools.Field(typeof(ScriptableObjectScripts.NotificationData), "notification");
+                if (text == null) return;
+                text.SetValue(note, ("Route " + route + " is paused. " + weight.ObjectName + " is the counterweight of " + body + "'s space elevator, and ships can't dock there: they end up at " +
+                    cur.ObjectName + ". Change the route to " + body + " or delete it.").Replace("{", "(").Replace("}", ")"));
+                note.addExtraText = false;
+                nm.ShowNotification(note, lead.GetCompany(), cur, null, new object[0]);
+            }
+            catch (Exception e) { if (warned++ < 6) Log.LogWarning("Counterweight notice: " + e.Message); }
+        }
+
         void Update()
         {
             if (toRepair.Count == 0) return;
@@ -398,6 +431,8 @@ namespace FleetLaunchFix
                     if (cd == null || cd.A == null || cd.B == null) continue;
                     var cur = lead.CurrentlyOnThisObject;
                     if (cur == null || AtEnd(cur, cd.A) || AtEnd(cur, cd.B)) continue;
+                    var weight = Counterweight(cd.A, cur) ? cd.A : Counterweight(cd.B, cur) ? cd.B : null;
+                    if (weight != null) { PauseForCounterweight(cd, weight, cur, lead); continue; }
                     string was = cur.ObjectName;
                     lead.SetCurrentlyOnThisObject(cd.A);
                     var ctrl = lead.CraftCyclicalMissionController;

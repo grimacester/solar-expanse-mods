@@ -28,6 +28,8 @@
 // it at the end of the list in whatever order Unity woke them, so the ring reshuffled each time. Ring and shade spacing now
 // come from the configured true size (MirrorSizeKm, ShadeSizeKm / FixedShadeUnits) instead of the meshes drawn that frame,
 // so a level-of-detail swap or a hidden mesh no longer flips the ring count.
+// 1.6.4: the same layout with far less work: an array is checked once per frame instead of once per model, the body is measured
+// once per 2 s instead of once per model, and each model's parts are looked up once. Sudden moves go to the log (MoveWatch.cs).
 // 1.3.9: shades and mirrors twice the area (Realistic Mirrors and Shades 1.3.0 doubles their strength): shade 978 km
 // square, mirror 1103 km. A mirror ring too small for its mirrors moves out until they fit side by side; a shade block
 // whose shades would sit more than 12 deg apart moves out from the body until they fit.
@@ -57,6 +59,7 @@ namespace MirrorStationKeeping
         internal static ConfigEntry<string> OrbitClock, BodyRadiusPick;
         internal static ConfigEntry<int> MaxShadeModels, MirrorRings;
         internal static ConfigEntry<float> MirrorRingStep, MirrorRingStagger;
+        internal static ConfigEntry<bool> LogMoves;
 
         internal static void Init(ConfigFile Config, ManualLogSource Logger)
         {
@@ -112,6 +115,8 @@ namespace MirrorStationKeeping
             ShadeSizeKm = Config.Bind("Size", "ShadeSizeKm", 978f, "Side of one shade, km. The shade model is a square: 978 km gives 956,000 km2, the same area as "
                 + "a realistic shade (Physics.ShadeAreaKm2), so what you see blocks what the physics blocks (1.3.0-1.3.5 measured the corner-to-corner box, so shades were drawn at half this area).");
             MirrorSizeKm = Config.Bind("Size", "MirrorSizeKm", 1103f, "Width of one mirror, km (Realistic Mirrors and Shades: 956,000 km2, ~1103 km across).");
+            LogMoves = Config.Bind("Debug", "LogModelMoves", true,
+                "Write a log line when shade, mirror or cannon models jump, change size or switch off, with what the game and the screen were doing at that moment.");
             var h = new Harmony("com.grimacester.solarexpanse.mirrorstationkeeping");
             int ok = 0;
             ok += Try(h, "hold", () => h.CreateClassProcessor(typeof(HoldPatch)).Patch());
@@ -162,6 +167,7 @@ namespace MirrorStationKeeping
         // 1.5.4: a rig this mod switched off (units removed). Anything else that is inactive keeps its place in the array.
         internal static bool IsHidden(GameObject go)
         {
+            if (hidden.Count == 0) return false;
             foreach (var kv in hidden) if (ReferenceEquals(kv.Value, go)) return true;
             return false;
         }
@@ -358,7 +364,8 @@ namespace MirrorStationKeeping
             AccessTools.FieldRefAccess<ObjectOnOrbit, FacilityBaseDescriptor>("facilityBaseDescriptor");
 
         // One array per body and kind: every company's and type's shades at Venus share one hexagon.
-        class Group { public readonly List<SpawnPoinObjectOnOrbit> members = new List<SpawnPoinObjectOnOrbit>(); public float step; public float stepAt = -99f; public int logged; public float posLogAt; }
+        class Group { public readonly List<SpawnPoinObjectOnOrbit> members = new List<SpawnPoinObjectOnOrbit>(); public float step; public float stepAt = -99f; public int logged; public float posLogAt;
+            public int cleanedAt = -1; public readonly Dictionary<int, int> index = new Dictionary<int, int>(); public MoveWatch.Array watch; }
         static readonly Dictionary<long, Group> groups = new Dictionary<long, Group>();
         static bool warned;
 
@@ -382,16 +389,36 @@ namespace MirrorStationKeeping
             if (!groups.TryGetValue(key, out g)) groups[key] = g = new Group();
             // Unity null: model destroyed; 1.4.3: or hidden by this mod. 1.5.4: a model the game switches off for a moment
             // (map layers, radiation view) stays, so the others keep their slots and spacing.
-            g.members.RemoveAll(m => m == null || ExtraModelsPatch.IsHidden(m.gameObject));
-            index = g.members.IndexOf(sp);
-            if (index < 0)
+            // 1.6.4: once per frame for the whole array, and slots from a table (both were done per model per frame).
+            if (g.cleanedAt != Time.frameCount)
+            {
+                g.cleanedAt = Time.frameCount;
+                if (g.members.RemoveAll(m => m == null || ExtraModelsPatch.IsHidden(m.gameObject)) > 0) Reindex(g);
+            }
+            if (!g.index.TryGetValue(sp.GetInstanceID(), out index))
             {
                 // 1.5.4: fixed order by instance id, not by which model's Update ran first after waking up
                 g.members.Add(sp);
                 g.members.Sort((a, b) => a.GetInstanceID().CompareTo(b.GetInstanceID()));
-                index = g.members.IndexOf(sp);
+                Reindex(g);
+                index = g.index[sp.GetInstanceID()];
             }
             return g;
+        }
+        static void Reindex(Group g)
+        {
+            g.index.Clear();
+            for (int i = 0; i < g.members.Count; i++) if (!ReferenceEquals(g.members[i], null)) g.index[g.members[i].GetInstanceID()] = i;
+        }
+        // 1.6.4: the ObjectOnOrbit of each rig, looked up once.
+        static readonly Dictionary<int, ObjectOnOrbit> oooOf = new Dictionary<int, ObjectOnOrbit>();
+        static ObjectOnOrbit Model(SpawnPoinObjectOnOrbit sp)
+        {
+            ObjectOnOrbit o; int id = sp.GetInstanceID();
+            if (oooOf.TryGetValue(id, out o) && o != null) return o;
+            o = sp.GetComponentInChildren<ObjectOnOrbit>(true);
+            if (o != null) oooOf[id] = o;
+            return o;
         }
 
         // n-th point of a square grid, nearest the centre first (0 = centre, then 4 edge neighbours, then 4 corners ...).
@@ -512,7 +539,7 @@ namespace MirrorStationKeeping
         static readonly Dictionary<int, float> lastFactor = new Dictionary<int, float>();
         static Type tCollider; static PropertyInfo pBounds;
         // 1.3.2: per body (keyed by the models' parent): drawn radius, real radius km, GM (m^3/s^2), for orbit distance and period.
-        class BodyInfo { public float visR; public double realKm, gm; public string name; }
+        class BodyInfo { public float visR; public double realKm, gm; public string name; public string measured; public float rendR, colR; public string rendName = ""; public float at = -99f; }
         static readonly Dictionary<int, BodyInfo> bodyInfo = new Dictionary<int, BodyInfo>();
         static readonly HashSet<int> orbitLogged = new HashSet<int>();
         static double visualClock; static int visualFrame = -1;
@@ -588,17 +615,17 @@ namespace MirrorStationKeeping
             Plugin.Log.LogWarning("True size skipped at " + chain + ": " + why);
         }
 
-        static void Resize(SpawnPoinObjectOnOrbit sp, Transform parent, Kind k)
+        // 1.6.4: the body's drawn size, measured at most every 2 s for all its models together (was once per model, which walked
+        // every mesh under the body, all the other models included, for each of them).
+        static BodyInfo Measure(Transform parent, ObjectInfo body)
         {
-            var ooo = sp.GetComponentInChildren<ObjectOnOrbit>(true);
-            if (ooo == null) return;
-            var body = BodyOf(parent, ooo);
-            if (body == null) { Diag(parent, "no ObjectInfo owns this model"); return; }
+            BodyInfo have;
+            if (bodyInfo.TryGetValue(parent.GetInstanceID(), out have) && Time.unscaledTime - have.at < 1.9f) return have;
             if (tCollider == null) tCollider = Type.GetType("UnityEngine.Collider, UnityEngine.PhysicsModule");
             var col = tCollider != null ? body.GetComponent(tCollider) : null;
             if (col == null && tCollider != null) col = body.GetComponentInChildren(tCollider);
             double realKm = body.Radius / 1000.0;
-            if (realKm <= 0) { Diag(parent, body.name + ": radius " + realKm + " km"); return; }
+            if (realKm <= 0) { Diag(parent, body.name + ": radius " + realKm + " km"); return null; }
             // 1.2.0/1.2.1 used only the collider: in game it gave nothing (disabled colliders report empty bounds).
             float colR = 0f;
             if (col != null) { if (pBounds == null) pBounds = tCollider.GetProperty("bounds"); colR = ((Bounds)pBounds.GetValue(col, null)).extents.x; }
@@ -641,11 +668,24 @@ namespace MirrorStationKeeping
                 }
             }
             float visR = rendR > 0f ? rendR : colR;
-            if (visR > 0f)
-            {
-                double gm = 0; try { gm = 6.674e-11 * body.Mass; } catch { }
-                bodyInfo[parent.GetInstanceID()] = new BodyInfo { visR = visR, realKm = realKm, gm = gm, name = body.name };
-            }
+            double gm = 0; try { gm = 6.674e-11 * body.Mass; } catch { }
+            // Nothing drawn this moment: keep the last good size, as before (1.6.3 left the old entry in place too).
+            if (visR <= 0f && have != null && have.visR > 0f) { have.at = Time.unscaledTime; return have; }
+            var info = new BodyInfo { visR = visR, realKm = realKm, gm = gm, name = body.name, rendR = rendR, rendName = rendName, colR = colR, at = Time.unscaledTime };
+            info.measured = visR.ToString("0.###") + " ('" + (rendR > 0f ? rendName : "collider") + "')";
+            if (visR > 0f) bodyInfo[parent.GetInstanceID()] = info;   // unmeasured bodies get no entry: the layout then leaves the game's own distance
+            return info;
+        }
+
+        static void Resize(SpawnPoinObjectOnOrbit sp, Transform parent, Kind k)
+        {
+            var ooo = Model(sp);
+            if (ooo == null) return;
+            var body = BodyOf(parent, ooo);
+            if (body == null) { Diag(parent, "no ObjectInfo owns this model"); return; }
+            var info = Measure(parent, body);
+            if (info == null) return;
+            float visR = info.visR, rendR = info.rendR, colR = info.colR; double realKm = info.realKm; string rendName = info.rendName;
             float size = LocalSize(sp.Spawn) * (k == Kind.Shade ? ShadeSide : 1f);   // 1.3.6: the shade mesh is a square set corner-up in its own box, so its side = box / sqrt 2
             float wantKm = k == Kind.Shade ? Plugin.ShadeSizeKm.Value : Plugin.MirrorSizeKm.Value;
             float want = visR > 0f ? (float)(wantKm * visR / realKm) : 0f;
@@ -673,7 +713,7 @@ namespace MirrorStationKeeping
         // rig rotation (0-360 deg yaw, +-10 deg tilt), so no two looked alike.
         static void Orient(SpawnPoinObjectOnOrbit sp, Kind k, Vector3 n, Vector3 rollRef)
         {
-            var ooo = sp.GetComponentInChildren<ObjectOnOrbit>(true);
+            var ooo = Model(sp);
             if (ooo == null) return;
             var t = ooo.transform;
             int id = sp.GetInstanceID();
@@ -713,6 +753,8 @@ namespace MirrorStationKeeping
             t.rotation = r1;
         }
 
+        static string BodyLabel(Transform parent, string fallback) { return parent.parent != null && fallback == "View" ? parent.parent.name : fallback; }
+
         static void Postfix(SpawnPoinObjectOnOrbit __instance)
         {
             try
@@ -735,7 +777,9 @@ namespace MirrorStationKeeping
                 int index;
                 var g = GroupOf(__instance, parent, k, out index);
 
-                if (Plugin.TrueSize.Value) { float last; int sid = __instance.GetInstanceID(); if (!sizeCheckAt.TryGetValue(sid, out last) || Time.unscaledTime - last > 2f) { sizeCheckAt[sid] = Time.unscaledTime; Resize(__instance, parent, k); } }
+                if (Plugin.TrueSize.Value) { float last; int sid = __instance.GetInstanceID(); bool first = !sizeCheckAt.TryGetValue(sid, out last);
+                    // 1.6.4: the first re-check comes 0-2 s later depending on the slot, so the models of an array don't all check in one frame
+                    if (first || Time.unscaledTime - last > 2f) { sizeCheckAt[sid] = Time.unscaledTime - (first ? (index % 20) * 0.1f : 0f); Resize(__instance, parent, k); } }
                 // Spacing from the model's own size, refreshed every 2 s (zoom swaps LODs); 0.5-15 deg.
                 if (Time.unscaledTime - g.stepAt > 2f || g.step <= 0f)
                 {
@@ -765,7 +809,7 @@ namespace MirrorStationKeeping
                 Vector3 want = (c + u * Mathf.Tan(h.x) + v * Mathf.Tan(h.y)).normalized;
                 bool cannon = k == Kind.Cannon;
                 bool ring = (k == Kind.Mirror && Plugin.MirrorRing.Value) || cannon;
-                float ringRadii = 0f, ringZ = 0f;
+                float ringRadii = 0f, ringZ = 0f, phase = 0f;
                 if (ring)
                 {
                     // 1.3.0: mirrors evenly spaced on the terminator (the circle between the lit and dark halves)
@@ -805,7 +849,8 @@ namespace MirrorStationKeeping
                         // same rate as the first, so the interleaved mirrors stay in step (outer rings move faster in km/s)
                         double rKm = ob.realKm * baseRadii;
                         double per;
-                        ang += OrbitPhase(ob, rKm, out per);
+                        phase = OrbitPhase(ob, rKm, out per);
+                        ang += phase;
                         if (ringNo == 0 && orbitLogged.Add(parent.GetInstanceID() * 2 + (cannon ? 1 : 0)))
                             Plugin.Log.LogInfo(string.Format((cannon ? "Solar cannon" : "Mirror") + " orbit at {0}: {1:0} km ({2:0.0} radii), true period {3:0.0} h, clock {4}{5}",
                                 ob.name, rKm, rKm / ob.realKm, per / 3600.0, Plugin.OrbitClock.Value,
@@ -850,6 +895,15 @@ namespace MirrorStationKeeping
                     Orient(__instance, k, toSun + (center - pos).normalized, Vector3.Cross(toSun, pos - center));
                 else if (k == Kind.Shade && Plugin.ShadeFaceSun.Value)
                     Orient(__instance, k, toSun, Vector3.Cross(toSun, inPlane));
+
+                if (Plugin.LogMoves.Value)
+                {
+                    BodyInfo wb; bodyInfo.TryGetValue(parent.GetInstanceID(), out wb);
+                    if (g.watch == null) g.watch = MoveWatch.New((k == Kind.Shade ? "Shades" : k == Kind.Cannon ? "Solar cannons" : "Mirrors") + " at " + (wb != null ? BodyLabel(parent, wb.name) : BodyLabel(parent, "?")));
+                    MoveWatch.Seen(g.watch, __instance.GetInstanceID(), __instance.gameObject, spawn.position - center, toSun, inPlane, phase,
+                        wb != null ? wb.visR : 0f, spawn.lossyScale.x * (Model(__instance) != null ? Model(__instance).transform.localScale.x : 1f),
+                        g.members.Count, wb != null ? wb.measured : "not measured");
+                }
 
                 if (g.members.Count > g.logged)
                 {

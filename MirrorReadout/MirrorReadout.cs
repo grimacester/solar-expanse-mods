@@ -9,6 +9,7 @@
 // HabitabilityClass::mirrorsAndShadesInfluenceEstimationIterationsCount passes of
 // HabitabilityParametersNew::UpdateTemperature on a copy of the target's parameters. "Without" is done by
 // setting this target's allocatedCount to 0 for the calculation, then putting it back.
+// 1.6.4: less work per frame for the drawn models, and a log line when models jump (StationKeeping.cs, MoveWatch.cs).
 // 1.6.3: cannon models are named as cannons (1.6.2 drew one, laid out and tilted as a mirror, and never the second).
 // 1.6.2: readout = one row per aimed body (count + expected change only); cannons with no model get one drawn (StationKeeping).
 // 1.6.1: cannon model copied before the save loads (1.6.0 only on tooltip: no cannons drawn); also spaceStationModuleType.
@@ -41,7 +42,7 @@ using UnityEngine;
 
 namespace MirrorReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.6.3")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.6.4")]
     [BepInDependency(OldStationKeeping, BepInDependency.DependencyFlags.SoftDependency)] // so it loads first when present
     public class Plugin : BaseUnityPlugin
     {
@@ -51,6 +52,8 @@ namespace MirrorReadout
         internal static ConfigEntry<float> CannonOrbitRadii;
         internal const string CannonId = "build_terraform_solar_cannon", MirrorId = "build_terraform_space_mirror";
         internal static bool IsCannon(FacilityBaseDescriptor d) { return d != null && d.ID == CannonId; }
+        bool placing;
+        void Update() { if (placing) MirrorStationKeeping.MoveWatch.Tick(); }
         const string OldStationKeeping = "com.grimacester.solarexpanse.mirrorstationkeeping";
         void Awake()
         {
@@ -100,7 +103,7 @@ namespace MirrorReadout
                 ok++;
             }
             catch (Exception e) { Log.LogError("GetFinalStrengthForObject hook failed: " + e.Message); }
-            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.6.3: " + ok + "/3 hooks; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
+            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.6.4: " + ok + "/3 hooks; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
                 (Physics.Realistic ? ", " + AreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per mirror, " + ShadeAreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per shade" : ""));
 
             if (BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(OldStationKeeping))
@@ -108,7 +111,7 @@ namespace MirrorReadout
                 Log.LogWarning("The separate Mirror Station Keeping mod is installed; it keeps placing shades and mirrors and this copy of station keeping stays off. It is part of this mod now: remove or unsubscribe it.");
                 return;
             }
-            try { MirrorStationKeeping.Plugin.Init(Config, Log); MigrateOldConfig(); }
+            try { MirrorStationKeeping.Plugin.Init(Config, Log); MigrateOldConfig(); placing = true; }
             catch (Exception e) { Log.LogError("Station keeping failed to start: " + e); }
         }
 
