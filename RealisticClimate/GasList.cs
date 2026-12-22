@@ -82,6 +82,8 @@ namespace RealisticClimate
             foreach (var r in rows.OrderByDescending(r => r.Value[0]))
                 sb.Append(r.Key).Append(": ").Append(Share(r.Value[0] / nAll))
                   .Append(" <color=#999999>(").Append(Share(r.Value[1] / mAll)).Append(")</color>\n");
+            string chem = ChemistryNote(o);
+            if (chem != null) sb.Append(chem);
             return sb.ToString().TrimEnd('\n');
         }
 

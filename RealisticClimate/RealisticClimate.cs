@@ -36,6 +36,8 @@
 // To force a gas to evaporate, the mod stores a huge saturation pressure for it before the game's condensation step
 // (the game lets a stored value fall only 10% per update, so the gas share goes to 100%) and removes it after.
 // 1.2.6: GASES section in the Pressure tooltip, each gas by volume and mass (GasList.cs).
+// 1.11.0: air chemistry (Chemistry.cs): methane and hydrogen react with oxygen into water and CO2; explosive air counts
+//        hydrogen and has an upper (too rich) limit.
 // 1.2.4: fuel (methane) liquid down to Phases.MethaneMeltingK 75 K, a methane-ethane-nitrogen lake mix (Titan's
 //        lakes froze solid at 86 K with pure methane's 90.7 K).
 // 1.2.3: WATER section in the Temperature tooltip; realistic day/night swing (WaterAndSwing.cs).
@@ -61,7 +63,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.10.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.11.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -79,7 +81,8 @@ namespace RealisticClimate
         internal static ConfigEntry<bool> HabTooltip;
         internal static ConfigEntry<string> PopModel;
         internal static ConfigEntry<double> PopMaxRate, PopFoodYears, PopHabZero, PopHabFull;
-        internal static ConfigEntry<bool> PopLog;
+        internal static ConfigEntry<bool> PopLog, Chemistry;
+        internal static ConfigEntry<double> ChemistrySpeed;
         internal static ConfigEntry<string> SolarDays, ReleaseMt;
         internal static IEnumerable<double> ReleaseAmounts()
         {
@@ -223,7 +226,7 @@ namespace RealisticClimate
             ShieldPeople = Config.Bind("Habitability", "ShieldPeople", 500.0, "People one magnetic shield covers.");
             SpaceGcr = Config.Bind("Habitability", "SpaceCosmicRaysMSv", 660.0, "Cosmic-ray dose in open space, mSv per year (Curiosity cruise: 670).");
             ExplosiveAirPenalty = Config.Bind("Habitability", "ExplosiveAirPenalty", 20.0,
-                "Habitability lost where the air is explosive (at least 5% methane and 12% oxygen): fire and blast risk for everyone, indoors too. Space stations are exempt.");
+                "Habitability lost where the air is explosive (methane 0.25-0.84 or hydrogen 0.2-14 parts per part of oxygen, with at least 12% / 5% oxygen in the air; more fuel than that is too rich to burn): fire and blast risk for everyone, indoors too. Space stations are exempt.");
             VolcanismPenalty = Config.Bind("Habitability", "VolcanismPenalty", 20.0,
                 "Habitability lost per unit of the game's volcanism (penalty = (1 - extremeVolcanism) x this; Io 0.52 -> -10). Quakes, lava fields, sulfur frost: serious but local, settlers pick quiet sites. Stations exempt.");
             VolcanicHeat = Config.Bind("Climate", "VolcanicHeatWm2", 4.4,
@@ -250,6 +253,13 @@ namespace RealisticClimate
             FloatMaxTempC = Config.Bind("Habitability", "FloatingCityMaxTempC", 50.0, "Floating cities cannot sit in air hotter than this (cooling a kilometre-wide hull).");
             SpinMaxGravity = Config.Bind("Habitability", "SpinHabitatMaxGravity", 0.5, "Spin habitats are offered where surface gravity is below this (m/s2).");
             HabTooltip = Config.Bind("Habitability", "Tooltip", true, "Habitability tooltip: LIVING HERE section with every housing option and the recommended one.");
+            Chemistry = Config.Bind("Chemistry", "Enabled", true,
+                "Realistic model: methane (the game's fuel gas) and hydrogen in the air react with oxygen and become water and CO2, a little every " +
+                "month (sunlight drives it; the pace is set for play, real air takes far longer in the cold). 1 t methane + 4 t oxygen = 2.25 t water + 2.75 t CO2; " +
+                "1 t hydrogen + 8 t oxygen = 9 t water. Air above 500 C (hydrogen) or 580 C (methane) burns within a month. Giant planets are left alone.");
+            ChemistrySpeed = Config.Bind("Chemistry", "Speed", 1.0,
+                "Speed of the reaction. 1 = about 100 years until the scarcer gas is used up at a third of Earth's sunlight in dry air (Titan with ~28x sunlight from mirrors). " +
+                "Four times the light doubles the pace, humid air up to triples it, hydrogen goes four times faster than methane. 2 = twice as fast.");
             PopModel = Config.Bind("Population", "GrowthModel", "Habitability",
                 "Habitability: yearly growth = (housing + food + habitability) / 3 x MaxRate. Housing is the game's own term; food = years the stockpile " +
                 "lasts / FoodYears (1 whenever intake covers use; negative when empty and short, as in the game); habitability = (score - HabitabilityZero) / " +
@@ -311,8 +321,9 @@ namespace RealisticClimate
             }
             catch (Exception e) { Log.LogError("Pressure tooltip hook failed: " + e); }
             Climate.PatchHab(h, ref ok);
+            Climate.PatchChemistry(h, ref ok);
             Climate.PatchPopulation(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.10.2: " + ok + "/14 hooks; population growth " + PopModel.Value + " (max " + (PopMaxRate.Value * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%/yr, food " + PopFoodYears.Value + " yr); habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.11.0: " + ok + "/15 hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; population growth " + PopModel.Value + " (max " + (PopMaxRate.Value * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%/yr, food " + PopFoodYears.Value + " yr); habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);
