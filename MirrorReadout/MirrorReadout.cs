@@ -159,8 +159,8 @@ namespace MirrorReadout
 
         internal static bool Prefix(SpaceMirrorOrShadeFacility __instance, ObjectInfo __0, ref double? __result)
         {
+            MirrorConvert.Check(__instance);   // 1.7.0: converts only with Realistic; the revert switch works with either model
             if (!Realistic || __0 == null) return true;
-            MirrorConvert.Check(__instance);
             try
             {
                 if (__instance.facilityDescriptor == null) return true;

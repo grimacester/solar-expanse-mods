@@ -6,6 +6,9 @@
 // Once per playthrough: remembered by company and start date with the in-game date of the conversion ([Convert] Done), so an
 // older save of the same game (from before that date) is converted again, and mirrors aimed elsewhere later on purpose are not.
 // Needs the Solar Cannon building (Teddit data in this mod's folder); without it nothing changes and the log says why.
+// [Convert] RevertCannonsToMirrors (before unsubscribing): on load, every Solar Cannon stack of the player (built or being built)
+// becomes a base-game mirror stack with the same count and aim, and that game is marked so it is never converted again.
+// Without this mod the save would point at a building the game no longer has.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -23,7 +26,7 @@ namespace MirrorReadout
 {
     static class MirrorConvert
     {
-        internal static ConfigEntry<bool> Enabled;
+        internal static ConfigEntry<bool> Enabled, Revert;
         internal static ConfigEntry<string> Done;
 
         static object lastPlayer;
@@ -42,6 +45,9 @@ namespace MirrorReadout
                 "Realistic model: the first time a game is loaded with this mod, mirror stacks aimed only at other planets (built under the game's rules, " +
                 "e.g. Mercury mirrors heating Mars) become Solar Cannons with the same count and aim. Mirrors orbiting the world they aim at stay mirrors. " +
                 "Needs the Solar Cannon building (Teddit). false = never convert.");
+            Revert = c.Bind("Convert", "RevertCannonsToMirrors", false,
+                "Before you remove this mod: true = when a game loads, every Solar Cannon you own (built or being built) becomes a base-game orbital mirror " +
+                "with the same count and aim; save the game afterwards. That game is also never converted to cannons again. Works with either Physics.Model.");
             Done = c.Bind("Convert", "Done", "",
                 "Games already converted (company|start date=in-game date of the conversion), kept by the mod. A save older than that date is converted again; " +
                 "delete a game's entry to convert it again.");
@@ -50,10 +56,11 @@ namespace MirrorReadout
         // Called from Physics.Prefix for every mirror or shade stack the game evaluates.
         internal static void Check(SpaceMirrorOrShadeFacility f)
         {
-            if (f == null || !Enabled.Value) return;
+            if (f == null || (!Enabled.Value && !Revert.Value)) return;
             try
             {
                 NewLoadCheck();
+                if (Revert.Value || !Enabled.Value || !Physics.Realistic) return;
                 if (!open || !seen.Add(f)) return;
                 Consider(f);
             }
@@ -71,12 +78,59 @@ namespace MirrorReadout
             key = (gm.Player.ID ?? "player").Replace("|", "/").Replace("=", "-").Replace(";", ",") + "|" + tc.StartDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             var map = Entries();
             DateTime when;
+            if (Revert.Value)
+            {
+                open = false;
+                map[key] = DateTime.MinValue.Date;   // no save of this game is older: never converted again
+                Done.Value = string.Join(";", map.Select(kv => kv.Key + "=" + kv.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).ToArray());
+                RevertAll();
+                return;
+            }
             open = !map.TryGetValue(key, out when) || now <= when;
             if (open)
             {
                 map[key] = now.Date;
                 Done.Value = string.Join(";", map.Select(kv => kv.Key + "=" + kv.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).ToArray());
             }
+        }
+
+        static FacilityBaseDescriptor mirror;
+        static FacilityBaseDescriptor Mirror()
+        {
+            if (mirror != null) return mirror;
+            var all = AllScriptableObjectManager.Instance != null ? AllScriptableObjectManager.Instance.AllMyIDScriptableObjects : null;
+            if (all != null) foreach (var so in all) { var fd = so as FacilityBaseDescriptor; if (fd != null && fd.ID == Plugin.MirrorId) { mirror = fd; break; } }
+            return mirror;
+        }
+
+        static void RevertAll()
+        {
+            var md = Mirror();
+            var oim = MonoBehaviourSingleton<ObjectInfoManager>.Instance;
+            var datas = oim != null ? Traverse.Create(oim).Field("playerObjectInfoDatas").GetValue<List<ObjectInfoData>>() : null;
+            if (md == null || datas == null) { Plugin.Log.LogWarning("cannon revert: " + (md == null ? "base-game mirror not found" : "no player data yet") + "; nothing changed"); return; }
+            int stacks = 0; long units = 0; var places = new List<string>();
+            foreach (var d in datas)
+            {
+                var facs = d != null ? listFacility(d) : null;
+                if (facs == null) continue;
+                foreach (var f in facs)
+                {
+                    if (f == null || f.facilityDescriptor == null || f.facilityDescriptor.ID != Plugin.CannonId) continue;
+                    var tr = Traverse.Create(f);
+                    tr.Field("facilityDescriptor").SetValue(md);
+                    tr.Field("productionItemType").SetValue(md);
+                    tr.Field("idProductionItemType").SetValue(Plugin.MirrorId);
+                    stacks++; units += f.Quantity;
+                    string w = d.ObjectInfo != null ? Name(d.ObjectInfo) : "?";
+                    if (!places.Contains(w)) places.Add(w);
+                }
+            }
+            string text = stacks == 0 ? "cannon revert: no Solar Cannons in this game"
+                : "cannon revert: " + units + " Solar Cannons (" + stacks + " stacks, built or being built) at " + string.Join(", ", places.ToArray()) +
+                  " are base-game orbital mirrors again, same count and aim. Save the game before removing Realistic Mirrors and Shades.";
+            Plugin.Log.LogInfo(text);
+            if (stacks > 0 && datas.Count > 0 && datas[0] != null && datas[0].ObjectInfo != null) Notice(datas[0].ObjectInfo, text.Substring("cannon revert: ".Length));
         }
 
         static Dictionary<string, DateTime> Entries()
