@@ -28,6 +28,9 @@
 // it at the end of the list in whatever order Unity woke them, so the ring reshuffled each time. Ring and shade spacing now
 // come from the configured true size (MirrorSizeKm, ShadeSizeKm / FixedShadeUnits) instead of the meshes drawn that frame,
 // so a level-of-detail swap or a hidden mesh no longer flips the ring count.
+// 1.6.6: where the body has the game's planet sphere, only that is measured. Tilted Worlds draws magnetic field lines as meshes under
+// the body ('GPU field line', 32x Mercury's radius); measured as the body, they blew the models up and flung them out of view.
+// LogModelMoves is off unless switched on.
 // 1.6.5: while a ship is dragged the game draws a drop ring ('ObjectOrbit(Clone)') round each body, 1.27x its radius. It was
 // measured as if it were the body, so at Venus, Mars and Mercury every model grew and moved until the drag ended.
 // 1.6.4: the same layout with far less work: an array is checked once per frame instead of once per model, the body is measured
@@ -117,7 +120,7 @@ namespace MirrorStationKeeping
             ShadeSizeKm = Config.Bind("Size", "ShadeSizeKm", 978f, "Side of one shade, km. The shade model is a square: 978 km gives 956,000 km2, the same area as "
                 + "a realistic shade (Physics.ShadeAreaKm2), so what you see blocks what the physics blocks (1.3.0-1.3.5 measured the corner-to-corner box, so shades were drawn at half this area).");
             MirrorSizeKm = Config.Bind("Size", "MirrorSizeKm", 1103f, "Width of one mirror, km (Realistic Mirrors and Shades: 956,000 km2, ~1103 km across).");
-            LogMoves = Config.Bind("Debug", "LogModelMoves", true,
+            LogMoves = Config.Bind("Debug", "LogModelMoves", false,
                 "Write a log line when shade, mirror or cannon models jump, change size or switch off, with what the game and the screen were doing at that moment.");
             var h = new Harmony("com.grimacester.solarexpanse.mirrorstationkeeping");
             int ok = 0;
@@ -619,6 +622,11 @@ namespace MirrorStationKeeping
 
         // 1.6.4: the body's drawn size, measured at most every 2 s for all its models together (was once per model, which walked
         // every mesh under the body, all the other models included, for each of them).
+        static bool IsPlanetSphere(MeshRenderer r)
+        {
+            var mf = r.GetComponent<MeshFilter>();
+            return mf != null && mf.sharedMesh != null && mf.sharedMesh.name.StartsWith("SphereHighPoly", StringComparison.Ordinal);
+        }
         static BodyInfo Measure(Transform parent, ObjectInfo body)
         {
             BodyInfo have;
@@ -650,8 +658,12 @@ namespace MirrorStationKeeping
                     if (rr.GetComponentInParent<SpawnPoinObjectOnOrbit>() != null) continue;   // our own models
                     if (rr.GetComponentInParent<Game.VisualizationScripts.ObjectOrbitVisualization>() != null) continue;   // 1.6.5: the drag-and-drop ring
                     if (!rr.enabled || !rr.gameObject.activeInHierarchy || MeshRadius(rr) <= 0f || rr.name.IndexOf("Aurora", StringComparison.OrdinalIgnoreCase) >= 0) continue;
-                    cands.Add(rr); maxR = Mathf.Max(maxR, MeshRadius(rr));
+                    if (rr.name.IndexOf("field line", StringComparison.OrdinalIgnoreCase) >= 0) continue;   // 1.6.6: Tilted Worlds' magnetic field lines
+                    cands.Add(rr);
                 }
+                // 1.6.6: the planet's own sphere (all its detail levels), when it has one; elevators, field lines and markers don't count then
+                if (cands.Exists(IsPlanetSphere)) cands.RemoveAll(r => !IsPlanetSphere(r));
+                foreach (var rr in cands) maxR = Mathf.Max(maxR, MeshRadius(rr));
                 bool largest = !string.Equals(Plugin.BodyRadiusPick.Value, "Smallest", StringComparison.OrdinalIgnoreCase);
                 foreach (var rr in cands)
                 {
