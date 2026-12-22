@@ -36,6 +36,7 @@
 // To force a gas to evaporate, the mod stores a huge saturation pressure for it before the game's condensation step
 // (the game lets a stored value fall only 10% per update, so the gas share goes to 100%) and removes it after.
 // 1.2.6: GASES section in the Pressure tooltip, each gas by volume and mass (GasList.cs).
+// 1.12.0: shades and mirrors shrink the day/night swing (WaterAndSwing.cs). Idea of this and of 1.11.0: Lazy Ranma, see README, Credits.
 // 1.11.0: air chemistry (Chemistry.cs): methane and hydrogen react with oxygen into water and CO2; explosive air counts
 //        hydrogen and has an upper (too rich) limit.
 // 1.2.4: fuel (methane) liquid down to Phases.MethaneMeltingK 75 K, a methane-ethane-nitrogen lake mix (Titan's
@@ -63,7 +64,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.11.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.12.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -71,7 +72,7 @@ namespace RealisticClimate
         internal static ConfigEntry<double> Broadening, GiantMinAtm, GiantOpacity, GiantOpacityTempExp, LogChangeK, OceanAlbedo, IceAlbedo, MethaneBoilingK, MethaneMeltingK;
         internal static ConfigEntry<bool> LogTemps, GiantsKeepGases, GiantsThaw, RealBoiling, CriticalPoint, DynamicAlbedo, SaturationNow;
         internal static ConfigEntry<double> RainSpeed, ThermalInertia, MaxSwingShare;
-        internal static ConfigEntry<bool> DaySwing, WaterTooltip, GasTooltip;
+        internal static ConfigEntry<bool> DaySwing, SwingLight, WaterTooltip, GasTooltip;
         internal static ConfigEntry<string> HabModel, BeltDose, FieldFactor, ShieldIds;
         internal static ConfigEntry<bool> PodHousing;
         internal static ConfigEntry<double> PodExtraShare;
@@ -188,6 +189,9 @@ namespace RealisticClimate
                 "uses the solar day (sunrise to sunrise; the game gives moons 1 day and Venus half its spin) and shrinks when the air " +
                 "carries heat to the night side: a thick or heavy atmosphere evens out day and night (Venus at 92 atm: about 3 K, Titan " +
                 "about 1 K). Never larger than the game's for thin air. Earth's stays the game's.");
+            SwingLight = Config.Bind("DayNight", "ShadesAndMirrors", true,
+                "Realistic swing: shades take sunlight off the day side and mirrors light both sides alike, so both shrink the day/night swing. " +
+                "The average temperature does not change. Idea from Lazy Ranma's Alternative Habitability Model. Off = the swing ignores them.");
             SolarDays = Config.Bind("DayNight", "SolarDays",
                 "Mercury:175.94, Venus:116.75, Earth:1, Luna:29.53, Mars:1.0275, Phobos:0.319, Deimos:1.262, Ceres:0.378, Vesta:0.223, " +
                 "Io:1.769, Europa:3.551, Ganymede:7.155, Callisto:16.69, Mimas:0.942, Enceladus:1.370, Tethys:1.888, Dione:2.737, Rhea:4.518, " +
@@ -256,7 +260,7 @@ namespace RealisticClimate
             Chemistry = Config.Bind("Chemistry", "Enabled", true,
                 "Realistic model: methane (the game's fuel gas) and hydrogen in the air react with oxygen and become water and CO2, a little every " +
                 "month (sunlight drives it; the pace is set for play, real air takes far longer in the cold). 1 t methane + 4 t oxygen = 2.25 t water + 2.75 t CO2; " +
-                "1 t hydrogen + 8 t oxygen = 9 t water. Air above 500 C (hydrogen) or 580 C (methane) burns within a month. Giant planets are left alone.");
+                "1 t hydrogen + 8 t oxygen = 9 t water. Air above 500 C (hydrogen) or 580 C (methane) burns within a month. Giant planets are left alone. Idea from Lazy Ranma's Alternative Habitability Model, reworked.");
             ChemistrySpeed = Config.Bind("Chemistry", "Speed", 1.0,
                 "Speed of the reaction. 1 = about 100 years until the scarcer gas is used up at a third of Earth's sunlight in dry air (Titan with ~28x sunlight from mirrors). " +
                 "Four times the light doubles the pace, humid air up to triples it, hydrogen goes four times faster than methane. 2 = twice as fast.");
@@ -323,10 +327,10 @@ namespace RealisticClimate
             Climate.PatchHab(h, ref ok);
             Climate.PatchChemistry(h, ref ok);
             Climate.PatchPopulation(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.11.0: " + ok + "/15 hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; population growth " + PopModel.Value + " (max " + (PopMaxRate.Value * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%/yr, food " + PopFoodYears.Value + " yr); habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.12.0: " + ok + "/15 hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; population growth " + PopModel.Value + " (max " + (PopMaxRate.Value * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%/yr, food " + PopFoodYears.Value + " yr); habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
-                "; realistic day/night swing " + DaySwing.Value + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);
+                "; realistic day/night swing " + DaySwing.Value + " (shades and mirrors " + SwingLight.Value + ")" + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);
         }
 
         static string GasNote(string id)

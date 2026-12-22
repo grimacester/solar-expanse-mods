@@ -11,6 +11,12 @@
 //     heat exchange h = column heat capacity / time for heat to cross the planet (radius / (N H), N H = buoyancy
 //     wave speed). Damping = |lambda + i I sqrt(w)| / |lambda + h + i I sqrt(w)|, relative to real Earth's, never
 //     more than 1 (thin air keeps the game's swing). Venus at 92 atm: ~3 K (real: almost none); Titan ~1 K;
+//   - 1.12.0: shades and mirrors (LightFactor). A shade takes sunlight off the day side, so the day/night contrast falls with
+//     it; mirrors ring the day-night line and light both sides alike, so they add warmth but no contrast, and a warmer
+//     ground evens out faster (4 sigma T^3). The idea that shades and mirrors should change the swing comes from Lazy
+//     Ranma's Alternative Habitability Model (https://github.com/lazyranma/SEAlternativeHabitabilityModel, MIT);
+//     altered: its model works out separate day and night temperatures and replaces the game's swing, this is one factor
+//     on top of the swing above, equal up and down;
 //   - at most MaxSwingShare of the mean temperature in kelvin (an airless slow rotator: the game gave Mercury +-608 K).
 using System;
 using System.Collections.Generic;
@@ -272,6 +278,16 @@ namespace RealisticClimate
             return double.IsNaN(d) ? 1 : d;
         }
 
+        // 1.12.0: what shades and mirrors do to the swing: contrast (1 - shade) x ground response at this temperature against
+        // the response without them (same air, T ~ sunlight^1/4). 1 when there are none.
+        internal static double LightFactor(double T, double mirrors, double shades, double dayDays, double inertia)
+        {
+            double open = 1 - Math.Min(0.99, Math.Max(0, shades)), light = (1 + Math.Max(0, mirrors)) * open;
+            double store = inertia * Math.Sqrt(2 * Math.PI / (dayDays * 86400)), lam = 4 * Sigma * T * T * T, lam0 = lam * Math.Pow(light, -0.75);
+            double f = open * Math.Sqrt(lam0 * lam0 + store * store) / Math.Sqrt(lam * lam + store * store);
+            return double.IsNaN(f) || double.IsInfinity(f) ? 1 : Math.Min(1, f);
+        }
+
         static double SolarDay(ObjectInfo o, double rot)
         {
             double? cached;
@@ -303,7 +319,8 @@ namespace RealisticClimate
                 double M = o.CurrentAtmosphereMolarMass; if (M > 1) M /= 1000; if (!(M > 0)) M = 0.029;
                 double R = 0; try { R = o.RadiusKM; } catch { }
                 double damp = Math.Min(1, Damping(T, hp.pressure, hp.gravity, M, R, day) / dEarth);
-                double sw = game * Math.Sqrt(day / rot) * damp;
+                double light = Plugin.SwingLight.Value ? LightFactor(T, hp.mirrorsStrength, hp.shadesStrength, day, Plugin.ThermalInertia.Value) : 1;
+                double sw = game * Math.Sqrt(day / rot) * damp * light;
                 double cap = Plugin.MaxSwingShare.Value > 0 ? Plugin.MaxSwingShare.Value * T : double.MaxValue;
                 sw = Math.Max(Math.Min(sw, cap), ts.minTemperatureSwings);
                 if (double.IsNaN(sw) || double.IsInfinity(sw)) return;
@@ -316,8 +333,8 @@ namespace RealisticClimate
                     {
                         swingLogged[o] = sw;
                         Plugin.Log.LogInfo(string.Format(CultureInfo.InvariantCulture,
-                            "{0}: day/night swing +-{1:0.0} K (game +-{2:0.0} K; rotation {3:0.###} d, solar day {4:0.###} d, air damping x{5:0.###}, P {6:0.###} atm)",
-                            SafeName(o), sw, game, rot, day, damp, hp.pressure));
+                            "{0}: day/night swing +-{1:0.0} K (game +-{2:0.0} K; rotation {3:0.###} d, solar day {4:0.###} d, air damping x{5:0.###}, P {6:0.###} atm, shades and mirrors x{7:0.###})",
+                            SafeName(o), sw, game, rot, day, damp, hp.pressure, light));
                     }
                 }
             }

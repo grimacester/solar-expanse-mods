@@ -3,6 +3,12 @@
 //   CH4 + 2 O2 -> CO2 + 2 H2O,  H2 + 1/2 O2 -> H2O   (mass is conserved; the water snows, rains or stays vapour by the game's own rule)
 // Pace (tuned for play, not real time): a share k of the scarcer partner a year, k = Base x sqrt(sunlight / Earth's) x humidity (1-3),
 // plus a small constant part so the scarcer gas really runs out. Body-independent: everything comes from the body's own air and light.
+//
+// Credit: the idea of this chemistry, the humidity reference (1.6% vapour), the autoignition temperatures and the methane
+// limits used by Flammable (Habitability.cs) come from Lazy Ranma's Alternative Habitability Model
+// (https://github.com/lazyranma/SEAlternativeHabitabilityModel, MIT). The code here is our own. Altered: play pace
+// (~100 years on a mirror-lit Titan) instead of Earth-like lifetimes that depend on oxygen pressure; the pace follows the
+// scarcer gas and ends; humidity speeds it up 3x, not 40x; fire only above autoignition, no spark fires in colder air.
 using System;
 using System.Collections.Generic;
 using System.Globalization;

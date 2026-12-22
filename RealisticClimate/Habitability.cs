@@ -1008,7 +1008,7 @@ namespace RealisticClimate
             double kPa = e.P * Atm / 1000;
             return kPa > 0 && (Burns(e.CH4, e.O2, kPa, 0.25, 0.84, 0.12) || Burns(e.H2, e.O2, kPa, 0.2, 14.3, 0.05));
         }
-        // 1.11.0: textbook limits in air (methane 5-15%, hydrogen 4-75%) as fuel per oxygen, and the least oxygen that keeps a
+        // 1.11.0 (methane numbers and the fuel-per-oxygen form: Lazy Ranma, see Chemistry.cs): limits in air (methane 5-15%, hydrogen 4-75%) as fuel per oxygen, and the least oxygen that keeps a
         // flame going. Below the range too lean, above it too rich to burn.
         static bool Burns(double fuel, double o2, double all, double lean, double rich, double minO2)
         {
