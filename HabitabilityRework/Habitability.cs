@@ -25,9 +25,9 @@ using Manager;
 using ScriptableObjectScripts;
 using UnityEngine;
 
-namespace RealisticClimate
+namespace HabitabilityRework
 {
-    static partial class Climate
+    static partial class Hab
     {
         internal enum Housing { Surface, Underground, LavaTube, Cloud, Spin, Station }
         static readonly string[] HousingName = { "Surface habitat", "Underground habitat", "Lava-tube city", "Floating city", "Spin habitat", "Station" };
@@ -56,7 +56,7 @@ namespace RealisticClimate
         static int habErrors;
         static bool inResult;
 
-        internal static bool HabOn { get { return Plugin.Realistic && string.Equals(Plugin.HabModel.Value, "Realistic", StringComparison.OrdinalIgnoreCase); } }
+        internal static bool HabOn { get { return string.Equals(Plugin.HabModel.Value, "Realistic", StringComparison.OrdinalIgnoreCase); } }
 
         internal static void ReloadHab()
         {
@@ -79,25 +79,25 @@ namespace RealisticClimate
             try
             {
                 h.Patch(AccessTools.PropertyGetter(typeof(TerraformationConfig.HabitabilityParametersNew), "Result"),
-                    postfix: new HarmonyMethod(typeof(Climate), "ResultPostfix"));
+                    postfix: new HarmonyMethod(typeof(Hab), "ResultPostfix"));
                 ok++;
             }
             catch (Exception e) { Plugin.Log.LogError("habitability score hook failed: " + e); }
             try
             {
-                h.Patch(AccessTools.Method(typeof(UIBasicInfoPlanetCharacteristic), "FillInfo"), postfix: new HarmonyMethod(typeof(Climate), "CharTipPostfix"));
+                h.Patch(AccessTools.Method(typeof(UIBasicInfoPlanetCharacteristic), "FillInfo"), postfix: new HarmonyMethod(typeof(Hab), "CharTipPostfix"));
             }
             catch (Exception e) { Plugin.Log.LogError("characteristic tooltip hook failed: " + e); }
             try
             {
-                h.Patch(AccessTools.Method(typeof(ObjectInfoData), "GetSupplyDemandPerDay"), postfix: new HarmonyMethod(typeof(Climate), "SupplyPostfix"));
+                h.Patch(AccessTools.Method(typeof(ObjectInfoData), "GetSupplyDemandPerDay"), postfix: new HarmonyMethod(typeof(Hab), "SupplyPostfix"));
                 ok++;
             }
             catch (Exception e) { Plugin.Log.LogError("habitability supply hook failed: " + e); }
             try
             {
                 var m = AccessTools.Method(typeof(UIBasicInfoHabitabilityParameters), "FillInfo");
-                h.Patch(m, prefix: new HarmonyMethod(typeof(Climate), "HabTipPrefix"), postfix: new HarmonyMethod(typeof(Climate), "HabTipPostfix"));
+                h.Patch(m, prefix: new HarmonyMethod(typeof(Hab), "HabTipPrefix"), postfix: new HarmonyMethod(typeof(Hab), "HabTipPostfix"));
                 ok++;
             }
             catch (Exception e) { Plugin.Log.LogError("habitability tooltip hook failed: " + e); }
@@ -105,21 +105,21 @@ namespace RealisticClimate
             {
                 // Every facility's "radiation too high" check reads the game's old R value; judge it by Realistic Climate's dose instead.
                 h.Patch(AccessTools.Method(typeof(CanBuildParameter.TerraformParameterOneCanBuild), "Check"),
-                    prefix: new HarmonyMethod(typeof(Climate), "RadCheckPrefix"));
+                    prefix: new HarmonyMethod(typeof(Hab), "RadCheckPrefix"));
                 ok++;
             }
             catch (Exception e) { Plugin.Log.LogError("habitability radiation build check hook failed: " + e); }
             try
             {
                 // Crew compartments are Surface/Orbit modules, so the game parks them inactive at space stations.
-                h.Patch(AccessTools.Method(typeof(ObjectInfoData), "CanAddFacility"), postfix: new HarmonyMethod(typeof(Climate), "PodStationPostfix"));
+                h.Patch(AccessTools.Method(typeof(ObjectInfoData), "CanAddFacility"), postfix: new HarmonyMethod(typeof(Hab), "PodStationPostfix"));
                 ok++;
             }
             catch (Exception e) { Plugin.Log.LogError("crew compartment station hook failed: " + e); }
             try
             {
                 h.Patch(AccessTools.Method(typeof(CanBuildParameter), "CanBuildCheckHabitabilityParametersAndPlanetCharacteristic"),
-                    prefix: new HarmonyMethod(typeof(Climate), "GatePrefix"));
+                    prefix: new HarmonyMethod(typeof(Hab), "GatePrefix"));
                 ok++;
             }
             catch (Exception e) { Plugin.Log.LogError("habitability build-gate hook failed: " + e); }
@@ -129,7 +129,7 @@ namespace RealisticClimate
                 pmCargo = AccessTools.Field(typeof(PMMissionParameter), "cargoAll");
                 pmCrewReason = AccessTools.Field(typeof(PMMissionParameter), "checkHabitabilityReasonCantLaunchWithCrew");
                 h.Patch(AccessTools.Method(typeof(PMMissionParameter), "CheckCanLaunchHabitabilityParametersAndPlanetCharacteristic"),
-                    postfix: new HarmonyMethod(typeof(Climate), "LandingPostfix"));
+                    postfix: new HarmonyMethod(typeof(Hab), "LandingPostfix"));
                 ok++;
             }
             catch (Exception e) { Plugin.Log.LogError("habitability landing hook failed: " + e); }
@@ -669,7 +669,7 @@ namespace RealisticClimate
                 if (v < 0.999)
                     SetCharTip(t.Field("extremeVolcanism").GetValue(), string.Format(CultureInfo.InvariantCulture,
                         "Extreme volcanic activity on this object. Costs {0:0} habitability (quakes, lava fields, sulfur frost; settlers pick quiet sites) and adds {1:0.0} W/m² of internal heat. Can be used to produce energy.",
-                        (1 - v) * Math.Max(0, Plugin.VolcanismPenalty.Value), (1 - v) * Math.Max(0, Plugin.VolcanicHeat.Value)));
+                        (1 - v) * Math.Max(0, Plugin.VolcanismPenalty.Value), (1 - v) * Math.Max(0, Plugin.VolcanicHeatWm2())));
                 SetCharTip(t.Field("environmentalToxicity").GetValue(),
                     "Toxic materials on this object. No separate habitability cost: toxic or unbreathable air is counted through the breathing gear people need outdoors.");
                 SetCharTip(t.Field("cryoVolcanism").GetValue(),

@@ -19,7 +19,8 @@
   CapturedMoons     = 'CapturedMoons', 'AsteroidMassFix', 'CapturedDistanceFix', 'ElevatorLoadFix', 'FleetLaunchFix', 'DeltaVGuard'
   ImpactMaterials   = 'ImpactMaterials', 'AsteroidMassFix', 'ElevatorLoadFix', 'FleetLaunchFix'      # pushes, counterweights
   MirrorReadout     = 'MirrorReadout', 'CapturedDistanceFix'                                         # distance to the Sun
-  RealisticClimate  = 'RealisticClimate', 'YearTickFix', 'CapturedDistanceFix', 'MagnetosphereLayerFix'   # yearly growth, distance to the Sun, magnetic fields
+  RealisticClimate  = 'RealisticClimate', 'CapturedDistanceFix', 'MagnetosphereLayerFix'                  # distance to the Sun, magnetic fields
+  HabitabilityRework = 'HabitabilityRework', 'YearTickFix', 'MagnetosphereLayerFix'              # yearly growth, magnetic fields (shields); plus its Teddit data
   PopulationReadout = 'PopulationReadout', 'YearTickFix'                                             # yearly growth
 
   KeepDiscovering = 'KeepDiscovering'

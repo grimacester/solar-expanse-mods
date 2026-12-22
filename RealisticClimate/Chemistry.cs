@@ -1,4 +1,4 @@
-// Realistic Climate 1.11.0
+﻿// Realistic Climate 1.11.0
 // Air chemistry: methane and hydrogen do not last in air with oxygen. Once a month, before the game's climate update:
 //   CH4 + 2 O2 -> CO2 + 2 H2O,  H2 + 1/2 O2 -> H2O   (mass is conserved; the water snows, rains or stays vapour by the game's own rule)
 // Pace (tuned for play, not real time): a share k of the scarcer partner a year, k = Base x sqrt(sunlight / Earth's) x humidity (1-3),
@@ -160,6 +160,23 @@ namespace RealisticClimate
             if (r.years <= 0) return "\n" + fuel + " burning in the hot air.\n";
             return "\n" + fuel + " reacting with oxygen: +" + Mass(r.water * 12) + " water" + (r.co2 > 0 ? ", +" + Mass(r.co2 * 12) + " CO2" : "") + " a year. The " +
                    (r.oxygenShort ? "oxygen" : "fuel gas") + " runs out in about " + F(Math.Max(1, r.years), "0") + " years.\n";
+        }
+
+        // (these lived in Habitability.cs before 1.13.0)
+        static bool IsStation(ObjectInfo o)
+        {
+            try { return o.SpaceStationConstructionFacility || o.InterstellarConstructionFacilityOrSpaceStationConstructionFacility; } catch { return false; }
+        }
+        static bool IsSpace(ObjectInfo o)
+        {
+            if (o == null) return false;
+            if (IsStation(o)) return true;
+            var t = o.objectTypes;
+            return t == Data.EObjectTypes.Orbit || t == Data.EObjectTypes.Other || t == Data.EObjectTypes.Spacecraft || t == Data.EObjectTypes.SolarOrbit;
+        }
+        static Game.Company Player()
+        {
+            try { return MonoBehaviourSingleton<GameManager>.Instance.Player; } catch { return null; }
         }
     }
 }

@@ -27,9 +27,9 @@ using Game.UI.Windows.Elements.ObjectInfoElements;
 using ScriptableObjectScripts;
 using UnityEngine;
 
-namespace RealisticClimate
+namespace HabitabilityRework
 {
-    static partial class Climate
+    static partial class Hab
     {
         static AccessTools.FieldRef<ObjectInfoData, Company> popCompany;
         static AccessTools.FieldRef<ObjectInfoData, RowResourcesData> popCrew, popSupply;
@@ -49,9 +49,9 @@ namespace RealisticClimate
                 popSupply = AccessTools.FieldRefAccess<ObjectInfoData, RowResourcesData>("supplyResource");
                 popAccum = AccessTools.FieldRefAccess<ObjectInfoData, double>("accumNaturalGrowthModifiers");
                 popSummaries = AccessTools.Method(typeof(ObjectInfoData), "UpdateFacilityRelatedSummaries", new[] { typeof(bool), typeof(bool) });
-                h.Patch(AccessTools.Method(typeof(ObjectInfoData), "GetBirthChance"), prefix: new HarmonyMethod(typeof(Climate), "BirthPrefix"));
+                h.Patch(AccessTools.Method(typeof(ObjectInfoData), "GetBirthChance"), prefix: new HarmonyMethod(typeof(Hab), "BirthPrefix"));
                 h.Patch(AccessTools.Method(typeof(ObjectInfoData), "OnEachYearPopulationGrowth"),
-                    prefix: new HarmonyMethod(typeof(Climate), "YearPrefix"), finalizer: new HarmonyMethod(typeof(Climate), "YearFinalizer"));
+                    prefix: new HarmonyMethod(typeof(Hab), "YearPrefix"), finalizer: new HarmonyMethod(typeof(Hab), "YearFinalizer"));
                 ok++;
             }
             catch (Exception e) { Plugin.Log.LogError("population growth hook failed (game growth kept): " + e); }

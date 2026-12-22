@@ -14,9 +14,9 @@ using Game.ObjectInfoDataScripts;
 using Manager;
 using UnityEngine;
 
-namespace RealisticClimate
+namespace HabitabilityRework
 {
-    static partial class Climate
+    static partial class Hab
     {
         static readonly HashSet<string> OldMagnets = new HashSet<string> { "build_terraform_magnet", "build_terraform_space_magnet" };
         const string FacShield = "build_hab_settlement_shield";
@@ -30,7 +30,7 @@ namespace RealisticClimate
             {
                 var t = AccessTools.TypeByName("Game.ContractsObjectives.CompanyObjectiveData");
                 h.Patch(AccessTools.Method(t, "CheckHabitabilityParameter", new[] { typeof(double) }),
-                    prefix: new HarmonyMethod(typeof(Climate), "RadiationObjectivePrefix"));
+                    prefix: new HarmonyMethod(typeof(Hab), "RadiationObjectivePrefix"));
                 ok++;
             }
             catch (Exception e) { Plugin.Log.LogError("habitability contract hook failed: " + e); }
