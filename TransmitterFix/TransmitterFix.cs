@@ -20,7 +20,7 @@ using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
 
 namespace TransmitterFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.transmitterfix", "Transmitter Fix", "1.0.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.transmitterfix", "Transmitter Fix", "1.0.2")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.transmitterfix";
@@ -34,13 +34,15 @@ namespace TransmitterFix
             Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
+            if (!Config.Bind("General", "Enabled", true, "Transmitter percentages are shares of its capacity, and the body counts only the power really sent. This fix ships in several mods; this switches it off whichever of them you have.").Value)
+            { enabled = false; Log.LogInfo("Transmitter Fix is switched off in its config"); return; }
             var h = new Harmony(HarmonyId);
             int n = 0;
             var max = AccessTools.PropertyGetter(typeof(ObjectInfoData), "EnergyConsumptionMax");
             var xfer = AccessTools.Method(typeof(EnergyTransferFacility), "TransferEnergyStatic");
             if (max != null) { h.Patch(max, postfix: new HarmonyMethod(typeof(Plugin), "MaxPost")); n++; }
             if (xfer != null) { h.Patch(xfer, prefix: new HarmonyMethod(typeof(Plugin), "TransferPre")); n++; }
-            Log.LogInfo("Transmitter Fix 1.0.1 active: " + n + "/2 hooks");
+            Log.LogInfo("Transmitter Fix 1.0.2 active: " + n + "/2 hooks");
         }
 
         static double RatioSum(IEnergyTransferFacilityOrModule t)

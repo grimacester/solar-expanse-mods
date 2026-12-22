@@ -61,7 +61,7 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace CyclicFastestFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.6.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.6.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -111,13 +111,15 @@ namespace CyclicFastestFix
         {
             Logger.LogInfo(ModCredit.Line);
             Log = Logger;
+            if (!Config.Bind("General", "Enabled", true, "Fix the background legs of cyclic routes (Fastest, cargo queue, cargo reserve, fuel checks). This fix ships in several mods; this switches it off whichever of them you have.").Value)
+            { enabled = false; Log.LogInfo("Cyclic Fastest Fix is switched off in its config"); return; }
             LogPicks = Config.Bind("Debug", "LogPicks", true, "Log the delta-v used for the first background Fastest picks.");
             QueueOn = Config.Bind("CargoQueue", "Enabled", true, "Wait-for-cargo routes at the same body load in the order they started waiting.");
             RecheckDays = Config.Bind("CargoQueue", "RecheckDays", 5, "How often a waiting route re-checks the stock (the game alone waits 30 days).");
             MaxHoldDays = Config.Bind("CargoQueue", "MaxHoldDays", 180, "A waiting route holds later routes back for at most this many game days; after that, routes whose cargo is there load without it.");
             ReserveTonnes = Config.Bind("CargoReserve", "ReserveTonnes", 10.0, "Tonnes of each cargo resource a cyclic route always leaves at its pickup body, so local industry using it keeps running (0 = off). Propellant and life-support supplies are not held back.");
             new Harmony("com.grimacester.solarexpanse.cyclicfastestfix").PatchAll();
-            Log.LogInfo("Cyclic Fastest Fix 1.6.1 active (cargo reserve " + ReserveTonnes.Value.ToString("0.#") + " t, no-transfer rescue, near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
+            Log.LogInfo("Cyclic Fastest Fix 1.6.2 active (cargo reserve " + ReserveTonnes.Value.ToString("0.#") + " t, no-transfer rescue, near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
         }
     }
 

@@ -1,0 +1,30 @@
+# What each Steam Workshop item contains. package.ps1 builds the item folders from this.
+# A base-game fix ships in Bug Fixes and in every feature mod that touches the same part of the game.
+# That is safe: BepInEx loads one copy per plugin GUID, the one with the highest version, and skips the rest, so
+#   - never change a fix's GUID, and
+#   - raise its version on every change (package.ps1 checks this against earlier releases).
+@{
+  SolarExpanseBugFixes      = 'RouteSaveFix', 'StationIdFix', 'StationRemovalRedirect', 'StationSolarFix', 'TransmitterFix', 'CyclicFailReason',
+                              'CyclicFastestFix', 'FleetLaunchFix', 'DeltaVGuard', 'AsteroidMassFix', 'CapturedDistanceFix', 'ElevatorLoadFix',
+                              'ContractStationRetarget', 'YearTickFix'
+  SolarExpanseCompatPatches = 'DepositSelectorFix', 'TedditOrbitFix', 'StationReceiverFix', 'LagFix', 'UXTweaksTrim', 'TransmitterFix'
+
+  BalancedTransfer  = 'BalancedTransfer', 'CyclicFastestFix', 'CyclicFailReason', 'DeltaVGuard'      # cyclic legs, planner delta-v
+  MassDriverCap     = 'MassDriverCap', 'RouteSaveFix', 'CyclicFastestFix', 'CyclicFailReason'        # mass-driver routes, wait for cargo
+  CatapultCadence   = 'CatapultCadence', 'RouteSaveFix', 'CyclicFastestFix', 'CyclicFailReason'      # catapult routes
+  MissionNames      = 'MissionNames', 'RouteSaveFix'                                                 # the save gave catapult routes one shared name
+  PlannerAutoSelect = 'PlannerAutoSelect', 'FleetLaunchFix', 'DeltaVGuard'                           # the planner's ship list and delta-v
+  FarTransferWindow = 'FarTransferWindow', 'DeltaVGuard'                                             # planner delta-v
+  OuterBelts        = 'OuterBelts', 'AsteroidMassFix', 'CapturedDistanceFix', 'FleetLaunchFix'       # whole-asteroid pushes, captured bodies
+  CapturedMoons     = 'CapturedMoons', 'AsteroidMassFix', 'CapturedDistanceFix', 'ElevatorLoadFix', 'FleetLaunchFix', 'DeltaVGuard'
+  ImpactMaterials   = 'ImpactMaterials', 'AsteroidMassFix', 'ElevatorLoadFix', 'FleetLaunchFix'      # pushes, counterweights
+  MirrorReadout     = 'MirrorReadout', 'CapturedDistanceFix'                                         # distance to the Sun
+  RealisticClimate  = 'RealisticClimate', 'YearTickFix', 'CapturedDistanceFix'                       # yearly growth, distance to the Sun
+  PopulationReadout = 'PopulationReadout', 'YearTickFix'                                             # yearly growth
+
+  KeepDiscovering = 'KeepDiscovering'
+  NoQueuePopup    = 'NoQueuePopup'
+  EnterConfirms   = 'EnterConfirms'
+  MoreFavorites   = 'MoreFavorites'
+  FacilityOrder   = 'FacilityOrder'
+}

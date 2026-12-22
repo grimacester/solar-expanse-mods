@@ -18,7 +18,7 @@ using Game.UI.Windows.Elements.PlanMissionElements;
 
 namespace RouteSaveFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.routesavefix", "Route Save Fix", "1.0.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.routesavefix", "Route Save Fix", "1.0.2")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.routesavefix";
@@ -35,11 +35,13 @@ namespace RouteSaveFix
             Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
+            if (!Config.Bind("General", "Enabled", true, "Give each mass-driver route its own state in the save. This fix ships in several mods; this switches it off whichever of them you have.").Value)
+            { enabled = false; Log.LogInfo("Route Save Fix is switched off in its config"); return; }
             fObjId = AccessTools.Field(typeof(ObjectInfo), "id");
             var target = AccessTools.Method(typeof(CycleMissionManager), "GeListPMMissionParameterDataSave");
             if (target == null || fObjId == null) { Log.LogWarning("Route Save Fix: game method not found (game updated?); not active"); return; }
             new Harmony(HarmonyId).Patch(target, postfix: new HarmonyMethod(typeof(Plugin).GetMethod("Post", BindingFlags.Static | BindingFlags.NonPublic)));
-            Log.LogInfo("Route Save Fix 1.0.1 active");
+            Log.LogInfo("Route Save Fix 1.0.2 active");
         }
 
         static int Id(ObjectInfo o) { try { return o == null ? int.MinValue : (int)fObjId.GetValue(o); } catch { return int.MinValue; } }

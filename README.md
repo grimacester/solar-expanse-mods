@@ -24,7 +24,27 @@ On the Steam Workshop as one item: [Bug Fixes](https://steamcommunity.com/shared
 | **Asteroid Mass Fix** | Pushing a whole asteroid cost far less fuel than carrying a fraction of it as cargo: the game counted only one ship and treated the rock as about 1,000 t whatever it held. Now every ship counts and the rock weighs what it really holds; spawned asteroids get a mass and size from their deposits, class density and some junk rock, and the mass tooltip shows one colour-coded quality line (RICH / FAIR / POOR / JUNK). Rocks too big to crash safely (default limit 2.26e17 kg, about a 60 km rock) are refused for impacts, with a warning as they approach it; the Asteroid Impact Techs data mod raises the limit. Pushes cost much more fuel than before. |
 | **Captured Distance Fix** | An asteroid, comet or dwarf planet pushed into a planet's or moon's orbit kept its old distance to the Sun for solar power after a save load (Salacia captured at Venus produced as if it were still in the Kuiper Belt). Captured small bodies now use their parent's distance. |
 | **Elevator Load Fix** | Every save load re-sent a space elevator counterweight's whole stock to the planet's low orbit, so free resources piled up around every planet with an elevator. Only the first send, when the elevator is built, happens now. |
+| **Year Tick Fix** | Every save load pushed the next yearly event a full year ahead, so population growth and the yearly autosave only happened if you played a whole game year without reloading. Yearly events now fall on 1 January and monthly ones on the 1st. |
 | **Contract Station Retarget** | A contract objective "on your space station" stayed tied to the station you built for it; if that station was scrapped or destroyed, the contract could never be finished. The objective moves to another of your stations at the same body (same type first), or goes back to "build a station". |
+
+### Fixes that ship in several mods
+
+On the Workshop, each feature mod also carries the fixes above that touch the same part of the game, so it works right on its own. Subscribing to several of them, or to Bug Fixes as well, is fine: BepInEx loads only the newest copy of each fix (it logs `Skipping [...] because a newer version exists` for the others), and all copies share one config file.
+
+| Fix | Also in |
+|---|---|
+| Asteroid Mass Fix | Outer Belts, Captured Moons, Impact Materials |
+| Captured Distance Fix | Outer Belts, Captured Moons, Realistic Climate, Realistic Mirrors and Shades |
+| Fleet Launch Fix | Outer Belts, Captured Moons, Impact Materials, Planner Auto Select |
+| Elevator Load Fix | Captured Moons, Impact Materials |
+| Cyclic Fastest Fix, Cyclic Fail Reason | Balanced Transfer, Mass Driver Cap, Catapult Cadence |
+| Route Save Fix | Mass Driver Cap, Catapult Cadence, Mission Names |
+| Delta-V Guard | Balanced Transfer, Far Transfer Window, Planner Auto Select, Captured Moons |
+| Year Tick Fix | Realistic Climate, Population Readout |
+| Transmitter Fix | Compatibility Patches (with Station Receiver Fix) |
+| Station ID Fix, Station Removal Redirect, Station Solar Fix, Contract Station Retarget | Bug Fixes only |
+
+To switch one of the shared fixes off, use its config file, not the game's Mods menu: the menu switches off one copy, and another copy then loads. Set `Enabled = false` under `[General]` (Captured Distance Fix, Elevator Load Fix and Year Tick Fix have their own switches under `[Fix]`).
 
 ## Features
 
@@ -86,13 +106,13 @@ These fix bugs in other people's mods, without changing their files. Each needs 
 3. Copy each mod folder you want into `Solar Expanse\BepInEx\plugins\`, so you end up with, for example, `BepInEx\plugins\RouteSaveFix\RouteSaveFix.dll`.
 4. Start the game. Each mod writes one "active" line to `BepInEx\LogOutput.log`.
 
-To remove a mod, delete its folder. None of them changes your save format.
+To remove a mod, delete its folder (a fix that came with several mods stays until the last of them is gone). None of them changes your save format.
 
 ## Building
 
 1. Get a modern C# compiler: download the [Microsoft.Net.Compilers.Toolset](https://www.nuget.org/packages/Microsoft.Net.Compilers.Toolset) package (it is a zip) and unpack it to `tools\roslyn\` in this folder.
 2. Run `.\build.ps1 -Unsigned` (add `-Game "<path to Solar Expanse>"` if the game isn't in the default Steam folder). `-Unsigned` skips the author's private release stamp; everything else is identical.
-3. The DLLs appear in `out\`.
+3. The DLLs appear in `out\`. `.\package.ps1 -Out <folder> -Previous <earlier releases>` sorts them into the Workshop items listed in `workshop-items.psd1` and checks that every changed fix has a higher version than any released copy.
 
 The build references the game's own DLLs from your install. None of them are included here.
 

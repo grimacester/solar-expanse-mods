@@ -37,7 +37,7 @@ using Game.UI.Windows.Elements.PlanMissionElements;
 
 namespace FleetLaunchFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.fleetlaunchfix", "Fleet Launch Fix", "1.4.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.fleetlaunchfix", "Fleet Launch Fix", "1.4.1")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.fleetlaunchfix";
@@ -55,6 +55,8 @@ namespace FleetLaunchFix
             Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
+            if (!Config.Bind("General", "Enabled", true, "Fix fleet ships that never depart, and cyclic route ships that are lent out, dragged along or stranded. This fix ships in several mods; this switches it off whichever of them you have.").Value)
+            { enabled = false; Log.LogInfo("Fleet Launch Fix is switched off in its config"); return; }
             var h = new Harmony(HarmonyId);
             int n = 0;
             try
@@ -114,7 +116,7 @@ namespace FleetLaunchFix
                 else Log.LogWarning("Route load hook not found (game updated?)");
             }
             catch (Exception e) { Log.LogWarning("Route load hook failed: " + e.Message); }
-            Log.LogInfo("Fleet Launch Fix 1.4.0 active: " + n + "/6 hooks");
+            Log.LogInfo("Fleet Launch Fix 1.4.1 active: " + n + "/6 hooks");
         }
 
         static string Name(Spacecraft sc)

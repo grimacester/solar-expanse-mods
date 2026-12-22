@@ -24,7 +24,7 @@ using Game.UI.Windows.Windows;
 
 namespace AsteroidMassFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.asteroidmassfix", "Asteroid Mass Fix", "1.6.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.asteroidmassfix", "Asteroid Mass Fix", "1.6.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -36,6 +36,8 @@ namespace AsteroidMassFix
         {
             Logger.LogInfo(ModCredit.Line);
             Log = Logger;
+            if (!Config.Bind("General", "Enabled", true, "Realistic fuel, mass and size for whole-asteroid pushes, and the crash limit. false = the game's own rules for all of it. This fix ships in several mods; this switches it off whichever of them you have.").Value)
+            { enabled = false; Log.LogInfo("Asteroid Mass Fix is switched off in its config"); return; }
             CountAllShips = Config.Bind("Fix", "CountAllShips", true,
                 "Count the dry mass of every ship pushing the asteroid (the game counts only one).");
             RockMass = Config.Bind("Fix", "AsteroidMass", "Realistic", new ConfigDescription(

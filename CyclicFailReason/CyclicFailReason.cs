@@ -19,7 +19,7 @@ using ScriptableObjectScripts;
 
 namespace CyclicFailReason
 {
-    [BepInPlugin("com.grimacester.solarexpanse.cyclicfailreason", "Cyclic Fail Reason", "1.1.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.cyclicfailreason", "Cyclic Fail Reason", "1.1.2")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.cyclicfailreason";
@@ -39,13 +39,15 @@ namespace CyclicFailReason
             Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
+            if (!Config.Bind("General", "Enabled", true, "Say which route and leg failed, and why, in the \"cyclical mission could not be created\" notification. This fix ships in several mods; this switches it off whichever of them you have.").Value)
+            { enabled = false; Log.LogInfo("Cyclic Fail Reason is switched off in its config"); return; }
             var h = new Harmony(HarmonyId);
             int n = 0;
             var show = AccessTools.Method(typeof(SpaceCraftCyclicalMissionController), "ShowNotification");
             var show2 = AccessTools.Method(typeof(Manager.NotificationManager), "ShowNotification2");
             if (show != null) { h.Patch(show, prefix: new HarmonyMethod(typeof(Plugin), "ShowPre"), finalizer: new HarmonyMethod(typeof(Plugin), "ShowFin")); n++; }
             if (show2 != null) { h.Patch(show2, prefix: new HarmonyMethod(typeof(Plugin), "Show2Pre")); n++; }
-            Log.LogInfo("Cyclic Fail Reason 1.1.1 active: " + n + "/2 hooks");
+            Log.LogInfo("Cyclic Fail Reason 1.1.2 active: " + n + "/2 hooks");
         }
 
         static readonly KeyValuePair<PMMissionParameter.EPlanMissionResult, string>[] Words =
