@@ -9,7 +9,7 @@
   CyclicFastestFix        = 'later legs of routes set to Fastest really fly fast; routes waiting for cargo load in turn and leave 10 t of each cargo resource at the pickup body.'
   FleetLaunchFix          = 'ships that flew in a fleet no longer get stuck at launch, and cyclic route ships are no longer lent out or stranded.'
   DeltaVGuard             = 'a hop within one orbit no longer shows a delta-v of -2.1 billion and a huge fuel cost.'
-  AsteroidMassFix         = 'pushing a whole asteroid costs fuel for every ship and for a realistic mass, so MUCH MORE FUEL than in the base game; rocks too big to crash safely (about 60 km) are refused.'
+  AsteroidMassFix         = 'pushing a whole asteroid costs fuel for every ship and for a realistic mass, so MUCH MORE FUEL than in the base game; rocks too big to crash safely (about 60 km) are refused. Want the old cheap pushes back? In BepInEx\config\com.grimacester.solarexpanse.asteroidmassfix.cfg set Enabled = false under [General] (turns the whole fix off) and restart the game. To drop only the size limit, set Enabled = false under [CrashLimit].'
   CapturedDistanceFix     = 'a body captured into a planet''s orbit uses the planet''s distance to the Sun for solar power after a load.'
   ElevatorLoadFix         = 'loading a save no longer sends a space elevator counterweight''s stock to low orbit again.'
   ContractStationRetarget = 'a contract tied to a scrapped or destroyed station moves to another of your stations.'

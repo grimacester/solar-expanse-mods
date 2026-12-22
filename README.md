@@ -46,6 +46,8 @@ On the Workshop, each feature mod also carries the fixes above that touch the sa
 
 To switch one of the shared fixes off, use its config file, not the game's Mods menu: the menu switches off one copy, and another copy then loads. Set `Enabled = false` under `[General]` (Captured Distance Fix, Elevator Load Fix and Year Tick Fix have their own switches under `[Fix]`).
 
+To keep the game's cheap asteroid pushes, open `BepInEx\config\com.grimacester.solarexpanse.asteroidmassfix.cfg` (it appears after the first start with the mod), set `Enabled = false` under `[General]` and restart the game. That turns off all of Asteroid Mass Fix: push fuel, asteroid mass and size, and the crash limit. To drop only the crash limit, set `Enabled = false` under `[CrashLimit]` instead.
+
 ## Features
 
 | Mod | What it adds |
