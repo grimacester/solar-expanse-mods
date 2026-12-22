@@ -303,7 +303,8 @@ namespace MirrorStationKeeping
                     double rKm = body.Radius / 1000.0, sKm = Plugin.MirrorSizeKm.Value * Math.Max(1f, Plugin.Spacing.Value);
                     if (rKm > 0 && sKm > 0) cap = HoldPatch.RingCapacity(rKm * (Plugin.MirrorOrbitRadii.Value > 0f ? Plugin.MirrorOrbitRadii.Value : 1.2), sKm);
                 }
-                int want = (int)Math.Max(1L, Math.Min(Math.Min(built, cap), 5000L));
+                // 1.7.0: no units left of this kind (a mirror stack converted to Solar Cannons): hide every model. 1.4.3 kept one.
+                int want = built <= 0 ? 0 : (int)Math.Max(1L, Math.Min(Math.Min(built, cap), 5000L));
                 // 1.5.2: once the mirrors spread over several rings, draw only a multiple of the ring count (two rings: an even
                 // number), so every ring holds the same number and the lower/upper alternation closes all the way round.
                 // The odd one out still works; it is drawn when the next mirror is built.
@@ -313,7 +314,7 @@ namespace MirrorStationKeeping
                     if (rKm > 0 && sKm > 0)
                     {
                         int rings = HoldPatch.RingsUsed(want, rKm * (Plugin.MirrorOrbitRadii.Value > 0f ? Plugin.MirrorOrbitRadii.Value : 1.2), sKm);
-                        if (rings > 1) want = Math.Max(1, want - want % rings);
+                        if (rings > 1 && want > 0) want = Math.Max(1, want - want % rings);
                     }
                 }
                 if (want == have) return;
