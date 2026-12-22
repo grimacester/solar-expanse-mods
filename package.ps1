@@ -50,8 +50,9 @@ if ($bad) { $bad | Sort-Object -Unique | % { Write-Warning $_ }; throw "$(@($bad
 foreach ($item in $items.Keys | Sort-Object) {
   New-Item -ItemType Directory -Force "$Out\$item" | Out-Null
   foreach ($mod in $items[$item]) { Copy-Item "$PSScriptRoot\out\$mod\$mod.dll" "$Out\$item\$mod.dll" }
-  # an item that is also a Teddit data mod: its teddit.json, yaml and icons go in the same folder (Teddit loads plugins\<id>\teddit.json)
-  if (Test-Path "$PSScriptRoot\TedditMods\$item\teddit.json") { Copy-Item "$PSScriptRoot\TedditMods\$item\*" "$Out\$item\" -Recurse }
+  # Teddit data shipped inside an item (Teddit loads plugins\<id>\teddit.json; without Teddit the files are ignored)
+  $data = @{ HabitabilityRework = 'HabitabilityRework'; MirrorReadout = 'SolarCannon' }
+  if ($data[$item]) { Copy-Item "$PSScriptRoot\TedditMods\$($data[$item])\*" "$Out\$item\" -Recurse }
   '{0,-26} {1}' -f $item, (($items[$item] | % { "$_ $($plugins[$_].Version)" }) -join ', ')
 }
 # Notes: every item says which base-game fixes it carries.
