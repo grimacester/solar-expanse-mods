@@ -248,6 +248,31 @@ namespace MirrorStationKeeping
                 catch (Exception e) { busy = false; LookupPatch.ForceNew = false; Plugin.Log.LogWarning("Solar cannon model failed: " + (e.InnerException ?? e).Message); }
             }
         }
+        // 1.7.0: after the cannon revert the mirrors have no model (the game drew models before the revert). Make the first
+        // one the way the game makes a mirror model, then Sync draws the rest.
+        internal static void DrawMirrors(ObjectInfoData d, FacilityBaseDescriptor desc)
+        {
+            try
+            {
+                var oi = fObjectInfo(d); var company = fCompany(d);
+                var body = oi != null ? fParent(oi) : null;
+                if (body == null || company == null) return;
+                var dict = fModels(body); List<ObjectOnOrbit> list; int have = 0;
+                if (dict != null && dict.TryGetValue(company, out list) && list != null) foreach (var m in list) if (m != null && ReferenceEquals(m.IObjectOnOrbit, desc)) have++;
+                if (have == 0)
+                {
+                    busy = true; LookupPatch.ForceNew = true;
+                    try { mCreate.Invoke(body, new object[] { desc, company }); }
+                    finally { LookupPatch.ForceNew = false; busy = false; }
+                }
+                bool seen = false;
+                foreach (var kv in known) if (ReferenceEquals(kv.Key, d) && ReferenceEquals(kv.Value, desc)) { seen = true; break; }
+                if (!seen) known.Add(new KeyValuePair<ObjectInfoData, FacilityBaseDescriptor>(d, desc));
+                Sync(d, desc);
+                resyncAt = 0f;   // hide the cannon models on the next pass
+            }
+            catch (Exception e) { busy = false; LookupPatch.ForceNew = false; Plugin.Log.LogWarning("Mirror models after revert failed: " + (e.InnerException ?? e).Message); }
+        }
         static readonly AccessTools.FieldRef<ObjectOnOrbit, FacilityBaseDescriptor> fOooDesc =
             AccessTools.FieldRefAccess<ObjectOnOrbit, FacilityBaseDescriptor>("facilityBaseDescriptor");
         internal static void Claim(ObjectOnOrbit m, FacilityBaseDescriptor desc)

@@ -1,4 +1,4 @@
-// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
+﻿// Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // 1.7.0: mirrors built under the game's rules and aimed at another planet (Mercury mirrors heating Mars) do almost nothing with
 // realistic optics. The first time a playthrough is loaded with this version, each such mirror stack becomes a Solar Cannon
 // stack with the same count and aim (the player paid about a cannon's price for them in the base game). Mirrors orbiting the
@@ -110,6 +110,7 @@ namespace MirrorReadout
             var datas = oim != null ? Traverse.Create(oim).Field("playerObjectInfoDatas").GetValue<List<ObjectInfoData>>() : null;
             if (md == null || datas == null) { Plugin.Log.LogWarning("cannon revert: " + (md == null ? "base-game mirror not found" : "no player data yet") + "; nothing changed"); return; }
             int stacks = 0; long units = 0; var places = new List<string>();
+            var redraw = new List<ObjectInfoData>();
             foreach (var d in datas)
             {
                 var facs = d != null ? listFacility(d) : null;
@@ -124,11 +125,13 @@ namespace MirrorReadout
                     stacks++; units += f.Quantity;
                     string w = d.ObjectInfo != null ? Name(d.ObjectInfo) : "?";
                     if (!places.Contains(w)) places.Add(w);
+                    if (!redraw.Contains(d)) redraw.Add(d);
                 }
             }
             string text = stacks == 0 ? "cannon revert: no Solar Cannons in this game"
                 : "cannon revert: " + units + " Solar Cannons (" + stacks + " stacks, built or being built) at " + string.Join(", ", places.ToArray()) +
                   " are base-game orbital mirrors again, same count and aim. Save the game before removing Realistic Mirrors and Shades.";
+            foreach (var d in redraw) MirrorStationKeeping.ExtraModelsPatch.DrawMirrors(d, md);
             Plugin.Log.LogInfo(text);
             if (stacks > 0 && datas.Count > 0 && datas[0] != null && datas[0].ObjectInfo != null) Notice(datas[0].ObjectInfo, text.Substring("cannon revert: ".Length));
         }
