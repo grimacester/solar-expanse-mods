@@ -6,7 +6,7 @@
 @{
   SolarExpanseBugFixes      = 'RouteSaveFix', 'StationIdFix', 'StationRemovalRedirect', 'StationSolarFix', 'TransmitterFix', 'CyclicFailReason',
                               'CyclicFastestFix', 'FleetLaunchFix', 'DeltaVGuard', 'AsteroidMassFix', 'CapturedDistanceFix', 'ElevatorLoadFix',
-                              'ContractStationRetarget', 'YearTickFix'
+                              'ContractStationRetarget', 'YearTickFix', 'MagnetosphereLayerFix'
   SolarExpanseCompatPatches = 'DepositSelectorFix', 'TedditOrbitFix', 'StationReceiverFix', 'LagFix', 'UXTweaksTrim', 'TransmitterFix'
 
   BalancedTransfer  = 'BalancedTransfer', 'CyclicFastestFix', 'CyclicFailReason', 'DeltaVGuard'      # cyclic legs, planner delta-v
@@ -19,7 +19,7 @@
   CapturedMoons     = 'CapturedMoons', 'AsteroidMassFix', 'CapturedDistanceFix', 'ElevatorLoadFix', 'FleetLaunchFix', 'DeltaVGuard'
   ImpactMaterials   = 'ImpactMaterials', 'AsteroidMassFix', 'ElevatorLoadFix', 'FleetLaunchFix'      # pushes, counterweights
   MirrorReadout     = 'MirrorReadout', 'CapturedDistanceFix'                                         # distance to the Sun
-  RealisticClimate  = 'RealisticClimate', 'YearTickFix', 'CapturedDistanceFix'                       # yearly growth, distance to the Sun
+  RealisticClimate  = 'RealisticClimate', 'YearTickFix', 'CapturedDistanceFix', 'MagnetosphereLayerFix'   # yearly growth, distance to the Sun, magnetic fields
   PopulationReadout = 'PopulationReadout', 'YearTickFix'                                             # yearly growth
 
   KeepDiscovering = 'KeepDiscovering'

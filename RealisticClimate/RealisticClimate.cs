@@ -36,7 +36,6 @@
 // To force a gas to evaporate, the mod stores a huge saturation pressure for it before the game's condensation step
 // (the game lets a stored value fall only 10% per update, so the gas share goes to 100%) and removes it after.
 // 1.2.6: GASES section in the Pressure tooltip, each gas by volume and mass (GasList.cs).
-// 1.12.1: the Magnetospheres map layer shows every body's field (MagnetosphereLayer.cs).
 // 1.12.0: shades and mirrors shrink the day/night swing (WaterAndSwing.cs). Idea of this and of 1.11.0: Lazy Ranma, see README, Credits.
 // 1.11.0: air chemistry (Chemistry.cs): methane and hydrogen react with oxygen into water and CO2; explosive air counts
 //        hydrogen and has an upper (too rich) limit.
@@ -65,11 +64,10 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.12.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.12.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
-        internal static ConfigEntry<bool> MagnetLayer;
         internal static ConfigEntry<string> Model, GiantPlanets, Pairs, LandAlbedo, DarkIce, Clouds, Sulfuric, Haze;
         internal static ConfigEntry<double> Broadening, GiantMinAtm, GiantOpacity, GiantOpacityTempExp, LogChangeK, OceanAlbedo, IceAlbedo, MethaneBoilingK, MethaneMeltingK;
         internal static ConfigEntry<bool> LogTemps, GiantsKeepGases, GiantsThaw, RealBoiling, CriticalPoint, DynamicAlbedo, SaturationNow;
@@ -258,7 +256,6 @@ namespace RealisticClimate
                 "Planet-wide magnetosphere generators already built (later start epochs, old saves) become Settlement Magnetic Shields, one for one.");
             FloatMaxTempC = Config.Bind("Habitability", "FloatingCityMaxTempC", 50.0, "Floating cities cannot sit in air hotter than this (cooling a kilometre-wide hull).");
             SpinMaxGravity = Config.Bind("Habitability", "SpinHabitatMaxGravity", 0.5, "Spin habitats are offered where surface gravity is below this (m/s2).");
-            MagnetLayer = Config.Bind("Display", "MagnetosphereLayer", true, "The Magnetospheres map layer shows and hides the magnetic field of every body (in the game the button can do nothing).");
             HabTooltip = Config.Bind("Habitability", "Tooltip", true, "Habitability tooltip: LIVING HERE section with every housing option and the recommended one.");
             Chemistry = Config.Bind("Chemistry", "Enabled", true,
                 "Realistic model: methane (the game's fuel gas) and hydrogen in the air react with oxygen and become water and CO2, a little every " +
@@ -330,8 +327,7 @@ namespace RealisticClimate
             Climate.PatchHab(h, ref ok);
             Climate.PatchChemistry(h, ref ok);
             Climate.PatchPopulation(h, ref ok);
-            MagnetosphereLayer.Patch(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.12.1: " + ok + (MagnetLayer.Value ? "/17" : "/15") + " hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; population growth " + PopModel.Value + " (max " + (PopMaxRate.Value * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%/yr, food " + PopFoodYears.Value + " yr); habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.12.0: " + ok + "/15 hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; population growth " + PopModel.Value + " (max " + (PopMaxRate.Value * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%/yr, food " + PopFoodYears.Value + " yr); habitability " + HabModel.Value + " (supply x" + SupplyMult.Value + "); model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + " (shades and mirrors " + SwingLight.Value + ")" + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);

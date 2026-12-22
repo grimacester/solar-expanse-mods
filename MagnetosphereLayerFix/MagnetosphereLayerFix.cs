@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Realistic Climate - the Magnetospheres map layer.
+// Magnetosphere Layer Fix 1.0.0 - BepInEx 5 plugin for Solar Expanse (part of the Bug Fixes bundle).
 // Problem: switching on the Magnetospheres map layer shows nothing; a body's field only appears after hovering its
 // magnetic field value, and then stays. The game switches the fields through a list of LayerMarkers that
 // LabelsManager.MakeReference collects once, at start, from the objects active at that moment. Fields that are not in
@@ -11,35 +11,46 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using BepInEx;
+using BepInEx.Logging;
 using Game.Info;
 using HarmonyLib;
 using Manager;
 using UnityEngine;
 
-namespace RealisticClimate
+namespace MagnetosphereLayerFix
 {
-    static class MagnetosphereLayer
+    [BepInPlugin("com.grimacester.solarexpanse.magnetospherelayerfix", "Magnetosphere Layer Fix", "1.0.0")]
+    public class Plugin : BaseUnityPlugin
     {
+        const string HarmonyId = "com.grimacester.solarexpanse.magnetospherelayerfix";
         const LabelsManager.ELayerLabel Layer = LabelsManager.ELayerLabel.Magnetospheres;
-        static bool failed;
+        static ManualLogSource Log;
+        static bool started, failed;
         static int last = -1;          // -1 not applied yet, 0 off, 1 on
         static float checkAt = -1f;    // when to look again whether the fields stayed as set
         static int logs;
 
-        internal static void Patch(Harmony h, ref int ok)
+        void Awake()
         {
-            if (!Plugin.MagnetLayer.Value) return;
+            if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
+            Logger.LogInfo(ModCredit.Line);
+            started = true;
+            Log = Logger;
+            if (!Config.Bind("Fix", "SwitchAllFields", true,
+                "The Magnetospheres map layer shows and hides the magnetic field of every body.").Value)
+            { Log.LogInfo("Magnetosphere Layer Fix 1.0.0 disabled in config"); return; }
             try
             {
-                h.Patch(AccessTools.Method(typeof(LabelsManager), "MakeReference"), postfix: new HarmonyMethod(typeof(MagnetosphereLayer), nameof(ListMade)));
-                ok++;
-                h.Patch(AccessTools.Method(typeof(LabelsManager), "LateUpdate"), postfix: new HarmonyMethod(typeof(MagnetosphereLayer), nameof(LateUpdatePost)));
-                ok++;
+                var h = new Harmony(HarmonyId);
+                h.Patch(AccessTools.Method(typeof(LabelsManager), "MakeReference"), postfix: new HarmonyMethod(typeof(Plugin), nameof(ListMade)));
+                h.Patch(AccessTools.Method(typeof(LabelsManager), "LateUpdate"), postfix: new HarmonyMethod(typeof(Plugin), nameof(LateUpdatePost)));
+                Log.LogInfo("Magnetosphere Layer Fix 1.0.0 active: 2/2 hooks");
             }
-            catch (Exception e) { Plugin.Log.LogError("Magnetosphere layer hook failed: " + e.Message); }
+            catch (Exception e) { Log.LogError("Magnetosphere Layer Fix hook failed: " + e.Message); }
         }
 
-        static void Say(string s) { if (logs++ < 40) Plugin.Log.LogInfo("Magnetosphere layer: " + s); }
+        static void Say(string s) { if (logs++ < 40) Log.LogInfo(s); }
 
         static List<MagneticField> Listed(LabelsManager lm)
         {
@@ -98,7 +109,7 @@ namespace RealisticClimate
                         o.magneticField.gameObject.SetActive(want); changed++;
                     }
                     if (!first || on == 1 || changed > 0)
-                        Say("Layer " + (on == 1 ? "on" : "off") + ": " + have + " fields, " + Listed(__instance).Count + " in the game's list, " + changed + " had to be switched by this mod, " + notDrawn + " bodies not drawn");
+                        Say("Layer " + (on == 1 ? "on" : "off") + ": " + have + " fields, " + Listed(__instance).Count + " in the game's list, " + changed + " had to be switched by this fix, " + notDrawn + " bodies not drawn");
                     checkAt = on == 1 ? Time.unscaledTime + 2f : -1f;
                 }
                 else if (checkAt >= 0f && Time.unscaledTime >= checkAt)
@@ -114,7 +125,7 @@ namespace RealisticClimate
                     Say("2 s later: " + act + " fields still on, " + lines + " with lines to draw");
                 }
             }
-            catch (Exception e) { failed = true; Plugin.Log.LogWarning("Magnetosphere layer stopped: " + e); }
+            catch (Exception e) { failed = true; Log.LogWarning("Magnetosphere Layer Fix stopped: " + e); }
         }
     }
 }
