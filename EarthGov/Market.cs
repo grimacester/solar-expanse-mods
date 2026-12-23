@@ -142,7 +142,7 @@ namespace EarthGov
                 if (o.Company == Economy.Gov) Cancel(o); else Mom.CancelOffer(o, true);
         }
 
-        static void SetPrice(string id, double level) { var rd = Economy.Res(id); var p = rd != null ? Price(rd) : null; if (p != null) p.marketClearingPrice = level * rd.MarketClearingPriceBase; }
+        internal static void SetPrice(string id, double level) { var rd = Economy.Res(id); var p = rd != null ? Price(rd) : null; if (p != null) p.marketClearingPrice = level * rd.MarketClearingPriceBase; }
 
         // Only goods Earth's own industry uses can run short.
         static void Shortages(int today)
@@ -188,7 +188,7 @@ namespace EarthGov
             if (rd == null || rd.ID == Plan.P + "energy" || rd.MarketClearingPriceBase <= 0 || !Goods.Contains(rd)) return;
             string id = rd.ID;
             double price = Mom.GetMarketClearingPrice(rd, Economy.Earth), normal = rd.MarketClearingPriceBase, use = Plan.Get(Economy.UsePerDay, id) * 365;
-            double size = Math.Max(100, rd.StartingSummedPreviousTradesQuantity * Plugin.OfferSize.Value) * (id == Plan.P + "human" ? 1 : Economy.Plan.Growth(Economy.Year));
+            double size = Math.Max(100, rd.StartingSummedPreviousTradesQuantity * Plugin.OfferSize.Value) * (id == Plan.P + "human" ? 1 : Economy.Plan.StartScale(id, Economy.Year));
 
             if (id == Plan.P + "fuel" || id == Plan.P + "hydrogen") size = Math.Max(size, 25000);     // one offer fills the biggest launch: Launch Fuel Fix buys from it
 

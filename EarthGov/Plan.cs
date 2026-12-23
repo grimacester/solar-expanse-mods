@@ -105,7 +105,7 @@ namespace EarthGov
             { P + "volatile", 10000 }, { P + "metal", 50000 }, { P + "silicon", 10000 }, { P + "water", 100000 }, { P + "fuel", 50000 },
             { P + "hydrogen", 50000 }, { P + "supply", 15000 }, { P + "glass", 20000 }, { P + "uran", 2000 },
         };
-        internal double StartScale(string res, double y) { return res == P + "fuel" ? Growth(Refinery, y) : Growth(y); }
+        internal double StartScale(string res, double y) { return res == P + "fuel" ? Growth(Refinery, y) : res == P + "hydrogen" ? Growth(Electro, y) : Growth(y); }
 
         static void Add(Dictionary<string, double> d, string k, double v) { double o; d.TryGetValue(k, out o); d[k] = o + v; }
         internal static double Get(Dictionary<string, double> d, string k) { double v; return d.TryGetValue(k, out v) ? v : 0; }

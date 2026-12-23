@@ -183,6 +183,7 @@ namespace EarthGov
                 if (Stock(u.Key) >= u.Value * 365 / 2) continue;
                 double add = u.Value * 365 * Plugin.RefillYears.Value - Stock(u.Key);
                 Data.AddResources(rd, add);
+                if (u.Key == Plan.P + "raremetal") { Remember("last.raremetal", Today); Market.SetPrice(u.Key, 1.25); }      // expensive until the players have sold Earth enough
                 filled.Add(Short(u.Key) + " " + add.ToString("N0") + " t");
             }
             if (fresh) Rares();
