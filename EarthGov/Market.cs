@@ -142,6 +142,18 @@ namespace EarthGov
                 if (o.Company == Economy.Gov) Cancel(o); else Mom.CancelOffer(o, true);
         }
 
+        // EarthGov's own normal prices, set in the game's definition of the good before a save is read.
+        internal static void Normal()
+        {
+            var field = AccessTools.Field(typeof(ResourceDefinition), "marketClearingPriceBase");
+            foreach (var p in Plugin.Prices)
+            {
+                var rd = Economy.Res(Plan.P + p.Key);
+                if (rd == null || p.Value.Value <= 0) continue;
+                field.SetValue(rd, p.Value.Value);
+            }
+        }
+
         // Once per save from before the mod: years of the game's own price climbing are undone, every price goes straight to what storage calls for.
         internal static void Reset()
         {

@@ -30,12 +30,13 @@ using ScriptableObjectScripts;
 
 namespace EarthGov
 {
-    [BepInPlugin("com.grimacester.solarexpanse.earthgov", "EarthGov Economy", "1.5.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.earthgov", "EarthGov Economy", "1.5.3")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<bool> TradePower, AlignSaves, Quest, Alerts;
         internal static ConfigEntry<double> Early, Late, GoodsEarly, ChipsEarly, ChipGrowth, GoodsLate, AlloysLate, PerRival, OceanShare, ExtraMax, KeepYears, RefillYears, PlayerRares, OxygenStock, HalfLife, OfferSize, Funds;
+        internal static readonly Dictionary<string, ConfigEntry<double>> Prices = new Dictionary<string, ConfigEntry<double>>();
         internal static ConfigEntry<int> CoalCap, TechDelay, ReactorDays;
         static int warned;
 
@@ -64,6 +65,8 @@ namespace EarthGov
             KeepYears = Config.Bind("Market", "KeepYears", 5.0, "Earth only sells what it holds above this many years of its own use.");
             RefillYears = Config.Bind("Market", "LastResortYears", 3.0, "Years of use the supplier of last resort delivers when Earth has less than three months left.");
             TradePower = Config.Bind("Market", "TradePower", false, "Lets power be bought and sold on the market, as in the base game. Restart the game after a change.");
+            foreach (var p in new[] { new KeyValuePair<string, double>("human", 2000), new KeyValuePair<string, double>("steel", 400), new KeyValuePair<string, double>("fuel", 150), new KeyValuePair<string, double>("hydrogen", 200) })
+                Prices[p.Key] = Config.Bind("Prices", p.Key == "human" ? "People" : p.Key == "steel" ? "Alloys" : p.Key == "fuel" ? "Fuel" : "Hydrogen", p.Value, "Normal price on Earth's market. 0 = as in the base game. Restart the game after a change.");
             HalfLife = Config.Bind("Market", "PriceHalfLifeYears", 1.0, "Years for a price to close half the gap to its target.");
             OfferSize = Config.Bind("Market", "OfferSize", 1.5, "Size of EarthGov's offers, times the game's usual trade size for the good. Grows with Earth's industry.");
             Funds = Config.Bind("Market", "Funds", 1e12, "EarthGov's balance is topped up to this, so it can always buy.");
@@ -111,6 +114,7 @@ namespace EarthGov
             load++;
             Economy.Ready = false;
             try { var all = AllScriptableObjectManager.Instance.AllResourceDefinitions; GoodsPatch.Strip(all.ListResourceDefinitionInMarketPlaceOffer); GoodsPatch.Strip(all.ListResourceDefinitionInMarketPlaceOfferAndEmpty); } catch (Exception e) { Plugin.Warn("goods", e); }
+            try { Market.Normal(); } catch (Exception e) { Plugin.Warn("prices", e); }
             try { EarthQuest.Register(); } catch (Exception e) { Plugin.Warn("contract", e); }
         }
 
