@@ -48,8 +48,8 @@ namespace EarthGov
             { City, new KeyValuePair<int, string>(27, null) }, { Farm, new KeyValuePair<int, string>(2, null) },
             { Steel, new KeyValuePair<int, string>(9, P + "steel") }, { Glass, new KeyValuePair<int, string>(9, P + "glass") },
             { Plastic, new KeyValuePair<int, string>(18, P + "plastic") }, { Alloy, new KeyValuePair<int, string>(3, P + "alloy") },
-            { Chips, new KeyValuePair<int, string>(3, P + "chips") }, { Electro, new KeyValuePair<int, string>(274, P + "hydrogen") },     // 1,000 t of hydrogen a year
-            { Refinery, new KeyValuePair<int, string>(286, P + "fuel") },
+            { Chips, new KeyValuePair<int, string>(3, P + "chips") }, { Electro, new KeyValuePair<int, string>(137, P + "hydrogen") },     // 500 t of hydrogen a year
+            { Refinery, new KeyValuePair<int, string>(143, P + "fuel") },
         };
 
         // mines, and the surplus per day Earth offers to space in 2020
@@ -87,12 +87,13 @@ namespace EarthGov
             {
                 case City: return 1;
                 case Farm: return 1.14 * Grow(y, ChipGrowth, ChipGrowth);    // 7,500 t of supplies a year is 2.28 farms
-                case Electro: return y <= 2060 ? Math.Pow(7, Math.Max(0, y - 2020) / 40) : 7 * Growth(y) / Growth(2060);   // the main ship fuel: slow at first, seven times by 2060
+                case Electro:   // 500 t a year, 3,000 by 2060, 5,000 by 2100, then normal growth
+                    return y <= 2060 ? Math.Pow(6, Math.Max(0, y - 2020) / 40) : y <= 2100 ? 6 * Math.Pow(5 / 3.0, (y - 2060) / 40) : 10 * Growth(y) / Growth(2100);
                 case Steel: case Glass: case Plastic: case Alloy: return Grow(y, GoodsEarly, Late);
                 case Chips: return Grow(y, ChipsEarly, ChipGrowth);
                 case Refinery:
                     if (y <= 2050) return Grow(y, Early, Late);
-                    double full = Grow(2050, Early, Late), rest = 39.0 / 286;           // from 2200 a trickle: 39 refineries, 1,000 t a year
+                    double full = Grow(2050, Early, Late), rest = 39.0 / 143;           // from 2200 a trickle: 39 refineries, 1,000 t a year
                     return y <= 2100 ? full : y >= 2200 ? rest : rest + (full - rest) * (2200 - y) / 100;
                 default: return Growth(y);
             }

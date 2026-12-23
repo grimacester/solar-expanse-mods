@@ -30,7 +30,7 @@ using ScriptableObjectScripts;
 
 namespace EarthGov
 {
-    [BepInPlugin("com.grimacester.solarexpanse.earthgov", "EarthGov Economy", "1.4.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.earthgov", "EarthGov Economy", "1.4.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -47,7 +47,7 @@ namespace EarthGov
             Quest = Config.Bind("General", "FusionForEarth", true, "Adds the Fusion for Earth contract after the game's own fusion power contract is done.");
             Alerts = Config.Bind("General", "ShortageAlerts", true, "Tells you when Earth has less than a year of something its industry needs.");
             PlayerRares = Config.Bind("Start", "PlayerRareMetals", 1000.0, "Tonnes of rare metals each company starts a new game with (the game gives 500).");
-            OxygenStock = Config.Bind("Start", "StartingOxygen", 1e6, "Tonnes of oxygen EarthGov starts a new game with. Its coal plants burn it from storage until its hydrogen plants make enough (about 2050); the air is left alone.");
+            OxygenStock = Config.Bind("Start", "StartingOxygenStock", 2.5e6, "Tonnes of oxygen EarthGov starts a new game with. Its coal plants burn it from storage until its hydrogen plants make enough (about 2120); the air is left alone.");
             Early = Config.Bind("Growth", "PerYearUntil2100", .015, "Yearly growth of Earth's industry until 2100 (0.015 = 1.5%).");
             Late = Config.Bind("Growth", "PerYearAfter2100", .01, "Yearly growth after 2100.");
             GoodsEarly = Config.Bind("Growth", "GoodsPerYearUntil2100", .0187, "Yearly growth of alloy, exotic alloy, glass and polymer factories until 2100.");
