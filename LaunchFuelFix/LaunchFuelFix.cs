@@ -1,5 +1,6 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Launch Fuel Fix 1.0.0 - BepInEx 5 plugin for Solar Expanse.
+// Launch Fuel Fix 1.0.1 - BepInEx 5 plugin for Solar Expanse. Ships only with EarthGov Economy and does not load without it:
+// many players count on the base game's free fuel, and its Earth stops selling fuel after some decades.
 // When you plan a mission from your home body without enough propellant in storage, the game offers to buy the rest.
 // It takes the money and launches, but the fuel comes from nowhere: no offer shrinks, no seller loses fuel or gets paid,
 // and it works even when the market has none (PMTabSchedule.OnClickScheduleButton only calls MoneyController.RemoveMoney).
@@ -8,17 +9,15 @@
 // Now the missing fuel is bought from the sell offers on the home body, cheapest first, at their prices. The seller's stock
 // goes down, the price reacts, and the planner shows what it will really cost.
 // When too little is for sale:
-//   Block  the mission cannot be scheduled, and the button's tooltip says how much is missing.
+//   Block  the mission cannot be scheduled, and the button's tooltip says how much is missing (default).
 //   Allow  what is for sale is bought, and only the rest appears from nowhere at the market price, as in the base game.
-//   Auto   Block when EarthGov Economy is installed (it keeps fuel on the market), otherwise Allow, because the base
-//          game's Earth stops selling fuel after some decades and never starts again.
+// 1.0.1: needs EarthGov Economy; was part of Bug Fixes for one evening, never released there.
 // Cyclic routes are not touched: the game never lets them buy fuel, they need it in storage.
 // To remove: delete the plugin. Nothing is stored in the save.
 using System;
 using System.Collections.Generic;
 using System.Reflection;
 using BepInEx;
-using BepInEx.Bootstrap;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
@@ -33,9 +32,10 @@ using ScriptableObjectScripts;
 
 namespace LaunchFuelFix
 {
-    public enum Shortage { Auto, Block, Allow }
+    public enum Shortage { Block, Allow }
 
-    [BepInPlugin("com.grimacester.solarexpanse.launchfuelfix", "Launch Fuel Fix", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.launchfuelfix", "Launch Fuel Fix", "1.0.1")]
+    [BepInDependency(EarthGov)]
     public class Plugin : BaseUnityPlugin
     {
         const string Id = "com.grimacester.solarexpanse.launchfuelfix", EarthGov = "com.grimacester.solarexpanse.earthgov";
@@ -50,16 +50,15 @@ namespace LaunchFuelFix
             Logger.LogInfo(ModCredit.Line);
             Log = Logger;
             enabledCfg = Config.Bind("General", "Enabled", true, "Fuel bought for a launch comes out of the offers on your home body's market instead of appearing from nowhere.");
-            shortage = Config.Bind("General", "WhenTooLittleIsForSale", Shortage.Auto,
-                "Block: the mission cannot be scheduled. Allow: what is for sale is bought and the rest appears from nowhere at the market price, as in the base game. " +
-                "Auto: Block when EarthGov Economy is installed, otherwise Allow, because the base game's Earth stops selling fuel after some decades.");
+            shortage = Config.Bind("General", "WhenTooLittleIsForSale", Shortage.Block,
+                "Block: the mission cannot be scheduled. Allow: what is for sale is bought and the rest appears from nowhere at the market price, as in the base game.");
             var h = new Harmony(Id);
             try { h.PatchAll(typeof(Plugin).Assembly); Log.LogInfo("active"); }
             catch (Exception e) { Log.LogError("patching failed, launches buy fuel as in the base game: " + e); try { h.UnpatchSelf(); } catch { } }
         }
 
         internal static bool On { get { return enabledCfg != null && enabledCfg.Value; } }
-        internal static bool Blocks { get { var s = shortage.Value; return s == Shortage.Block || s == Shortage.Auto && Chainloader.PluginInfos.ContainsKey(EarthGov); } }
+        internal static bool Blocks { get { return shortage.Value == Shortage.Block; } }
         internal static void Warn(string where, Exception e) { if (warned++ < 10) Log.LogWarning(where + ": " + e); }
     }
 

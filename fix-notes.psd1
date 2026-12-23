@@ -15,5 +15,4 @@
   ContractStationRetarget = 'a contract tied to a scrapped or destroyed station moves to another of your stations.'
   YearTickFix             = 'yearly population growth comes every 1 January, even if you reload during the year.'
   MagnetosphereLayerFix   = 'the Magnetospheres map layer shows every body''s magnetic field.'
-  LaunchFuelFix           = 'fuel bought for a launch comes out of the fuel for sale on your home body instead of appearing from nowhere.'
 }
