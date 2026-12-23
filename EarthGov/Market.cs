@@ -142,6 +142,20 @@ namespace EarthGov
                 if (o.Company == Economy.Gov) Cancel(o); else Mom.CancelOffer(o, true);
         }
 
+        // Once per save from before the mod: years of the game's own price climbing are undone, every price goes straight to what storage calls for.
+        internal static void Reset()
+        {
+            var told = new List<string>();
+            foreach (var rd in Goods)
+            {
+                if (rd == null || rd.ID == Plan.P + "energy" || rd.MarketClearingPriceBase <= 0) continue;
+                double was = Level(rd.ID), now = Target(rd.ID, Economy.Today);
+                SetPrice(rd.ID, now);
+                if (Math.Abs(was - now) > .1) told.Add(Economy.Short(rd.ID) + " " + (was * rd.MarketClearingPriceBase).ToString("N0") + " to " + (now * rd.MarketClearingPriceBase).ToString("N0"));
+            }
+            Plugin.Log.LogInfo("prices reset: " + (told.Count == 0 ? "nothing to do" : string.Join(", ", told.ToArray())));
+        }
+
         internal static void SetPrice(string id, double level) { var rd = Economy.Res(id); var p = rd != null ? Price(rd) : null; if (p != null) p.marketClearingPrice = level * rd.MarketClearingPriceBase; }
 
         // Only goods Earth's own industry uses can run short.

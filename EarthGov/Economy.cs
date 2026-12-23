@@ -76,6 +76,11 @@ namespace EarthGov
             }
             Count();
             EarthQuest.AfterLoad();
+            if (Recall("priced", 0) == 0)
+            {
+                Remember("priced", Today);
+                if (!fresh && Plugin.AlignSaves.Value) try { Market.Reset(); } catch (Exception e) { Plugin.Warn("prices", e); }
+            }
             Ready = true;
             Plugin.Log.LogInfo(Now.ToString("yyyy-MM-dd") + (first ? fresh ? " new game: " : " first load of this save: " : " loaded: ") + Summary());
         }
