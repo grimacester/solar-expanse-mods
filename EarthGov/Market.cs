@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using HarmonyLib;
+using Data.ScriptableObject;
 using Game.ObjectInfoDataScripts;
 using Game.UI.Windows.Elements.ObjectInfoElements;
 using Manager;
@@ -130,7 +131,15 @@ namespace EarthGov
                 if (Cheap(rd.ID)) now = Math.Min(now, normal);
                 p.marketClearingPrice = now;
             }
-            if (shown < 0) { shown = today; foreach (var rd in Goods.ToList()) Offers(rd); }     // the first day after loading: replace offers made before the mod
+            if (shown < 0) { shown = today; NoPower(); foreach (var rd in Goods.ToList()) Offers(rd); }     // the first day after loading: replace offers made before the mod
+        }
+
+        // Power is no longer traded: offers already in the save go back to whoever made them.
+        static void NoPower()
+        {
+            if (Plugin.TradePower.Value) return;
+            foreach (var o in Mom.Offerts.Where(x => x != null && !x.OfferDone && x.Rd != null && x.Rd.ID == Plan.P + "energy").ToList())
+                if (o.Company == Economy.Gov) Cancel(o); else Mom.CancelOffer(o, true);
         }
 
         static void SetPrice(string id, double level) { var rd = Economy.Res(id); var p = rd != null ? Price(rd) : null; if (p != null) p.marketClearingPrice = level * rd.MarketClearingPriceBase; }
@@ -249,13 +258,31 @@ namespace EarthGov
         {
             try
             {
-                if (!Economy.Ready || __0 == null || __0.ResourcesType == null || __0.ResourcesType.ID == Plan.P + "energy") return true;
+                if (!Economy.Ready || __0 == null || __0.ResourcesType == null || __0.ResourcesType.ID == Plan.P + "energy" && Plugin.TradePower.Value) return true;
                 object b = owner.GetValue(__instance);
                 if (b == null || !ReferenceEquals(company.GetValue(b), Economy.Gov)) return true;
                 Market.Offers(__0.ResourcesType);
                 return false;
             }
             catch (Exception e) { Plugin.Warn("offers", e); return true; }
+        }
+    }
+
+    // The game's list of goods for the market window and its own offers, without power.
+    [HarmonyPatch]
+    static class GoodsPatch
+    {
+        static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.PropertyGetter(typeof(AllResourceDefinitions), "ListResourceDefinitionInMarketPlaceOffer");
+            yield return AccessTools.PropertyGetter(typeof(AllResourceDefinitions), "ListResourceDefinitionInMarketPlaceOfferAndEmpty");
+        }
+        static void Postfix(List<ResourceDefinition> __result) { Strip(__result); }
+
+        internal static void Strip(List<ResourceDefinition> list)
+        {
+            if (list == null || Plugin.TradePower.Value) return;
+            for (int i = list.Count - 1; i >= 0; i--) if (list[i] != null && list[i].ID == Plan.P + "energy") list.RemoveAt(i);
         }
     }
 

@@ -30,11 +30,11 @@ using ScriptableObjectScripts;
 
 namespace EarthGov
 {
-    [BepInPlugin("com.grimacester.solarexpanse.earthgov", "EarthGov Economy", "1.4.3")]
+    [BepInPlugin("com.grimacester.solarexpanse.earthgov", "EarthGov Economy", "1.4.4")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
-        internal static ConfigEntry<bool> AlignSaves, Quest, Alerts;
+        internal static ConfigEntry<bool> TradePower, AlignSaves, Quest, Alerts;
         internal static ConfigEntry<double> Early, Late, GoodsEarly, ChipsEarly, ChipGrowth, PerRival, OceanShare, ExtraMax, KeepYears, RefillYears, PlayerRares, OxygenStock, HalfLife, OfferSize, Funds;
         internal static ConfigEntry<int> CoalCap, TechDelay, ReactorDays;
         static int warned;
@@ -61,6 +61,7 @@ namespace EarthGov
             OceanShare = Config.Bind("Growth", "WaterFromTheOcean", .05, "Share of the water Earth's mines dig up that is drawn from the ocean, which slowly drops. Water released on Earth fills it again. 0 = the ocean stays as it is.");
             KeepYears = Config.Bind("Market", "KeepYears", 5.0, "Earth only sells what it holds above this many years of its own use.");
             RefillYears = Config.Bind("Market", "LastResortYears", 3.0, "Years of use the supplier of last resort delivers when Earth has less than three months left.");
+            TradePower = Config.Bind("Market", "TradePower", false, "Lets power be bought and sold on the market, as in the base game. Restart the game after a change.");
             HalfLife = Config.Bind("Market", "PriceHalfLifeYears", 1.0, "Years for a price to close half the gap to its target.");
             OfferSize = Config.Bind("Market", "OfferSize", 1.5, "Size of EarthGov's offers, times the game's usual trade size for the good. Grows with Earth's industry.");
             Funds = Config.Bind("Market", "Funds", 1e12, "EarthGov's balance is topped up to this, so it can always buy.");
@@ -107,6 +108,7 @@ namespace EarthGov
         {
             load++;
             Economy.Ready = false;
+            try { var all = AllScriptableObjectManager.Instance.AllResourceDefinitions; GoodsPatch.Strip(all.ListResourceDefinitionInMarketPlaceOffer); GoodsPatch.Strip(all.ListResourceDefinitionInMarketPlaceOfferAndEmpty); } catch (Exception e) { Plugin.Warn("goods", e); }
             try { EarthQuest.Register(); } catch (Exception e) { Plugin.Warn("contract", e); }
         }
 
