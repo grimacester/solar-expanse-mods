@@ -30,7 +30,7 @@ using ScriptableObjectScripts;
 
 namespace EarthGov
 {
-    [BepInPlugin("com.grimacester.solarexpanse.earthgov", "EarthGov Economy", "1.5.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.earthgov", "EarthGov Economy", "1.5.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;

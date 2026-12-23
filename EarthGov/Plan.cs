@@ -58,7 +58,7 @@ namespace EarthGov
             { Water, 5 }, { Metal, 9.25 }, { Silicon, 5.3 }, { Carbon, 5 }, { Uran, .25 }, { Nitrogen, 0 }, { Noble, .04 }, { Rare, 0 },
         };
         // the surplus grows with the industry up to this much per day; nitrogen is never sold, so Earth only makes what it uses
-        static readonly Dictionary<string, double> Most = new Dictionary<string, double> { { Water, 20 }, { Metal, 10 }, { Silicon, 10 }, { Carbon, 20 } };
+        static readonly Dictionary<string, double> Most = new Dictionary<string, double> { { Water, 20 }, { Metal, 10 }, { Silicon, 10 }, { Carbon, 20 }, { Uran, 2 } };
         double Surplus(string mine, double y) { double v = Mines[mine] * Growth(y), most; return Most.TryGetValue(mine, out most) ? Math.Min(most, v) : v; }
         internal const int RareMines = 6;
 
