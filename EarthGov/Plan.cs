@@ -91,7 +91,8 @@ namespace EarthGov
                 case Chips: return Grow(y, ChipsEarly, ChipGrowth);
                 case Refinery:
                     if (y <= 2050) return Grow(y, Early, Late);
-                    return y <= 2100 ? Grow(2050, Early, Late) : y >= 2200 ? 0 : Grow(2050, Early, Late) * (2200 - y) / 100;
+                    double full = Grow(2050, Early, Late), rest = 39.0 / 286;           // from 2200 a trickle: 39 refineries, 1,000 t a year
+                    return y <= 2100 ? full : y >= 2200 ? rest : rest + (full - rest) * (2200 - y) / 100;
                 default: return Growth(y);
             }
         }

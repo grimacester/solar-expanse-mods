@@ -94,7 +94,7 @@ namespace EarthGov
                 Economy.Forget("last." + s);
             }
             if (!start.TryGetValue(s, out comfy) && !Plan.ForSale.TryGetValue(id, out comfy)) comfy = 5 * Economy.Res(id).StartingSummedPreviousTradesQuantity;
-            comfy = comfy * Economy.Plan.Growth(Economy.Year) + 5 * (use + Sales(id));
+            comfy = comfy * Economy.Plan.StartScale(id, Economy.Year) + 5 * (use + Sales(id));
             return Plan.PriceTarget(stock, use, Sales(id), comfy, Floor(id), Cheap(id));
         }
         static double ShortPrice(double years) { return 1.25 + .25 * Math.Max(0, Math.Min(1, (1 - years) / .75)); }
