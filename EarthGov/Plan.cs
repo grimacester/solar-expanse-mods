@@ -87,8 +87,8 @@ namespace EarthGov
             {
                 case City: return 1;
                 case Farm: return 1.14 * Grow(y, ChipGrowth, ChipGrowth);    // 7,500 t of supplies a year is 2.28 farms
-                case Electro:   // 500 t a year, 3,000 by 2060, 5,000 by 2100, then normal growth
-                    return y <= 2060 ? Math.Pow(6, Math.Max(0, y - 2020) / 40) : y <= 2100 ? 6 * Math.Pow(5 / 3.0, (y - 2060) / 40) : 10 * Growth(y) / Growth(2100);
+                case Electro:   // 137 plants in 2020, 300 in 2100, 700 in 2200, then very slow growth
+                    return (y <= 2100 ? 137 * Math.Pow(300 / 137.0, Math.Max(0, y - 2020) / 80) : y <= 2200 ? 300 * Math.Pow(7 / 3.0, (y - 2100) / 100) : 700 * Math.Pow(1.002, y - 2200)) / 137;
                 case Steel: case Glass: case Plastic: case Alloy: return Grow(y, GoodsEarly, Late);
                 case Chips: return Grow(y, ChipsEarly, ChipGrowth);
                 case Refinery:
