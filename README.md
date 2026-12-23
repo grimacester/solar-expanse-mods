@@ -26,6 +26,7 @@ On the Steam Workshop as one item: [Bug Fixes](https://steamcommunity.com/shared
 | **Elevator Load Fix** | Every save load re-sent a space elevator counterweight's whole stock to the planet's low orbit, so free resources piled up around every planet with an elevator. Only the first send, when the elevator is built, happens now. |
 | **Year Tick Fix** | Every save load pushed the next yearly event a full year ahead, so population growth and the yearly autosave only happened if you played a whole game year without reloading. Yearly events now fall on 1 January and monthly ones on the 1st. |
 | **Magnetosphere Layer Fix** | Switching on the Magnetospheres map layer could show nothing until you hovered over a body's magnetic field value. The button now shows and hides the field of every body. |
+| **Drop Ring Fix** | Once an interstellar ship had reached another star, the first ship or cargo you dragged after starting the game opened the bug report window. The game tried to draw a drop ring round the ship there; objects at other stars now get none. |
 | **Contract Station Retarget** | A contract objective "on your space station" stayed tied to the station you built for it; if that station was scrapped or destroyed, the contract could never be finished. The objective moves to another of your stations at the same body (same type first), or goes back to "build a station". |
 
 ### Fixes that ship in several mods
@@ -44,7 +45,7 @@ On the Workshop, each feature mod also carries the fixes above that touch the sa
 | Year Tick Fix | Habitability Rework, Population Readout |
 | Magnetosphere Layer Fix | Realistic Climate, Habitability Rework |
 | Transmitter Fix | Compatibility Patches (with Station Receiver Fix) |
-| Station ID Fix, Station Removal Redirect, Station Solar Fix, Contract Station Retarget | Bug Fixes only |
+| Station ID Fix, Station Removal Redirect, Station Solar Fix, Contract Station Retarget, Drop Ring Fix | Bug Fixes only |
 
 To switch one of the shared fixes off, use its config file, not the game's Mods menu: the menu switches off one copy, and another copy then loads. Set `Enabled = false` under `[General]` (Captured Distance Fix, Elevator Load Fix and Year Tick Fix have their own switches under `[Fix]`).
 

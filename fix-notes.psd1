@@ -15,4 +15,5 @@
   ContractStationRetarget = 'a contract tied to a scrapped or destroyed station moves to another of your stations.'
   YearTickFix             = 'yearly population growth comes every 1 January, even if you reload during the year.'
   MagnetosphereLayerFix   = 'the Magnetospheres map layer shows every body''s magnetic field.'
+  DropRingFix             = 'dragging a ship no longer opens the bug report window after an interstellar ship has reached another star.'
 }
