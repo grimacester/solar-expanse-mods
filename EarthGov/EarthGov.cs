@@ -30,7 +30,7 @@ using ScriptableObjectScripts;
 
 namespace EarthGov
 {
-    [BepInPlugin("com.grimacester.solarexpanse.earthgov", "EarthGov Economy", "1.4.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.earthgov", "EarthGov Economy", "1.4.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -57,7 +57,7 @@ namespace EarthGov
             CoalCap = Config.Bind("Power", "MostCoalPlants", 20, "Earth never runs more coal plants than this.");
             TechDelay = Config.Bind("Power", "ResearchDelayYears", 5, "Years after a company finishes a power upgrade until Earth's plants have it too.");
             ReactorDays = Config.Bind("Power", "ReactorBuildDays", 1200, "Days EarthGov needs to build the reactor once the parts are delivered.");
-            PerRival = Config.Bind("Growth", "MorePerRival", .1, "Extra output and starting stock for each rival company the game plays (0.1 = 10% each).");
+            PerRival = Config.Bind("Growth", "ExtraPerRival", 0.0, "Extra output and starting stock for each rival company the game plays (0.1 = 10% each). In a ten-year test four rivals bought nothing from Earth, so this is off.");
             OceanShare = Config.Bind("Growth", "WaterFromTheOcean", .05, "Share of the water Earth's mines dig up that is drawn from the ocean, which slowly drops. Water released on Earth fills it again. 0 = the ocean stays as it is.");
             KeepYears = Config.Bind("Market", "KeepYears", 5.0, "Earth only sells what it holds above this many years of its own use.");
             RefillYears = Config.Bind("Market", "LastResortYears", 3.0, "Years of use the supplier of last resort delivers when Earth has less than three months left.");

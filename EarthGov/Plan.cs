@@ -87,7 +87,7 @@ namespace EarthGov
             {
                 case City: return 1;
                 case Farm: return 1.14 * Grow(y, ChipGrowth, ChipGrowth);    // 7,500 t of supplies a year is 2.28 farms
-                case Electro: return y <= 2060 ? 1 + 6 * Math.Max(0, y - 2020) / 40 : 7 * Growth(y) / Growth(2060);   // hydrogen becomes the main ship fuel
+                case Electro: return y <= 2060 ? Math.Pow(7, Math.Max(0, y - 2020) / 40) : 7 * Growth(y) / Growth(2060);   // the main ship fuel: slow at first, seven times by 2060
                 case Steel: case Glass: case Plastic: case Alloy: return Grow(y, GoodsEarly, Late);
                 case Chips: return Grow(y, ChipsEarly, ChipGrowth);
                 case Refinery:
@@ -101,8 +101,8 @@ namespace EarthGov
         // Tonnes for sale at the start of a 2020 game, on top of five years of Earth's own use. Later starts get more, as the industry grew.
         internal static readonly Dictionary<string, double> ForSale = new Dictionary<string, double>
         {
-            { P + "volatile", 10000 }, { P + "metal", 50000 }, { P + "silicon", 10000 }, { P + "water", 100000 }, { P + "fuel", 100000 },
-            { P + "hydrogen", 100000 }, { P + "supply", 15000 }, { P + "glass", 20000 }, { P + "uran", 2000 },
+            { P + "volatile", 10000 }, { P + "metal", 50000 }, { P + "silicon", 10000 }, { P + "water", 100000 }, { P + "fuel", 50000 },
+            { P + "hydrogen", 50000 }, { P + "supply", 15000 }, { P + "glass", 20000 }, { P + "uran", 2000 },
         };
         internal double StartScale(string res, double y) { return res == P + "fuel" ? Growth(Refinery, y) : Growth(y); }
 
