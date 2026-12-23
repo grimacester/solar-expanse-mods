@@ -25,6 +25,7 @@ On the Steam Workshop as one item: [Bug Fixes](https://steamcommunity.com/shared
 | **Captured Distance Fix** | An asteroid, comet or dwarf planet pushed into a planet's or moon's orbit kept its old distance to the Sun for solar power after a save load (Salacia captured at Venus produced as if it were still in the Kuiper Belt). Captured small bodies now use their parent's distance. |
 | **Elevator Load Fix** | Every save load re-sent a space elevator counterweight's whole stock to the planet's low orbit, so free resources piled up around every planet with an elevator. Only the first send, when the elevator is built, happens now. |
 | **Year Tick Fix** | Every save load pushed the next yearly event a full year ahead, so population growth and the yearly autosave only happened if you played a whole game year without reloading. Yearly events now fall on 1 January and monthly ones on the 1st. |
+| **Launch Fuel Fix** | Planning a mission from your home body without enough fuel in storage charged you for the missing fuel, but the fuel came from nowhere, even when nobody was selling any. Now it is bought from the fuel for sale there, for the ship and for launchers that burn fuel (rockets, magnetic rails, spin launcher). When too little is for sale: with EarthGov Economy installed the launch is blocked and the tooltip says how much is missing; without it you buy what there is and only the rest appears as before, because the base game's Earth stops selling fuel after some decades. Change that with `WhenTooLittleIsForSale`. |
 | **Magnetosphere Layer Fix** | Switching on the Magnetospheres map layer could show nothing until you hovered over a body's magnetic field value. The button now shows and hides the field of every body. |
 | **Contract Station Retarget** | A contract objective "on your space station" stayed tied to the station you built for it; if that station was scrapped or destroyed, the contract could never be finished. The objective moves to another of your stations at the same body (same type first), or goes back to "build a station". |
 
@@ -44,7 +45,7 @@ On the Workshop, each feature mod also carries the fixes above that touch the sa
 | Year Tick Fix | Habitability Rework, Population Readout |
 | Magnetosphere Layer Fix | Realistic Climate, Habitability Rework |
 | Transmitter Fix | Compatibility Patches (with Station Receiver Fix) |
-| Station ID Fix, Station Removal Redirect, Station Solar Fix, Contract Station Retarget | Bug Fixes only |
+| Station ID Fix, Station Removal Redirect, Station Solar Fix, Contract Station Retarget, Launch Fuel Fix | Bug Fixes only |
 
 To switch one of the shared fixes off, use its config file, not the game's Mods menu: the menu switches off one copy, and another copy then loads. Set `Enabled = false` under `[General]` (Captured Distance Fix, Elevator Load Fix and Year Tick Fix have their own switches under `[Fix]`).
 
