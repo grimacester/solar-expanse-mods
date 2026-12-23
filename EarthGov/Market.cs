@@ -14,12 +14,12 @@ namespace EarthGov
 {
     static class Market
     {
-        // What Earth held at the start of 2020 (stock and open offers), the size of a comfortable stock for goods it uses little of.
+        // A comfortable stock on top of five years of use and sales, in 2020: what Earth has for sale at the start. Grows with the industry.
         static readonly Dictionary<string, double> start = new Dictionary<string, double>
         {
-            { "alloy", 11000 }, { "chips", 1200 }, { "fuel", 1050000 }, { "glass", 40000 }, { "human", 8000000 }, { "hydrogen", 1200000 }, { "metal", 115000 },
-            { "nitrogen", 200000 }, { "noblegas", 1200 }, { "oxygen", 50000000 }, { "plastic", 15000 }, { "raremetal", 1800 }, { "silicon", 1300000 },
-            { "steel", 14000 }, { "supply", 9250000 }, { "uran", 40000 }, { "volatile", 2560000 }, { "water", 15000000 },
+            { "alloy", 11000 }, { "chips", 1200 }, { "human", 8000000 },
+            { "nitrogen", 200000 }, { "noblegas", 1200 }, { "oxygen", 600000 }, { "plastic", 15000 }, { "raremetal", 1800 },
+            { "steel", 14000 },
         };
         static readonly Dictionary<string, double> sales = new Dictionary<string, double>();
         static readonly Random dice = new Random();
@@ -53,6 +53,15 @@ namespace EarthGov
             return null;
         }
 
+        // Storage at the start of a new game. The game's own first offer goes back into storage before it is counted.
+        internal static void SetStock(string id, double want)
+        {
+            var rd = Economy.Res(id); if (rd == null) return;
+            var sell = Find(rd, false); if (sell != null) Cancel(sell);
+            double more = want - Economy.Data.CheckResources(rd);
+            if (more > 0) Economy.Data.AddResources(rd, more); else if (more < 0) Economy.Data.RemoveResource(rd, -more);
+        }
+
         internal static double OnSale(ResourceDefinition rd) { var o = Mom != null ? Find(rd, false) : null; return o == null ? 0 : o.CountLeft; }
 
         static MarketOfferManager.ResourceMarketPriceDataPerObjectPerRD Price(ResourceDefinition rd)
@@ -84,7 +93,8 @@ namespace EarthGov
                 if (age < span) return Cheap(id) ? 1 : 1 + .1 * (1 - age / span);
                 Economy.Forget("last." + s);
             }
-            if (!start.TryGetValue(s, out comfy)) comfy = 5 * Economy.Res(id).StartingSummedPreviousTradesQuantity;
+            if (!start.TryGetValue(s, out comfy) && !Plan.ForSale.TryGetValue(id, out comfy)) comfy = 5 * Economy.Res(id).StartingSummedPreviousTradesQuantity;
+            comfy = comfy * Economy.Plan.Growth(Economy.Year) + 5 * (use + Sales(id));
             return Plan.PriceTarget(stock, use, Sales(id), comfy, Floor(id), Cheap(id));
         }
         static double ShortPrice(double years) { return 1.25 + .25 * Math.Max(0, Math.Min(1, (1 - years) / .75)); }

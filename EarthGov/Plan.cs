@@ -43,10 +43,10 @@ namespace EarthGov
         // factories of 2020 and the good that decides their extra growth
         internal static readonly Dictionary<string, KeyValuePair<int, string>> Factories = new Dictionary<string, KeyValuePair<int, string>>
         {
-            { City, new KeyValuePair<int, string>(27, null) }, { Farm, new KeyValuePair<int, string>(9, null) },
+            { City, new KeyValuePair<int, string>(27, null) }, { Farm, new KeyValuePair<int, string>(2, null) },
             { Steel, new KeyValuePair<int, string>(6, P + "steel") }, { Glass, new KeyValuePair<int, string>(6, P + "glass") },
             { Plastic, new KeyValuePair<int, string>(12, P + "plastic") }, { Alloy, new KeyValuePair<int, string>(2, P + "alloy") },
-            { Chips, new KeyValuePair<int, string>(2, P + "chips") }, { Electro, new KeyValuePair<int, string>(30, P + "hydrogen") },
+            { Chips, new KeyValuePair<int, string>(2, P + "chips") }, { Electro, new KeyValuePair<int, string>(274, P + "hydrogen") },     // 1,000 t of hydrogen a year
             { Refinery, new KeyValuePair<int, string>(286, P + "fuel") },
         };
 
@@ -83,7 +83,9 @@ namespace EarthGov
         {
             switch (building)
             {
-                case City: case Farm: return 1;
+                case City: return 1;
+                case Farm: return 1.14 * Grow(y, ChipGrowth, ChipGrowth);    // 7,500 t of supplies a year is 2.28 farms
+                case Electro: return y <= 2060 ? 1 + 6 * Math.Max(0, y - 2020) / 40 : 7 * Growth(y) / Growth(2060);   // hydrogen becomes the main ship fuel
                 case Glass: case Alloy: return Grow(y, Early, LateStrong);
                 case Chips: return Grow(y, ChipGrowth, ChipGrowth);
                 case Refinery:
@@ -93,8 +95,13 @@ namespace EarthGov
             }
         }
 
-        // Hydrogen takes over from fuel: every refinery that closes after 2100 is rebuilt as an electrolysis plant (same water intake).
-        internal double Converted(double y) { return y <= 2100 ? 0 : Factories[Refinery].Key * (Growth(Refinery, 2100) - Growth(Refinery, y)); }
+        // Tonnes for sale at the start of a 2020 game, on top of five years of Earth's own use. Later starts get more, as the industry grew.
+        internal static readonly Dictionary<string, double> ForSale = new Dictionary<string, double>
+        {
+            { P + "volatile", 10000 }, { P + "metal", 50000 }, { P + "silicon", 10000 }, { P + "water", 100000 }, { P + "fuel", 100000 },
+            { P + "hydrogen", 100000 }, { P + "supply", 15000 }, { P + "glass", 20000 }, { P + "uran", 2000 },
+        };
+        internal double StartScale(string res, double y) { return res == P + "fuel" ? Growth(Refinery, y) : Growth(y); }
 
         static void Add(Dictionary<string, double> d, string k, double v) { double o; d.TryGetValue(k, out o); d[k] = o + v; }
         internal static double Get(Dictionary<string, double> d, string k) { double v; return d.TryGetValue(k, out v) ? v : 0; }
@@ -123,7 +130,6 @@ namespace EarthGov
                 if (!Specs.ContainsKey(f.Key)) continue;
                 double count = f.Value.Key * Growth(f.Key, at.Year);
                 if (f.Value.Value != null) count *= at.Extra(f.Value.Value);
-                if (f.Key == Electro) count += Converted(at.Year);
                 n[f.Key] = f.Key == Refinery ? (int)Math.Round(count) : Math.Max(1, (int)Math.Round(count));
             }
             for (int turn = 0; turn < 30; turn++)
@@ -139,6 +145,7 @@ namespace EarthGov
                     else if (rate > 0)
                     {
                         double goal = m.Value * g * at.Extra(s.Mines) + at.Sales(s.Mines) / 365;
+                        if (m.Key == Water) goal += .15 * Get(used, s.Mines);         // hydrogen's water use climbs fast: keep five years in storage
                         want = Math.Max(0, (int)Math.Ceiling(now + (goal - Get(made, s.Mines) + Get(used, s.Mines)) / rate - 1e-6));
                     }
                     if (want != now) { n[m.Key] = want; same = false; }
@@ -152,10 +159,10 @@ namespace EarthGov
         double Made(string id, bool research) { Spec s; return Specs.TryGetValue(id, out s) ? s.Make * (research ? s.Bonus : 1) : 0; }
 
         // Coal, solar and wind grow together and nuclear at half that rate, just enough for the demand. Research and fusion power
-        // is on top and takes coal's place. A reactor ends coal for good (solar and wind cover what it can't), then spare power ends nuclear.
+        // is on top and takes coal's place. Electrolysis plants run on solar and wind of their own, so hydrogen doesn't add coal. A reactor ends coal for good (solar and wind cover what it can't), then spare power ends nuclear.
         bool Power(Dictionary<string, int> n, double use, Moment at)
         {
-            double need = use * Margin;
+            Spec el; double split = Specs.TryGetValue(Electro, out el) ? el.Use * Get(n, Electro) * Margin : 0, need = use * Margin - split;
             int coal = 0, sun = 0, nuke = 0;
             double pair = Made(Solar, false) + Made(Wind, false);
             for (double m = 1; m < 200; m += .005)
@@ -169,6 +176,8 @@ namespace EarthGov
             coal = at.Fusion > 0 ? 0 : Math.Min(Math.Min(coal, left), at.CoalMax);
             double missing = need - clean - coal * perCoal;
             if (missing > 0 && each > 0) sun += (int)Math.Ceiling(missing / each - 1e-9);
+            if (each > 0) sun += (int)Math.Ceiling(split / each - 1e-9);
+            need += split;
             if (at.Fusion > 0 && coal == 0 && Made(Nuke, true) > 0)
                 nuke = Math.Min(nuke, Math.Max(0, (int)Math.Ceiling((need - sun * each - reactors) / Made(Nuke, true) - 1e-9)));
             bool changed = Get(n, Coal) != coal || Get(n, Solar) != sun || Get(n, Nuke) != nuke || Get(n, Fusion) != at.Fusion;

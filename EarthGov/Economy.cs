@@ -174,6 +174,7 @@ namespace EarthGov
             Count();
             var oxygen = Res(Plan.P + "oxygen");
             if (fresh && oxygen != null) Data.AddResources(oxygen, Math.Max(0, Plugin.OxygenStock.Value - Data.CheckResources(oxygen)));
+            if (fresh) foreach (var g in Plan.ForSale) Market.SetStock(g.Key, Math.Floor(g.Value * Plan.StartScale(g.Key, year) + Plan.Get(UsePerDay, g.Key) * 365 * Plugin.KeepYears.Value));
             var filled = new List<string>();
             foreach (var u in UsePerDay)
             {
@@ -211,7 +212,7 @@ namespace EarthGov
             Lay("silicon", 30e6 - gone("silicon"), .4f);
             Lay("uran", 1e6 - gone("uran"), .05f);
             Lay("fuel", 0, 0);
-            Lay("water", 100e6 - gone("water"), .6f, true);
+            Lay("water", 500e6 - gone("water"), .605f, true);                 // just above the ice caps' 0.6, so mines never touch ice or sea
             double rare = gone("raremetal");
             Lay("raremetal", Plan.RichRare - rare, .1f);
             foreach (var row in Rows("raremetal").Where(x => (x.MiningFactor ?? 0) < .1f).ToList()) Earth.RemoveDeposit(row);
@@ -233,7 +234,7 @@ namespace EarthGov
             var rows = Rows(res);
             // the new deposit lies where the old ones do (silicon on the surface, ores underground); water goes underground, so the sea stays as it is
             if (!keepOthers && rows.Count > 0) states[res] = rows.OrderByDescending(x => x.MiningFactor ?? 0).First().ResourceState;
-            foreach (var r in rows) if ((r.MiningFactor ?? 0) >= quality - .001f && (!keepOthers || r.ResourceState == RowResourcesData.EResourceState.Underground)) Earth.RemoveDeposit(r);
+            foreach (var r in rows) if ((r.MiningFactor ?? 0) >= quality - .01f && (!keepOthers || r.ResourceState == RowResourcesData.EResourceState.Underground)) Earth.RemoveDeposit(r);
             Add(res, amount, quality, keepOthers ? RowResourcesData.EResourceState.Underground : EState(res));
         }
 
