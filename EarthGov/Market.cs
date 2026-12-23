@@ -87,15 +87,22 @@ namespace EarthGov
             string s = Economy.Short(id);
             if (Economy.Recall("short." + s, 0) != 0) return ShortPrice(Economy.Years(id));
             int refill = Economy.Recall("last." + s, 0);
-            if (refill != 0)
-            {
-                double span = Plugin.RefillYears.Value * 365, age = today - refill;
-                if (age < span) return Cheap(id) ? 1 : 1 + .1 * (1 - age / span);
-                Economy.Forget("last." + s);
-            }
             if (!start.TryGetValue(s, out comfy) && !Plan.ForSale.TryGetValue(id, out comfy)) comfy = 5 * Economy.Res(id).StartingSummedPreviousTradesQuantity;
             comfy = comfy * Economy.Plan.StartScale(id, Economy.Year) + 5 * (use + Sales(id));
-            return Plan.PriceTarget(stock, use, Sales(id), comfy, Floor(id), Cheap(id));
+            double byStock = Plan.PriceTarget(stock, use, Sales(id), comfy, Floor(id), Cheap(id));
+            if (refill != 0 && id == Plan.P + "raremetal")
+            {
+                // Earth lives on emergency rare metals until the players have sold it five years' worth: the price stays high that long
+                if (Economy.Years(id) < 5) return Math.Max(1.25, byStock);
+                Economy.Forget("last." + s);
+            }
+            else if (refill != 0)
+            {
+                double span = Plugin.RefillYears.Value * 365, age = today - refill;
+                if (age < span) return Cheap(id) ? 1 : Math.Max(byStock, 1 + .1 * (1 - age / span));
+                Economy.Forget("last." + s);
+            }
+            return byStock;
         }
         static double ShortPrice(double years) { return 1.25 + .25 * Math.Max(0, Math.Min(1, (1 - years) / .75)); }
 
@@ -143,13 +150,13 @@ namespace EarthGov
                     double add = year * Plugin.RefillYears.Value - Economy.Stock(id);
                     Economy.Data.AddResources(rd, add);
                     Economy.Forget("short." + s); Economy.Remember("last." + s, today);
-                    SetPrice(id, Cheap(id) ? 1 : 1.1);
+                    SetPrice(id, Cheap(id) ? 1 : id == Plan.P + "raremetal" ? 1.25 : 1.1);
                     Offers(rd);
                     Plugin.Log.LogInfo(Economy.Now.ToString("yyyy-MM-dd") + " last resort: " + add.ToString("N0") + " t of " + s);
                 }
                 else if (asked && years >= 1)
                 {
-                    Economy.Forget("short." + s); Economy.Forget("last." + s);
+                    Economy.Forget("short." + s); if (id != Plan.P + "raremetal") Economy.Forget("last." + s);
                     SetPrice(id, Target(id, today));
                     Offers(rd);
                     Plugin.Log.LogInfo(Economy.Now.ToString("yyyy-MM-dd") + " shortage of " + s + " is over");

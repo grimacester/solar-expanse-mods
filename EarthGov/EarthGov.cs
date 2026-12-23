@@ -30,12 +30,12 @@ using ScriptableObjectScripts;
 
 namespace EarthGov
 {
-    [BepInPlugin("com.grimacester.solarexpanse.earthgov", "EarthGov Economy", "1.3.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.earthgov", "EarthGov Economy", "1.4.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<bool> AlignSaves, Quest, Alerts;
-        internal static ConfigEntry<double> Early, Late, GoodsEarly, ChipsEarly, ChipGrowth, OceanShare, ExtraMax, KeepYears, RefillYears, PlayerRares, OxygenStock, HalfLife, OfferSize, Funds;
+        internal static ConfigEntry<double> Early, Late, GoodsEarly, ChipsEarly, ChipGrowth, PerRival, OceanShare, ExtraMax, KeepYears, RefillYears, PlayerRares, OxygenStock, HalfLife, OfferSize, Funds;
         internal static ConfigEntry<int> CoalCap, TechDelay, ReactorDays;
         static int warned;
 
@@ -53,10 +53,11 @@ namespace EarthGov
             GoodsEarly = Config.Bind("Growth", "GoodsPerYearUntil2100", .0187, "Yearly growth of alloy, exotic alloy, glass and polymer factories until 2100.");
             ChipsEarly = Config.Bind("Growth", "ElectronicsPerYearUntil2100", .0087, "Yearly growth of electronics factories until 2100.");
             ChipGrowth = Config.Bind("Growth", "Chips", .005, "Yearly growth of electronics factories after 2100, and of farms.");
-            ExtraMax = Config.Bind("Growth", "ExtraWhenPriceIsHigh", .03, "Most extra growth per year for a good whose price is above normal.");
+            ExtraMax = Config.Bind("Growth", "ExtraGrowthAtHighPrice", .05, "Most extra growth per year for a good whose price is above normal.");
             CoalCap = Config.Bind("Power", "MostCoalPlants", 20, "Earth never runs more coal plants than this.");
             TechDelay = Config.Bind("Power", "ResearchDelayYears", 5, "Years after a company finishes a power upgrade until Earth's plants have it too.");
             ReactorDays = Config.Bind("Power", "ReactorBuildDays", 1200, "Days EarthGov needs to build the reactor once the parts are delivered.");
+            PerRival = Config.Bind("Growth", "MorePerRival", .1, "Extra output and starting stock for each rival company the game plays (0.1 = 10% each).");
             OceanShare = Config.Bind("Growth", "WaterFromTheOcean", .05, "Share of the water Earth's mines dig up that is drawn from the ocean, which slowly drops. Water released on Earth fills it again. 0 = the ocean stays as it is.");
             KeepYears = Config.Bind("Market", "KeepYears", 5.0, "Earth only sells what it holds above this many years of its own use.");
             RefillYears = Config.Bind("Market", "LastResortYears", 3.0, "Years of use the supplier of last resort delivers when Earth has less than three months left.");

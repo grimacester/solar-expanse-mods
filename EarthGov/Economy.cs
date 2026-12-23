@@ -112,6 +112,7 @@ namespace EarthGov
                 Year = Year,
                 Extra = r => Recall("x." + Short(r), 1000000) / 1e6,
                 Sales = r => r == Plan.P + "water" ? Market.Sales(r) : 0,
+                Rivals = Rival,
                 Fusion = Have(Plan.Fusion),
                 CoalMax = Recall("coal", int.MaxValue),
             };
@@ -174,7 +175,7 @@ namespace EarthGov
             Count();
             var oxygen = Res(Plan.P + "oxygen");
             if (fresh && oxygen != null) Data.AddResources(oxygen, Math.Max(0, Plugin.OxygenStock.Value - Data.CheckResources(oxygen)));
-            if (fresh) foreach (var g in Plan.ForSale) Market.SetStock(g.Key, Math.Floor(g.Value * Plan.StartScale(g.Key, year) + Plan.Get(UsePerDay, g.Key) * 365 * Plugin.KeepYears.Value));
+            if (fresh) foreach (var g in Plan.ForSale) Market.SetStock(g.Key, Math.Floor(g.Value * Rival * Plan.StartScale(g.Key, year) + Plan.Get(UsePerDay, g.Key) * 365 * Plugin.KeepYears.Value));
             var filled = new List<string>();
             foreach (var u in UsePerDay)
             {
@@ -299,8 +300,9 @@ namespace EarthGov
             Plugin.Log.LogInfo(Now.Year + " review: " + Summary() + " (was: " + before + ")");
         }
 
-        // Faster growth where prices are high, and in chips and alloy when rare metals are cheap and plentiful.
-        // Only where every input is there: at least a year in storage or made on Earth, three years for rare metals.
+        // Faster growth where prices are high, and in electronics and exotic alloys when rare metals are cheap and plentiful.
+        // The price is the only signal: a factory without enough input still gets built, and Earth asks the players for the rest.
+        // Rare metals and fissiles get no extra mines.
         static void Extra()
         {
             var done = new HashSet<string>();
@@ -308,17 +310,26 @@ namespace EarthGov
             {
                 string good = f.Value.Value; Spec s;
                 if (good == null || !done.Add(good) || !Plan.Specs.TryGetValue(f.Key, out s)) continue;
-                bool fed = s.In.Keys.All(i => Years(i) >= (i == Plan.P + "raremetal" ? 3 : 1) || Plan.Get(MadePerDay, i) >= Plan.Get(UsePerDay, i));
                 double more = High(good), rare = Market.Level(Plan.P + "raremetal");
                 if (s.In.ContainsKey(Plan.P + "raremetal") && rare < .95 && Years(Plan.P + "raremetal") >= 5) more = Math.Max(more, Math.Min(1, (1 - rare) / .2));
-                if (fed) Raise(good, more);
+                Raise(good, more);
             }
             foreach (var m in Plan.Mines.Keys)
             {
-                Spec s; if (m == Plan.Rare || !Plan.Specs.TryGetValue(m, out s) || s.Mines == null || Market.Cheap(s.Mines)) continue;
+                Spec s; if (m == Plan.Rare || m == Plan.Uran || !Plan.Specs.TryGetValue(m, out s) || s.Mines == null || Market.Cheap(s.Mines)) continue;
                 if (done.Add(s.Mines)) Raise(s.Mines, High(s.Mines));
             }
         }
+
+        // Rival companies the game is really playing. The idle ones it always lists don't count.
+        static int Rivals()
+        {
+            int n = 0;
+            foreach (var c in MonoBehaviourSingleton<GameManager>.Instance.Companies) if (c != null && c != Gov && !c.IsPlayer && Playing(c)) n++;
+            return n;
+        }
+        static bool Playing(Company c) { try { return c.IsAIEnabled(); } catch (NullReferenceException) { return false; } }     // no AI at all
+        static double Rival { get { return 1 + Rivals() * Math.Max(0, Plugin.PerRival.Value); } }
         static double High(string good) { return Math.Max(0, Math.Min(1, (Market.Level(good) - 1.02) / .48)); }
         static void Raise(string good, double share)
         {
@@ -415,7 +426,7 @@ namespace EarthGov
         {
             var parts = new List<string>();
             foreach (var f in Data.ListFacility) if (f != null && f.facilityDescriptor != null && f.Quantity > 0) parts.Add(f.facilityDescriptor.ID.Replace("build_", "") + " " + f.Quantity);
-            return string.Join(", ", parts.ToArray()) + "; power " + powerMade.ToString("N0") + " of " + powerUse.ToString("N0") + " used; ocean " + (Earth.ListRowResourcesData.Where(x => x != null && x.ResourcesType != null && x.ResourcesType.ID == Plan.P + "water" && x.ResourceState == RowResourcesData.EResourceState.Liquid).Sum(x => x.Value) / 1e6).ToString("0.00") + " Mt; t/day made/used: "
+            return string.Join(", ", parts.ToArray()) + "; power " + powerMade.ToString("N0") + " of " + powerUse.ToString("N0") + " used; rivals " + Rivals() + "; ocean " + (Earth.ListRowResourcesData.Where(x => x != null && x.ResourcesType != null && x.ResourcesType.ID == Plan.P + "water" && x.ResourceState == RowResourcesData.EResourceState.Liquid).Sum(x => x.Value) / 1e6).ToString("0.00") + " Mt; t/day made/used: "
                 + string.Join(", ", MadePerDay.Keys.Union(UsePerDay.Keys).OrderBy(x => x).Select(x => Short(x) + " " + Plan.Get(MadePerDay, x).ToString("0.##") + "/" + Plan.Get(UsePerDay, x).ToString("0.##")).ToArray());
         }
     }

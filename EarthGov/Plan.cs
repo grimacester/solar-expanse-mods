@@ -25,6 +25,7 @@ namespace EarthGov
         public double Year;
         public Func<string, double> Extra = r => 1;                          // growth on top of the baseline, by good
         public Func<string, double> Sales = r => 0;                          // t/year sold lately, for goods Earth always covers
+        public double Rivals = 1;                                            // more of everything for sale when rival companies buy too
         public int Fusion;                                                   // reactors online
         public int CoalMax = int.MaxValue;                                   // retired coal plants never come back
     }
@@ -126,12 +127,19 @@ namespace EarthGov
         internal Dictionary<string, int> Layout(Moment at, Dictionary<string, double> quality)
         {
             var n = new Dictionary<string, int>();
-            double g = Growth(at.Year);
+            double g = Growth(at.Year), unfed = 0;
             foreach (var f in Factories)
             {
                 if (!Specs.ContainsKey(f.Key)) continue;
                 double count = f.Value.Key * Growth(f.Key, at.Year);
-                if (f.Value.Value != null) count *= at.Extra(f.Value.Value);
+                if (f.Key != City) count *= at.Rivals;
+                if (f.Value.Value != null)
+                {
+                    // Fissiles for extra exotic alloy factories have to come from the players: Earth opens no mines for them.
+                    double extra = at.Extra(f.Value.Value), i;
+                    if (extra > 1 && Specs[f.Key].In.TryGetValue(P + "uran", out i)) unfed += i * (Math.Round(count * extra) - Math.Round(count));
+                    count *= extra;
+                }
                 n[f.Key] = f.Key == Refinery ? (int)Math.Round(count) : Math.Max(1, (int)Math.Round(count));
             }
             for (int turn = 0; turn < 30; turn++)
@@ -146,7 +154,7 @@ namespace EarthGov
                     if (m.Key == Rare) want = RareMines;
                     else if (rate > 0)
                     {
-                        double goal = m.Value * g * at.Extra(s.Mines) + at.Sales(s.Mines) / 365;
+                        double goal = m.Value * g * at.Rivals * at.Extra(s.Mines) + at.Sales(s.Mines) / 365 - (m.Key == Uran ? unfed : 0);
                         if (m.Key == Water) goal += .15 * Get(used, s.Mines);         // hydrogen's water use climbs fast: keep five years in storage
                         want = Math.Max(0, (int)Math.Ceiling(now + (goal - Get(made, s.Mines) + Get(used, s.Mines)) / rate - 1e-6));
                     }
