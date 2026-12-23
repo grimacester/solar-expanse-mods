@@ -63,7 +63,7 @@ namespace EarthGov
             }
             Plan = new Plan(specs)
             {
-                Early = Plugin.Early.Value, Late = Plugin.Late.Value, GoodsEarly = Plugin.GoodsEarly.Value, ChipsEarly = Plugin.ChipsEarly.Value, ChipGrowth = Plugin.ChipGrowth.Value, GoodsLate = Plugin.GoodsLate.Value, AlloysLate = Plugin.AlloysLate.Value, CoalCap = Plugin.CoalCap.Value
+                Early = Plugin.Early.Value, Late = Plugin.Late.Value, Alloys = Plugin.Alloys.Value, Goods = Plugin.Goods.Value, Electronics = Plugin.Electronics.Value, Farms = Plugin.Farms.Value, CoalCap = Plugin.CoalCap.Value
             };
             Market.Load();
             bool first = Recall("aligned", 0) == 0;
@@ -269,7 +269,18 @@ namespace EarthGov
             }
             UsePerDay.Clear(); MadePerDay.Clear();
             Plan.Totals(n, Quality(), MadePerDay, UsePerDay, out powerUse, out powerMade);
+            // A reactor being built already needs its fuel kept.
+            Spec next;
+            if (Recall("reactor", -1) > 0 && Have(Plan.Fusion) == 0 && Plan.Specs.TryGetValue(Plan.Fusion, out next))
+                foreach (var e in next.In) UsePerDay[e.Key] = Plan.Get(UsePerDay, e.Key) + e.Value;
             counted = Today;
+        }
+        // The reactor has fuel in storage, not just on paper.
+        static bool Fuelled()
+        {
+            Spec s; if (!Plan.Specs.TryGetValue(Plan.Fusion, out s)) return false;
+            foreach (var e in s.In) { var rd = Res(e.Key); if (rd != null && e.Key != Plan.P + "energy" && Data.CheckResources(rd) <= 0) return false; }
+            return true;
         }
         static double powerUse, powerMade;
 
@@ -306,7 +317,8 @@ namespace EarthGov
             Plugin.Log.LogInfo(Now.Year + " review: " + Summary() + " (was: " + before + ")");
         }
 
-        // Faster growth where prices are high, and in electronics and exotic alloys when rare metals are cheap and plentiful.
+        // Faster growth where prices are high, and in electronics and exotic alloys when rare metals are cheap and plentiful and the
+        // good itself isn't cheap.
         // The price is the only signal: a factory without enough input still gets built, and Earth asks the players for the rest.
         // Rare metals and fissiles get no extra mines.
         static void Extra()
@@ -317,7 +329,7 @@ namespace EarthGov
                 string good = f.Value.Value; Spec s;
                 if (good == null || !done.Add(good) || !Plan.Specs.TryGetValue(f.Key, out s)) continue;
                 double more = High(good), rare = Market.Level(Plan.P + "raremetal");
-                if (s.In.ContainsKey(Plan.P + "raremetal") && rare < .95 && Years(Plan.P + "raremetal") >= 5) more = Math.Max(more, Math.Min(1, (1 - rare) / .2));
+                if (s.In.ContainsKey(Plan.P + "raremetal") && rare < .95 && Years(Plan.P + "raremetal") >= 5 && Market.Level(good) >= .98) more = Math.Max(more, Math.Min(1, (1 - rare) / .2));
                 Raise(good, more);
             }
             foreach (var m in Plan.Mines.Keys)
@@ -430,6 +442,7 @@ namespace EarthGov
             bool fusion = Have(Plan.Fusion) > 0;
             string id = coal > Plan.Get(goal, Plan.Coal) ? Plan.Coal : fusion && coal == 0 && nuke > Plan.Get(goal, Plan.Nuke) ? Plan.Nuke : null;
             if (id == null || today - last < (id == Plan.Coal ? 90 : 365)) return;
+            if (fusion && !Fuelled()) return;                                 // no plant closes while the reactor stands still
             var s = Plan.Specs[id];
             if (powerMade - s.Make * s.Bonus < powerUse) return;
             Set(id, Have(id) - 1);

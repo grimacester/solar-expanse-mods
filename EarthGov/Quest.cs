@@ -135,6 +135,7 @@ namespace EarthGov
                 if (parts[i].Key == "hel3") Economy.Data.AddResources(rd, parts[i].Value);       // the first five years of fuel; the rest is built in
             }
             Economy.Remember("reactor", Economy.Today);
+            Economy.Count();
             Plugin.Log.LogInfo(Economy.Now.ToString("yyyy-MM-dd") + " Fusion for Earth delivered, reactor started");
             foreach (var g in goals.ToList()) if (!g.IsComplete) g.MarkAsComplete();
         }

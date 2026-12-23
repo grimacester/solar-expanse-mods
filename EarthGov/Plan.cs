@@ -70,7 +70,7 @@ namespace EarthGov
         };
 
         internal readonly Dictionary<string, Spec> Specs;
-        internal double Early = .015, Late = .01, GoodsEarly = .0187, ChipsEarly = .0087, GoodsLate = .006, AlloysLate = .005, ChipGrowth = .0015, Margin = 1.05;
+        internal double Early = .015, Late = .01, Alloys = .0092, Goods = .0099, Electronics = .0038, Farms = .002, Margin = 1.05;
         internal int CoalCap = 20;
 
         internal Plan(Dictionary<string, Spec> specs) { Specs = specs; }
@@ -89,12 +89,12 @@ namespace EarthGov
             switch (building)
             {
                 case City: return 1;
-                case Farm: return 1.14 * Grow(y, ChipGrowth, ChipGrowth);    // 7,500 t of supplies a year is 2.28 farms
+                case Farm: return Grow(y, Farms, Farms);
                 case Electro:   // 137 plants in 2020, 300 in 2100, 700 in 2200, then very slow growth
                     return (y <= 2100 ? 137 * Math.Pow(300 / 137.0, Math.Max(0, y - 2020) / 80) : y <= 2200 ? 300 * Math.Pow(7 / 3.0, (y - 2100) / 100) : 700 * Math.Pow(1.002, y - 2200)) / 137;
-                case Steel: return Grow(y, GoodsEarly, AlloysLate);
-                case Glass: case Plastic: case Alloy: return Grow(y, GoodsEarly, GoodsLate);
-                case Chips: return Grow(y, ChipsEarly, ChipGrowth);
+                case Steel: return Grow(y, Alloys, Alloys);           // factories grow at one steady rate, so players outgrow Earth
+                case Glass: case Plastic: case Alloy: return Grow(y, Goods, Goods);
+                case Chips: return Grow(y, Electronics, Electronics);
                 case Refinery:
                     if (y <= 2050) return Grow(y, Early, Late);
                     double full = Grow(2050, Early, Late), rest = 39.0 / 143;           // from 2200 a trickle: 39 refineries, 1,000 t a year

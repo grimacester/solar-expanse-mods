@@ -23,6 +23,8 @@
   HabitabilityRework = 'HabitabilityRework', 'YearTickFix', 'MagnetosphereLayerFix'              # yearly growth, magnetic fields (shields); plus its Teddit data
   PopulationReadout = 'PopulationReadout', 'YearTickFix'                                             # yearly growth
 
+  EarthGov          = 'EarthGov', 'LaunchFuelFix'                                                    # LaunchFuelFix ships only here: players count on fuel from nowhere
+
   KeepDiscovering = 'KeepDiscovering'
   NoQueuePopup    = 'NoQueuePopup'
   EnterConfirms   = 'EnterConfirms'

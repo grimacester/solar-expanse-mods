@@ -120,6 +120,14 @@ namespace EarthGov
                     if (sales[k] < .5) { sales.Remove(k); Economy.Forget(key); } else Economy.Remember(key, (int)Math.Min(2e9, sales[k] * 100));
                 }
             }
+            // Goods on offer can't be used. When a factory or reactor is about to run dry, the offer goes back into storage first.
+            foreach (var u in Economy.UsePerDay.ToList())
+            {
+                var rd = Economy.Res(u.Key);
+                if (rd == null || u.Value <= 0 || u.Key == Plan.P + "energy" || Economy.Data.CheckResources(rd) >= u.Value * 30 || Find(rd, false) == null) continue;
+                Offers(rd);
+                Plugin.Log.LogInfo(Economy.Now.ToString("yyyy-MM-dd") + " took " + Economy.Short(u.Key) + " off the market for Earth's own use: " + Economy.Data.CheckResources(rd).ToString("N0") + " t in storage");
+            }
             Shortages(today);
             double step = 1 - Math.Pow(.5, days / 365.0 / Math.Max(.01, Plugin.HalfLife.Value));
             foreach (var rd in Goods)
