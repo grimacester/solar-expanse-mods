@@ -63,7 +63,7 @@ namespace EarthGov
             }
             Plan = new Plan(specs)
             {
-                Early = Plugin.Early.Value, Late = Plugin.Late.Value, GoodsEarly = Plugin.GoodsEarly.Value, ChipsEarly = Plugin.ChipsEarly.Value, ChipGrowth = Plugin.ChipGrowth.Value, CoalCap = Plugin.CoalCap.Value
+                Early = Plugin.Early.Value, Late = Plugin.Late.Value, GoodsEarly = Plugin.GoodsEarly.Value, ChipsEarly = Plugin.ChipsEarly.Value, ChipGrowth = Plugin.ChipGrowth.Value, GoodsLate = Plugin.GoodsLate.Value, AlloysLate = Plugin.AlloysLate.Value, CoalCap = Plugin.CoalCap.Value
             };
             Market.Load();
             bool first = Recall("aligned", 0) == 0;
@@ -377,9 +377,22 @@ namespace EarthGov
         static void Reactor(int today)
         {
             int start = Recall("reactor", int.MinValue);
-            if (start == int.MinValue || start == -1 || today - start < Plugin.ReactorDays.Value) return;
-            Set(Plan.Fusion, Have(Plan.Fusion) + 1);
-            if (Have(Plan.Fusion) == 0) return;
+            if (start == int.MinValue || start == -1) return;
+            if (Have(Plan.Fusion) == 0)
+            {
+                // A real building site on Earth, so the player can watch it. EarthGov keeps the pace, whatever equipment it has.
+                var site = Data.ListFacility.FirstOrDefault(f => f != null && f.facilityDescriptor != null && f.facilityDescriptor.ID == Plan.Fusion && f.BuildProgress < 1);
+                double done = (today - start) / (double)Math.Max(1, Plugin.ReactorDays.Value);
+                if (site == null && done < 1)
+                {
+                    site = Data.AddFacility(kinds[Plan.Fusion], false, 1, false, null);
+                    Plugin.Notice(Earth, "EarthGov has started building Earth's first fusion reactor. It should be running in " + Now.AddDays(Plugin.ReactorDays.Value - (today - start)).ToString("MMMM yyyy") + ".");
+                    Plugin.Log.LogInfo(Now.ToString("yyyy-MM-dd") + " reactor site " + (site != null ? "placed" : "could not be placed"));
+                }
+                if (done < 1) { if (site != null) site.BuildProgress = (float)Math.Min(.999, done); return; }
+                if (site != null) site.Build(); else Set(Plan.Fusion, 1);
+                if (Have(Plan.Fusion) == 0) return;
+            }
             Remember("reactor", -1);
             goal = Plan.Layout(Moment(), Quality());
             foreach (var id in new[] { Plan.Solar, Plan.Wind }) if (goal[id] > Have(id)) Set(id, goal[id]);

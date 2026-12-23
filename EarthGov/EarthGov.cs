@@ -30,12 +30,12 @@ using ScriptableObjectScripts;
 
 namespace EarthGov
 {
-    [BepInPlugin("com.grimacester.solarexpanse.earthgov", "EarthGov Economy", "1.4.5")]
+    [BepInPlugin("com.grimacester.solarexpanse.earthgov", "EarthGov Economy", "1.5.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<bool> TradePower, AlignSaves, Quest, Alerts;
-        internal static ConfigEntry<double> Early, Late, GoodsEarly, ChipsEarly, ChipGrowth, PerRival, OceanShare, ExtraMax, KeepYears, RefillYears, PlayerRares, OxygenStock, HalfLife, OfferSize, Funds;
+        internal static ConfigEntry<double> Early, Late, GoodsEarly, ChipsEarly, ChipGrowth, GoodsLate, AlloysLate, PerRival, OceanShare, ExtraMax, KeepYears, RefillYears, PlayerRares, OxygenStock, HalfLife, OfferSize, Funds;
         internal static ConfigEntry<int> CoalCap, TechDelay, ReactorDays;
         static int warned;
 
@@ -52,7 +52,9 @@ namespace EarthGov
             Late = Config.Bind("Growth", "PerYearAfter2100", .01, "Yearly growth after 2100.");
             GoodsEarly = Config.Bind("Growth", "GoodsPerYearUntil2100", .0187, "Yearly growth of alloy, exotic alloy, glass and polymer factories until 2100.");
             ChipsEarly = Config.Bind("Growth", "ElectronicsPerYearUntil2100", .0087, "Yearly growth of electronics factories until 2100.");
-            ChipGrowth = Config.Bind("Growth", "Chips", .005, "Yearly growth of electronics factories after 2100, and of farms.");
+            GoodsLate = Config.Bind("Growth", "GoodsPerYearAfter2100", .006, "Yearly growth of exotic alloy, glass and polymer factories after 2100.");
+            AlloysLate = Config.Bind("Growth", "AlloysPerYearAfter2100", .005, "Yearly growth of alloy smelters after 2100.");
+            ChipGrowth = Config.Bind("Growth", "ElectronicsAndFarms", .0015, "Yearly growth of electronics factories after 2100, and of farms.");
             ExtraMax = Config.Bind("Growth", "ExtraGrowthAtHighPrice", .05, "Most extra growth per year for a good whose price is above normal.");
             CoalCap = Config.Bind("Power", "MostCoalPlants", 20, "Earth never runs more coal plants than this.");
             TechDelay = Config.Bind("Power", "ResearchDelayYears", 5, "Years after a company finishes a power upgrade until Earth's plants have it too.");

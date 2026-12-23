@@ -94,7 +94,7 @@ namespace EarthGov
             if (def == null || !Plugin.Quest.Value) return;
             var cm = MonoBehaviourSingleton<ContractManager>.Instance; var me = MonoBehaviourSingleton<GameManager>.Instance.Player;
             if (cm == null || me == null || GameManager.SandboxMode) return;
-            Contract c;
+            Contract c; bool fresh = false;
             cm.ContractsInstances.TryGetValue(def, out c);
             var state = c != null ? c.ContractStateForCompany(me) : ContractManager.EContractState.Available;
             if (state == ContractManager.EContractState.Available)
@@ -103,7 +103,10 @@ namespace EarthGov
                 if (fusion == null || fusion.ContractStateForCompany(me) != ContractManager.EContractState.Completed) return;
                 Plugin.Log.LogInfo("Fusion for Earth unlocked");
                 cm.UpdateUnlock(me, Id);
-                return;
+                cm.ContractsInstances.TryGetValue(def, out c);
+                fresh = true;
+                if (c == null || c.ContractStateForCompany(me) != ContractManager.EContractState.Active) return;
+                state = ContractManager.EContractState.Active;
             }
             if (state != ContractManager.EContractState.Active) return;
             var goals = c.PerCompanyContractData[me].ObjectivesDataList;
@@ -119,7 +122,7 @@ namespace EarthGov
                 seen[i] = have; goals[i].howMuchCurrent = have;
                 try { var told = progress.GetValue(goals[i]) as Action<CompanyObjectiveData>; if (told != null) told(goals[i]); } catch (Exception e) { Plugin.Warn("contract progress", e); }
             }
-            if (!all) return;
+            if (!all || fresh) return;            // the day it appears it only shows what is there
             for (int i = 0; i < parts.Length; i++)
             {
                 var rd = Economy.Res(Plan.P + parts[i].Key); double left = parts[i].Value;

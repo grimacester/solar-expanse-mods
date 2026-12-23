@@ -55,8 +55,11 @@ namespace EarthGov
         // mines, and the surplus per day Earth offers to space in 2020
         internal static readonly Dictionary<string, double> Mines = new Dictionary<string, double>
         {
-            { Water, 5 }, { Metal, 9.25 }, { Silicon, 5.3 }, { Carbon, 5 }, { Uran, .25 }, { Nitrogen, .5 }, { Noble, .04 }, { Rare, 0 },
+            { Water, 5 }, { Metal, 9.25 }, { Silicon, 5.3 }, { Carbon, 5 }, { Uran, .25 }, { Nitrogen, 0 }, { Noble, .04 }, { Rare, 0 },
         };
+        // the surplus grows with the industry up to this much per day; nitrogen is never sold, so Earth only makes what it uses
+        static readonly Dictionary<string, double> Most = new Dictionary<string, double> { { Water, 20 }, { Metal, 10 }, { Silicon, 10 }, { Carbon, 20 } };
+        double Surplus(string mine, double y) { double v = Mines[mine] * Growth(y), most; return Most.TryGetValue(mine, out most) ? Math.Min(most, v) : v; }
         internal const int RareMines = 6;
 
         // deposit quality in 2020, by resource; nitrogen and noble gas come from the air and are read from the game
@@ -67,7 +70,7 @@ namespace EarthGov
         };
 
         internal readonly Dictionary<string, Spec> Specs;
-        internal double Early = .015, Late = .01, GoodsEarly = .0187, ChipsEarly = .0087, ChipGrowth = .005, Margin = 1.05;
+        internal double Early = .015, Late = .01, GoodsEarly = .0187, ChipsEarly = .0087, GoodsLate = .006, AlloysLate = .005, ChipGrowth = .0015, Margin = 1.05;
         internal int CoalCap = 20;
 
         internal Plan(Dictionary<string, Spec> specs) { Specs = specs; }
@@ -89,7 +92,8 @@ namespace EarthGov
                 case Farm: return 1.14 * Grow(y, ChipGrowth, ChipGrowth);    // 7,500 t of supplies a year is 2.28 farms
                 case Electro:   // 137 plants in 2020, 300 in 2100, 700 in 2200, then very slow growth
                     return (y <= 2100 ? 137 * Math.Pow(300 / 137.0, Math.Max(0, y - 2020) / 80) : y <= 2200 ? 300 * Math.Pow(7 / 3.0, (y - 2100) / 100) : 700 * Math.Pow(1.002, y - 2200)) / 137;
-                case Steel: case Glass: case Plastic: case Alloy: return Grow(y, GoodsEarly, Late);
+                case Steel: return Grow(y, GoodsEarly, AlloysLate);
+                case Glass: case Plastic: case Alloy: return Grow(y, GoodsEarly, GoodsLate);
                 case Chips: return Grow(y, ChipsEarly, ChipGrowth);
                 case Refinery:
                     if (y <= 2050) return Grow(y, Early, Late);
@@ -105,7 +109,14 @@ namespace EarthGov
             { P + "volatile", 10000 }, { P + "metal", 50000 }, { P + "silicon", 10000 }, { P + "water", 100000 }, { P + "fuel", 50000 },
             { P + "hydrogen", 50000 }, { P + "supply", 15000 }, { P + "glass", 20000 }, { P + "uran", 2000 },
         };
-        internal double StartScale(string res, double y) { return res == P + "fuel" ? Growth(Refinery, y) : res == P + "hydrogen" ? Growth(Electro, y) : Growth(y); }
+        // How much bigger Earth's trade in a good is than in 2020: its factories, or its mines' surplus.
+        internal double StartScale(string res, double y)
+        {
+            if (res == P + "supply") return Growth(Farm, y) / Growth(Farm, 2020);
+            foreach (var f in Factories) if (f.Value.Value == res) return Growth(f.Key, y);
+            foreach (var m in Most) { Spec s; if (Specs.TryGetValue(m.Key, out s) && s.Mines == res) return Surplus(m.Key, y) / Surplus(m.Key, 2020); }
+            return Growth(y);
+        }
 
         static void Add(Dictionary<string, double> d, string k, double v) { double o; d.TryGetValue(k, out o); d[k] = o + v; }
         internal static double Get(Dictionary<string, double> d, string k) { double v; return d.TryGetValue(k, out v) ? v : 0; }
@@ -128,7 +139,7 @@ namespace EarthGov
         internal Dictionary<string, int> Layout(Moment at, Dictionary<string, double> quality)
         {
             var n = new Dictionary<string, int>();
-            double g = Growth(at.Year), unfed = 0;
+            double unfed = 0;
             foreach (var f in Factories)
             {
                 if (!Specs.ContainsKey(f.Key)) continue;
@@ -155,8 +166,9 @@ namespace EarthGov
                     if (m.Key == Rare) want = RareMines;
                     else if (rate > 0)
                     {
-                        double goal = m.Value * g * at.Rivals * at.Extra(s.Mines) + at.Sales(s.Mines) / 365 - (m.Key == Uran ? unfed : 0);
-                        if (m.Key == Water) goal += .15 * Get(used, s.Mines);         // hydrogen's water use climbs fast: keep five years in storage
+                        double spare = Surplus(m.Key, at.Year);
+                        if (m.Key == Water) spare = Math.Min(Most[Water], spare + .15 * Get(used, s.Mines));         // keep five years of a growing use in storage
+                        double goal = spare * at.Rivals * at.Extra(s.Mines) + at.Sales(s.Mines) / 365 - (m.Key == Uran ? unfed : 0);
                         want = Math.Max(0, (int)Math.Ceiling(now + (goal - Get(made, s.Mines) + Get(used, s.Mines)) / rate - 1e-6));
                     }
                     if (want != now) { n[m.Key] = want; same = false; }
