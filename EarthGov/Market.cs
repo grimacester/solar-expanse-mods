@@ -174,6 +174,8 @@ namespace EarthGov
             double price = Mom.GetMarketClearingPrice(rd, Economy.Earth), normal = rd.MarketClearingPriceBase, use = Plan.Get(Economy.UsePerDay, id) * 365;
             double size = Math.Max(100, rd.StartingSummedPreviousTradesQuantity * Plugin.OfferSize.Value) * (id == Plan.P + "human" ? 1 : Economy.Plan.Growth(Economy.Year));
 
+            if (id == Plan.P + "fuel" || id == Plan.P + "hydrogen") size = Math.Max(size, 25000);     // one offer fills the biggest launch: Launch Fuel Fix buys from it
+
             var sell = Find(rd, false);
             double spare = NeverSold(id) ? 0 : Economy.Stock(id) - use * Plugin.KeepYears.Value;
             bool keep = sell != null && sell.CountLeft <= spare && (sell.CountLeft >= size * .4 || sell.CountLeft >= spare * .9) && Near(sell.PricePerUnit, price);
