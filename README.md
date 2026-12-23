@@ -27,6 +27,7 @@ On the Steam Workshop as one item: [Bug Fixes](https://steamcommunity.com/shared
 | **Year Tick Fix** | Every save load pushed the next yearly event a full year ahead, so population growth and the yearly autosave only happened if you played a whole game year without reloading. Yearly events now fall on 1 January and monthly ones on the 1st. |
 | **Magnetosphere Layer Fix** | Switching on the Magnetospheres map layer could show nothing until you hovered over a body's magnetic field value. The button now shows and hides the field of every body. |
 | **Drop Ring Fix** | Once an interstellar ship had reached another star, the first ship or cargo you dragged after starting the game opened the bug report window. The game tried to draw a drop ring round the ship there; objects at other stars now get none. |
+| **Load Climate Fix** | Loading a save ran about 15 months of rain, freezing and evaporation on every body at once, with no game time passing, so a body that was warming up or cooling down came back with another climate (Europa: saved at 18 °C, loaded at -53 °C). Air, water and ice now stay as saved. |
 | **Contract Station Retarget** | A contract objective "on your space station" stayed tied to the station you built for it; if that station was scrapped or destroyed, the contract could never be finished. The objective moves to another of your stations at the same body (same type first), or goes back to "build a station". |
 
 ### Fixes that ship in several mods
@@ -44,6 +45,7 @@ On the Workshop, each feature mod also carries the fixes above that touch the sa
 | Delta-V Guard | Balanced Transfer, Far Transfer Window, Planner Auto Select, Captured Moons |
 | Year Tick Fix | Habitability Rework, Population Readout |
 | Magnetosphere Layer Fix | Realistic Climate, Habitability Rework |
+| Load Climate Fix | Realistic Climate |
 | Transmitter Fix | Compatibility Patches (with Station Receiver Fix) |
 | Station ID Fix, Station Removal Redirect, Station Solar Fix, Contract Station Retarget, Drop Ring Fix | Bug Fixes only |
 

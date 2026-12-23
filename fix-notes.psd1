@@ -16,4 +16,5 @@
   YearTickFix             = 'yearly population growth comes every 1 January, even if you reload during the year.'
   MagnetosphereLayerFix   = 'the Magnetospheres map layer shows every body''s magnetic field.'
   DropRingFix             = 'dragging a ship no longer opens the bug report window after an interstellar ship has reached another star.'
+  LoadClimateFix          = 'loading a save no longer changes the climate: the game ran 15 months of rain, freezing and evaporation on every load.'
 }
