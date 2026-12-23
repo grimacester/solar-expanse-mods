@@ -63,7 +63,7 @@ namespace EarthGov
             }
             Plan = new Plan(specs)
             {
-                Early = Plugin.Early.Value, Late = Plugin.Late.Value, LateStrong = Plugin.LateStrong.Value, ChipGrowth = Plugin.ChipGrowth.Value, CoalCap = Plugin.CoalCap.Value
+                Early = Plugin.Early.Value, Late = Plugin.Late.Value, GoodsEarly = Plugin.GoodsEarly.Value, ChipsEarly = Plugin.ChipsEarly.Value, ChipGrowth = Plugin.ChipGrowth.Value, CoalCap = Plugin.CoalCap.Value
             };
             Market.Load();
             bool first = Recall("aligned", 0) == 0;
@@ -275,6 +275,7 @@ namespace EarthGov
             else if (today - counted >= 30 || today < counted) Count();
             Reactor(today);
             Retire(today);
+            Ocean(today);
             Market.Day(today);
             EarthQuest.Day();
         }
@@ -375,6 +376,22 @@ namespace EarthGov
             Plugin.Log.LogInfo("reactor online: " + Summary());
         }
 
+        // Groundwater is refilled from the ocean: once a month a share of what the mines dug up moves from the sea to the deposit.
+        static void Ocean(int today)
+        {
+            int last = Recall("sea", 0);
+            if (last == 0 || today < last) { Remember("sea", today); return; }
+            if (today - last < 30) return;
+            Remember("sea", today);
+            var water = Earth.ListRowResourcesData.Where(x => x != null && x.ResourcesType != null && x.ResourcesType.ID == Plan.P + "water").ToList();
+            var sea = water.Where(x => x.ResourceState == RowResourcesData.EResourceState.Liquid).OrderByDescending(x => x.Value).FirstOrDefault();
+            var ground = water.Where(x => x.ResourceState == RowResourcesData.EResourceState.Underground).OrderByDescending(x => x.Value).FirstOrDefault();
+            if (sea == null || ground == null) return;
+            double t = Math.Min(sea.Value * .01, Plan.Get(MadePerDay, Plan.P + "water") * (today - last) * Math.Max(0, Math.Min(1, Plugin.OceanShare.Value)));
+            if (t <= 0) return;
+            sea.Value -= t; ground.Value += t;
+        }
+
         // Surplus power closes one coal plant every three months; after the last one, a reactor closes nuclear plants, one a year.
         static void Retire(int today)
         {
@@ -398,7 +415,7 @@ namespace EarthGov
         {
             var parts = new List<string>();
             foreach (var f in Data.ListFacility) if (f != null && f.facilityDescriptor != null && f.Quantity > 0) parts.Add(f.facilityDescriptor.ID.Replace("build_", "") + " " + f.Quantity);
-            return string.Join(", ", parts.ToArray()) + "; power " + powerMade.ToString("N0") + " of " + powerUse.ToString("N0") + " used; t/day made/used: "
+            return string.Join(", ", parts.ToArray()) + "; power " + powerMade.ToString("N0") + " of " + powerUse.ToString("N0") + " used; ocean " + (Earth.ListRowResourcesData.Where(x => x != null && x.ResourcesType != null && x.ResourcesType.ID == Plan.P + "water" && x.ResourceState == RowResourcesData.EResourceState.Liquid).Sum(x => x.Value) / 1e6).ToString("0.00") + " Mt; t/day made/used: "
                 + string.Join(", ", MadePerDay.Keys.Union(UsePerDay.Keys).OrderBy(x => x).Select(x => Short(x) + " " + Plan.Get(MadePerDay, x).ToString("0.##") + "/" + Plan.Get(UsePerDay, x).ToString("0.##")).ToArray());
         }
     }

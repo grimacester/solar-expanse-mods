@@ -40,13 +40,14 @@ namespace EarthGov
 
         internal const string P = "id_resource_";
 
+        // The game's "Alloys" are id_resource_steel here, its "Exotic Alloys" are id_resource_alloy.
         // factories of 2020 and the good that decides their extra growth
         internal static readonly Dictionary<string, KeyValuePair<int, string>> Factories = new Dictionary<string, KeyValuePair<int, string>>
         {
             { City, new KeyValuePair<int, string>(27, null) }, { Farm, new KeyValuePair<int, string>(2, null) },
-            { Steel, new KeyValuePair<int, string>(6, P + "steel") }, { Glass, new KeyValuePair<int, string>(6, P + "glass") },
-            { Plastic, new KeyValuePair<int, string>(12, P + "plastic") }, { Alloy, new KeyValuePair<int, string>(2, P + "alloy") },
-            { Chips, new KeyValuePair<int, string>(2, P + "chips") }, { Electro, new KeyValuePair<int, string>(274, P + "hydrogen") },     // 1,000 t of hydrogen a year
+            { Steel, new KeyValuePair<int, string>(9, P + "steel") }, { Glass, new KeyValuePair<int, string>(9, P + "glass") },
+            { Plastic, new KeyValuePair<int, string>(18, P + "plastic") }, { Alloy, new KeyValuePair<int, string>(3, P + "alloy") },
+            { Chips, new KeyValuePair<int, string>(3, P + "chips") }, { Electro, new KeyValuePair<int, string>(274, P + "hydrogen") },     // 1,000 t of hydrogen a year
             { Refinery, new KeyValuePair<int, string>(286, P + "fuel") },
         };
 
@@ -65,7 +66,7 @@ namespace EarthGov
         };
 
         internal readonly Dictionary<string, Spec> Specs;
-        internal double Early = .015, Late = .01, LateStrong = .0125, ChipGrowth = .005, Margin = 1.05;
+        internal double Early = .015, Late = .01, GoodsEarly = .0187, ChipsEarly = .0087, ChipGrowth = .005, Margin = 1.05;
         internal int CoalCap = 20;
 
         internal Plan(Dictionary<string, Spec> specs) { Specs = specs; }
@@ -86,8 +87,8 @@ namespace EarthGov
                 case City: return 1;
                 case Farm: return 1.14 * Grow(y, ChipGrowth, ChipGrowth);    // 7,500 t of supplies a year is 2.28 farms
                 case Electro: return y <= 2060 ? 1 + 6 * Math.Max(0, y - 2020) / 40 : 7 * Growth(y) / Growth(2060);   // hydrogen becomes the main ship fuel
-                case Glass: case Alloy: return Grow(y, Early, LateStrong);
-                case Chips: return Grow(y, ChipGrowth, ChipGrowth);
+                case Steel: case Glass: case Plastic: case Alloy: return Grow(y, GoodsEarly, Late);
+                case Chips: return Grow(y, ChipsEarly, ChipGrowth);
                 case Refinery:
                     if (y <= 2050) return Grow(y, Early, Late);
                     return y <= 2100 ? Grow(2050, Early, Late) : y >= 2200 ? 0 : Grow(2050, Early, Late) * (2200 - y) / 100;
