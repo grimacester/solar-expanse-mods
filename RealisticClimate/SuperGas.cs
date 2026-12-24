@@ -1,11 +1,11 @@
-// Realistic Climate 1.18.0
+// Realistic Climate 1.18.1
 // Super greenhouse gas projects (building build_rc_super_gas, shipped as Teddit data in TedditMods\BoschReactor):
 //   each finished project fills a world's air with its share of fluorine gases (perfluorocarbons, SF6), once and for good. They
 //   last for centuries or longer and a trace is enough, so nothing is added to the air's mass or pressure: the finished projects
 //   standing on the body are the gas. No upkeep, nothing extra in the save; without this mod the buildings and their warming are gone.
-// Scale, tuned for play: every project adds the same optical depth ([SuperGas] TauPerProject), up to MaxProjects. Ten at 0.25 = 2.5,
+// Scale, tuned for play: the first project adds [SuperGas] FirstProjectTau of optical depth, each later one 15% less (NextProjectShare), up to MaxProjects. All ten = 2.5,
 //   about 3 kg/m2 of the best mix on the curve tau = 0.56 ln(1 + u / 0.03), fitted to Marinova, McKay and Hashimoto 2005 (Mars: 1 Pa
-//   warms by ~38 K; doses above 1 Pa are extrapolated). On that curve the first tons do most of the work; equal steps play better.
+//   warms by ~38 K; doses above 1 Pa are extrapolated). On that curve the first of ten equal doses does 41% of the work and the last 2%; here 19% and 4% (Frank: diminishing, but milder than real).
 // Works on any body with a surface; no body names. It cannot be started on giants or on worlds too small to hold an atmosphere (SmallWorlds).
 using System;
 using System.Collections.Generic;
@@ -88,7 +88,9 @@ namespace RealisticClimate
 
         internal static double SuperGasTau(int projects)
         {
-            return Math.Max(0, Math.Min(projects, Plugin.SuperGasMax.Value)) * Math.Max(0, Plugin.SuperGasStep.Value);
+            double tau = 0, step = Math.Max(0, Plugin.SuperGasFirst.Value), share = Math.Max(0, Math.Min(1, Plugin.SuperGasShare.Value));
+            for (int i = Math.Min(projects, Plugin.SuperGasMax.Value); i > 0; i--) { tau += step; step *= share; }
+            return tau;
         }
 
         // ---------- forecast for the building's tooltip ----------

@@ -1,7 +1,7 @@
 {
     "id": "com.grimacester.bosch-reactor",
     "name": "Bosch Reactor",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "author": "grimacester",
     "description": "Bosch reactors: hydrogen and iron dust turn a thick CO2 atmosphere into carbon and water. For Venus and worlds like it. Realistic Climate (1.15.1+) takes the CO2 out of the air. Super greenhouse gas projects: one-time buildings that warm a world for good (needs Realistic Climate 1.18.0+).",
     "workshopId": "",

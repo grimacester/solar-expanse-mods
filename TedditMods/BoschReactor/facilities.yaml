@@ -47,7 +47,7 @@ build_rc_super_gas:
   possiblePlacement: Surface
   icon: icons/supergas.png
   name: "Super Greenhouse Gas Project"
-  description: "A one-time project that fills a world's air with fluorine gases, perfluorocarbons and sulfur hexafluoride. They trap heat thousands of times better than carbon dioxide, they are not toxic, and they last for centuries, so once it is finished it never needs upkeep. A trace is enough: the pressure does not change. Each world can take 10 projects, and each one adds the same amount of heat trapping. How many degrees that gives depends on the air, water and light of the moment, so the effect changes as the world changes. A world that is already warm can overheat: turn mirrors and cannons down as you add projects. Dismantling a project takes its warming away."
+  description: "A one-time project that fills a world's air with fluorine gases, perfluorocarbons and sulfur hexafluoride. They trap heat thousands of times better than carbon dioxide, they are not toxic, and they last for centuries, so once it is finished it never needs upkeep. A trace is enough: the pressure does not change. Each world can take 10 projects, and each one traps a little less extra heat than the one before. How many degrees that gives depends on the air, water and light of the moment, so the effect changes as the world changes. A world that is already warm can overheat: turn mirrors and cannons down as you add projects. Dismantling a project takes its warming away."
   maintenanceCostPerDay: 0
   energyConsumption: 0
   needWorkersToWork: 0
@@ -66,7 +66,6 @@ build_rc_super_gas:
   facilityItemClass: Facility
   buildCost: 0
   buildResources:
-    id_resource_raremetal: 15000
-    id_resource_volatile: 15000
-    id_resource_steel: 10000
-    id_resource_chips: 1000
+    id_resource_raremetal: 20000
+    id_resource_volatile: 20000
+    id_resource_steel: 1000   # shown as Alloys in the game

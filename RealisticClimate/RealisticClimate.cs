@@ -36,6 +36,7 @@
 // To force a gas to evaporate, the mod stores a huge saturation pressure for it before the game's condensation step
 // (the game lets a stored value fall only 10% per update, so the gas share goes to 100%) and removes it after.
 // 1.2.6: GASES section in the Pressure tooltip, each gas by volume and mass (GasList.cs).
+// 1.18.1: each super greenhouse gas project adds 15% less heat trapping than the one before; same total for ten.
 // 1.18.0: super greenhouse gas projects: a one-time building, up to 10 per body, warms it for good (SuperGas.cs, building in TedditMods\BoschReactor).
 // 1.17.0: worlds too small to hold an atmosphere cannot be given one (SmallWorlds.cs).
 // 1.16.3: mirrors aimed from another planet (the base game's rules) heat only the day side, like solar cannons.
@@ -75,7 +76,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.18.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.18.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -86,7 +87,7 @@ namespace RealisticClimate
         internal static ConfigEntry<double> MinEscape;
         internal static ConfigEntry<double> RainSpeed, ThermalInertia, MaxSwingShare;
         internal static ConfigEntry<bool> DaySwing, SwingLight, WaterTooltip, GasTooltip;
-        internal static ConfigEntry<double> VolcanicHeat, BoschFullAtm, BoschStopKPa, BoschSootQuality, SuperGasStep;
+        internal static ConfigEntry<double> VolcanicHeat, BoschFullAtm, BoschStopKPa, BoschSootQuality, SuperGasFirst, SuperGasShare;
         internal static ConfigEntry<int> SuperGasMax;
         internal static ConfigEntry<bool> Chemistry;
         internal static ConfigEntry<double> ChemistrySpeed;
@@ -241,8 +242,10 @@ namespace RealisticClimate
                 "Worlds too small to hold an atmosphere cannot be given one: gas release is refused, exhaust gas escapes, warmed ice and crashed gases stay in the ground. Air already there is never removed.");
             MinEscape = Config.Bind("SmallWorlds", "MinEscapeSpeedKmS", 1.8,
                 "Smallest escape speed (km/s) that holds an atmosphere, from the body's own mass and radius. Europa 2.0, Luna 2.4 and Titan 2.6 are above it; Triton 1.45, Pluto 1.2 and Ceres 0.5 below. 1.4 would allow Triton.");
-            SuperGasStep = Config.Bind("SuperGas", "TauPerProject", 0.25,
-                "Optical depth each finished super greenhouse gas project adds to its world. 10 x 0.25 = 2.5 is about 3 kg of the best fluorine gas mix per square metre. For scale: all of Earth's greenhouse gases and clouds are about 0.8 in this model.");
+            SuperGasFirst = Config.Bind("SuperGas", "FirstProjectTau", 0.467,
+                "Optical depth the first super greenhouse gas project adds to its world. With the default share, ten projects add 2.5, about 3 kg of the best fluorine gas mix per square metre. For scale: all of Earth's greenhouse gases and clouds are about 0.8 in this model.");
+            SuperGasShare = Config.Bind("SuperGas", "NextProjectShare", 0.85,
+                "Each further project adds this share of what the one before added. 1 = all projects alike. In reality the first would do far more of the work.");
             SuperGasMax = Config.Bind("SuperGas", "MaxProjects", 10,
                 "Projects that count on one body. The building's own limit (10) is in facilities.yaml.");
             Config.SettingChanged += (s, e) => { Climate.Reload(); Climate.ReloadSwing(); Phases.Apply(); };
@@ -296,7 +299,7 @@ namespace RealisticClimate
             Climate.PatchBosch(h, ref ok);
             Climate.PatchSuperGas(h, ref ok);
             SmallWorlds.Patch(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.18.0: " + ok + " hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.18.1: " + ok + " hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + " (shades and mirrors " + SwingLight.Value + ")" + "; air needs escape speed " + (SmallWorldsOn.Value ? MinEscape.Value.ToString("0.##", CultureInfo.InvariantCulture) + " km/s" : "any") + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);
