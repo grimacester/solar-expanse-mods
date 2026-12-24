@@ -524,13 +524,13 @@ namespace HabitabilityRework
             {
                 if (kPa >= 6.3)
                 {
-                    if (e.O2 < O2Sealed) need(20, "sealed oxygen mask");
+                    if (e.O2 < O2Sealed) need(20, "oxygen tank and sealed mask");
                     else if (e.O2 < O2Breathable) need(5, "loose oxygen mask");
                     else if (e.O2 > O2Toxic) need(20, "sealed mask (oxygen toxicity)");
                     // 1.9.13: methane is not toxic (it only displaces oxygen, counted above), but with oxygen it burns (see Flammable)
                     if (Flammable(e)) need(25, "spark-proof gear (flammable air)");
-                    if (e.CO2 >= CO2Toxic) need(20, "sealed mask (CO2)");
-                    else if (e.CO2 >= CO2Mask) need(8, "air mask on long shifts (CO2)");
+                    if (e.CO2 >= CO2Toxic) need(e.O2 < O2Breathable ? 20 : 12, e.O2 < O2Breathable ? "oxygen tank (CO2)" : "filter mask (CO2)"); // 2.2.0: enough oxygen = a filter is all it takes
+                    else if (e.CO2 >= CO2Mask) need(8, "filter mask on long shifts (CO2)");
                 }
             }
             else
@@ -1028,12 +1028,13 @@ namespace HabitabilityRework
             string p = GearHit(e, 1, v);
             switch (w)
             {
-                case "sealed oxygen mask": return "Too little oxygen to breathe: sealed oxygen masks outdoors" + p + "." + ch4;
+                case "oxygen tank and sealed mask": return "Too little oxygen to breathe: people carry oxygen tanks outdoors" + p + "." + ch4;
                 case "loose oxygen mask": return "Thin oxygen: outdoor workers wear light oxygen masks" + p + ".";
                 case "sealed mask (oxygen toxicity)": return "So much oxygen it is toxic: sealed masks outdoors" + p + ".";
-                case "sealed mask (CO2)": return "Poisonous CO2: sealed masks outdoors" + p + ".";
+                case "oxygen tank (CO2)": return "Poisonous CO2 and thin oxygen: people carry oxygen tanks outdoors" + p + ".";
+                case "filter mask (CO2)": return "Enough oxygen but poisonous CO2: people wear filter masks outdoors" + p + ".";
                 case "spark-proof gear (flammable air)": return (Burns(e.CH4, e.O2, e.P * Atm / 1000, 0.25, 0.84, 0.12) ? "Methane" : "Hydrogen") + " and oxygen together make the air explosive: spark-proof tools and sealed masks outdoors" + p + "; fire and blast risk everywhere (" + Pen(Math.Max(0, Plugin.ExplosiveAirPenalty.Value)) + ").";
-                default: return "CO2 causes headaches over a long shift: outdoor workers carry air masks" + p + ".";
+                default: return "CO2 causes headaches over a long shift: outdoor workers carry filter masks" + p + ".";
             }
         }
 

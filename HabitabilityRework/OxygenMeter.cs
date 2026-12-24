@@ -47,10 +47,31 @@ namespace HabitabilityRework
             return hi;
         }
 
-        static string Tons(double t)
+        static string Mt(double tons)
         {
-            t = Math.Abs(t);
-            return (t >= 1e6 ? F(t / 1e6, "0.00") + "M" : t >= 1e4 ? F(t / 1e3, "0") + "k" : t >= 1e3 ? F(t / 1e3, "0.0") + "k" : F(Math.Ceiling(t), "0")) + "<color=#707070>T</color>";
+            double m = tons / 1e6;
+            return F(m, m >= 100 ? "0" : m >= 0.1 ? "0.00" : "0.###") + "<color=#707070>Mt</color>";
+        }
+
+        // "1.9kPa (0.18Mt)"; without the mass where it means nothing (NaN)
+        static string Amount(string value, string unit, double tons)
+        {
+            return value + "<color=#707070>" + unit + "</color>" + (double.IsNaN(tons) ? "" : " (" + Mt(Math.Max(0, tons)) + ")");
+        }
+        static string Tinted(int level, string text) { return "<color=" + Tint(level) + ">" + text + "</color>"; }
+
+        // Total tons of one gas in this air when its partial pressure is `kPa`, everything else staying as it is.
+        static double GasTotal(ObjectInfo o, string id, double kPa, double molarDefault, out double have)
+        {
+            double mass = 0, moles = 0, molar = molarDefault; have = 0;
+            foreach (var kv in GasRows(o))
+            {
+                double M = kv.Key.TerraformationInfo.resourceMolarMass;
+                if (!(M > 0)) continue;
+                mass += kv.Value; moles += kv.Value / M;
+                if (ResId(kv.Key) == id) { have += kv.Value; molar = M; }
+            }
+            return have + O2Tons(kPa, mass, moles, have, molar, o.IdealAtmosphereMass);
         }
 
         // 0 red, 1 yellow, 2 green
@@ -80,36 +101,26 @@ namespace HabitabilityRework
             ShowToolTip tip;
             var elem = Elem(ui, "composition", out tip);
             if (elem == null) return;
-            double kPa = e.P * Atm / 1000;
             int level = O2Level(e.O2);
             if (tip != null)
             {
                 var sb = new StringBuilder("<size=14><font=\"Oxanium-Medium SDF\"><b><color=white>OXYGEN</color></b></font></size>\n\n");
-                sb.Append("Oxygen: <color=").Append(Tint(level)).Append('>').Append(F(e.O2, "0.0")).Append("</color><color=#707070>kPa</color>\n")
-                  .Append("People need 16 to breathe. Above 50 is toxic.\n");
-                if (level != 2 && e.P <= NarcosisAtm && e.g >= 0.08 && HoldsAir(o))
-                {
-                    double mass = 0, moles = 0, o2 = 0, molar = 32;
-                    foreach (var kv in GasRows(o))
-                    {
-                        double M = kv.Key.TerraformationInfo.resourceMolarMass;
-                        if (!(M > 0)) continue;
-                        mass += kv.Value; moles += kv.Value / M;
-                        if (ResId(kv.Key) == "oxygen") { o2 += kv.Value; molar = M; }
-                    }
-                    double t = O2Tons(e.O2 > O2Toxic ? O2Toxic : O2Breathable, mass, moles, o2, molar, o.IdealAtmosphereMass);
-                    if (!double.IsNaN(t) && Math.Abs(t) >= 1)
-                        sb.Append(t > 0 ? "Still needed: " : "Too much by: ").Append(Tons(t)).Append('\n');
-                }
-                if (e.CO2 >= CO2Mask)
-                    sb.Append("CO<sub>2</sub>: <color=").Append(Tint(e.CO2 >= CO2Toxic ? 0 : 1)).Append('>').Append(F(e.CO2, "0.0")).Append("</color><color=#707070>kPa</color> (harmful above 1)\n");
-                while (sb[sb.Length - 1] == '\n') sb.Length--;
+                double o2, co2;
+                bool tons = e.P <= NarcosisAtm && e.g >= 0.08 && HoldsAir(o); // targets in tons only where they can be reached
+                double need = GasTotal(o, "oxygen", O2Breathable, 32, out o2), max = GasTotal(o, "oxygen", O2Toxic, 32, out o2);
+                double maxCO2 = GasTotal(o, "co2", CO2Mask, 44, out co2);
+                sb.Append("Oxygen: ").Append(Tinted(level, Amount(F(e.O2, "0.0"), "kPa", o2)))
+                  .Append("\nNeed ").Append(Amount(F(O2Breathable, "0"), "kPa", tons ? need : double.NaN)).Append(" to breathe.")
+                  .Append("\nAbove ").Append(Amount(F(O2Toxic, "0"), "kPa", tons ? max : double.NaN)).Append(" is toxic.");
+                if (e.CO2 >= 0.05)
+                    sb.Append("\n\nCO<sub>2</sub>: ").Append(Tinted(e.CO2 >= CO2Toxic ? 0 : e.CO2 >= CO2Mask ? 1 : 2, Amount(F(e.CO2, "0.0"), "kPa", co2)))
+                      .Append("\nMaximum to breathe: ").Append(Amount(F(CO2Mask, "0"), "kPa", tons ? maxCO2 : double.NaN));
                 tip.CustomTextFromCode = sb.ToString();
             }
             SetIcon(elem, AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.composition, level);
         }
 
-        static readonly System.Text.RegularExpressions.Regex IdealP = new System.Text.RegularExpressions.Regex(@"Ideal Atmospheric Pressure: [^\n]*");
+        const string RcGases = "<link=\"rcgases\">"; // where Realistic Climate's GASES list starts
 
         static void SetPressure(UIBasicInfoHabitabilityParameters ui, ObjectInfo o, Env e)
         {
@@ -119,13 +130,19 @@ namespace HabitabilityRework
             if (elem == null) return;
             string w; double v = GearPart(e, 0, out w);
             int level = v <= 0 ? 2 : v <= 20 ? 1 : 0; // no gear / a mask / a suit or worse
-            if (tip != null && !string.IsNullOrEmpty(tip.CustomTextFromCode))
+            if (tip != null)
             {
-                bool holds = HoldsAir(o);
-                string line = !holds ? "Gravity is too low to hold an atmosphere." : "0.35<color=#707070>atm</color> is plenty. Above 3 is too dense.";
-                double missing = OpenAirKPa * 1000 / Atm * o.IdealAtmosphereMass - o.CurrentAtmosphereMass;
-                if (missing >= 1 && e.g >= 0.08 && holds) line += "\nStill needed: " + Tons(missing);
-                tip.CustomTextFromCode = IdealP.Replace(tip.CustomTextFromCode, line, 1); // other languages keep the game's line
+                string old = tip.CustomTextFromCode ?? "";
+                int gases = old.IndexOf(RcGases, StringComparison.Ordinal);
+                bool holds = HoldsAir(o), tons = holds && e.g >= 0.08;
+                double perAtm = o.IdealAtmosphereMass;
+                var sb = new StringBuilder("<size=14><font=\"Oxanium-Medium SDF\"><b><color=white>PRESSURE</color></b></font></size>\n\n");
+                sb.Append("Pressure: ").Append(Tinted(level, Amount(F(e.P, e.P >= 100 ? "0" : e.P >= 0.01 || e.P <= 0 ? "0.00" : "0.0000"), "atm", o.CurrentAtmosphereMass)));
+                if (!holds) sb.Append("\nGravity is too low to hold an atmosphere.");
+                else
+                    sb.Append("\n").Append(Amount("0.35", "atm", tons ? OpenAirKPa * 1000 / Atm * perAtm : double.NaN)).Append(" is plenty.")
+                      .Append("\nAbove ").Append(Amount(F(NarcosisAtm, "0"), "atm", tons ? NarcosisAtm * perAtm : double.NaN)).Append(" is too dense.");
+                tip.CustomTextFromCode = sb.ToString() + (gases >= 0 ? "\n\n" + old.Substring(gases) : "");
             }
             SetIcon(elem, AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.pressure, level);
         }
