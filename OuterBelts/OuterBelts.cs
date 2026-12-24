@@ -13,6 +13,7 @@
 // Save safety: the asteroids are saved under the game's own Outer Belt group (same orbit), and moved into the new
 // groups when the save loads. A save made with this mod still loads after the mod is removed: the asteroids stay,
 // listed under Outer Belt.
+// 1.6.2: never creates bodies while a save is about to load (loading a second save in one session put 20 extra bodies on ids the save uses).
 // 1.6.1: no more 55-70 ms hitch every 10 s: the search window and the region rings are looked up once, not again and again.
 // 1.6.0: a body pushed into orbit around a planet or moon (Orcus at Mars, Chariklo at Callisto) leaves its group and no longer
 // counts toward the group's total, so a new random body is found in its place (cfg FreeCapturedSlots). The body stays,
@@ -33,7 +34,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.6.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.6.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -155,6 +156,26 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         static Traverse tm;
         internal static bool loading, sawLoad;
         internal static float readyAt = -1, firstSeen = -1; static bool loggedReady;
+        internal static object lastMgr;   // the solar system the flags above belong to
+
+        // 1.6.2: true from the moment a load is asked for until just before the save is read. The solar system that is
+        // up in between is an empty one: bodies created in it take ids the save uses, and the save's own bodies then get
+        // other ids (Rocky, the counterweight of Earth's elevator, turned into a second Varda).
+        static bool LoadPending()
+        {
+            var l = SerializedMonoBehaviourSingleton<global::Manager.LoadSaveManager>.InstanceIsNull ? null : SerializedMonoBehaviourSingleton<global::Manager.LoadSaveManager>.Instance;
+            return (l != null && l.IsScheduledToLoadAfterMainSceneReload) || global::Manager.LoadSaveManager.OnExtractAllFromSaveData;
+        }
+
+        internal static void ResetLog() { loggedReady = false; }
+
+        // Saves damaged by 1.6.1 or older hold the named bodies more than once.
+        static void WarnDoubles()
+        {
+            foreach (var g in All().Where(o => o != null && o.idTranslation != null).GroupBy(o => o.idTranslation).Where(g => g.Count() > 1))
+                if (defs.Any(d => d.named.Any(b => b.name == g.Key)))
+                    Plugin.Log.LogWarning(g.Key + " exists " + g.Count() + " times (ids " + string.Join(", ", g.Select(o => o.id.ToString()).ToArray()) + "): this save was damaged by loading a second save in one session with Outer Belts 1.6.1 or older; go back to an older save");
+        }
 
         internal static object Manager()
         {
@@ -804,13 +825,15 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         {
             var m = Manager();
             if (m == null) { firstSeen = -1; return; }
+            if (LoadPending()) return;
+            if (!ReferenceEquals(m, lastMgr)) { lastMgr = m; sawLoad = loading = loggedReady = false; readyAt = firstSeen = -1; }   // another solar system: a new game, until its save is read
             EnsureGroups(m);
             var all = All();
             if (all == null || all.Count < 50 || loading) return;
             if (firstSeen < 0) firstSeen = Time.realtimeSinceStartup;
             bool ready = sawLoad ? Time.realtimeSinceStartup >= readyAt : Time.realtimeSinceStartup - firstSeen > 60f;
             if (!ready) return;
-            if (!loggedReady) { loggedReady = true; Plugin.Log.LogInfo("Outer Belts running (" + (sawLoad ? "loaded save" : "new game") + ")"); }
+            if (!loggedReady) { loggedReady = true; Plugin.Log.LogInfo("Outer Belts running (" + (sawLoad ? "loaded save" : "new game") + ")"); WarnDoubles(); }
             Regroup();
             HideEmptyDisabled();
             if (Plugin.NamedKnown.Value) MarkNamedKnown();
@@ -1099,7 +1122,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
     }
 
     [HarmonyPatch(typeof(Manager.ObjectInfoManager), "BeforeLoadState")]
-    static class BeforeLoadPatch { static void Prefix(Manager.ObjectInfoManager __instance) { Belts.loading = true; Belts.sawLoad = true; try { Belts.EnsureGroups(__instance); } catch { } } }
+    static class BeforeLoadPatch { static void Prefix(Manager.ObjectInfoManager __instance) { Belts.lastMgr = __instance; Belts.loading = true; Belts.sawLoad = true; Belts.ResetLog(); try { Belts.EnsureGroups(__instance); } catch { } } }
 
     // Saved asteroids are recreated under the game's Outer Belt (save safety); move ours out right away.
     [HarmonyPatch(typeof(Manager.ObjectInfoManager), "ExtractFromSaveGameData")]
