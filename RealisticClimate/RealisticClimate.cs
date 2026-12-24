@@ -36,6 +36,7 @@
 // To force a gas to evaporate, the mod stores a huge saturation pressure for it before the game's condensation step
 // (the game lets a stored value fall only 10% per update, so the gas share goes to 100%) and removes it after.
 // 1.2.6: GASES section in the Pressure tooltip, each gas by volume and mass (GasList.cs).
+// 1.16.1: the Bosch reactor tooltip says what comes from the air and what goes to the air or a deposit.
 // 1.15.1: the carbon from Bosch reactors lands as a carbon deposit; the spare oxygen rusts the ground.
 // 1.15.0: Bosch reactors turn CO2 in the air into carbon and water (BoschReactor.cs, building in TedditMods\BoschReactor).
 // 1.16.0: solar cannons heat only the day side, so they widen the day/night swing (WaterAndSwing.cs).
@@ -70,7 +71,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.16.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.16.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -276,7 +277,7 @@ namespace RealisticClimate
             catch (Exception e) { Log.LogError("Pressure tooltip hook failed: " + e); }
             Climate.PatchChemistry(h, ref ok);
             Climate.PatchBosch(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.16.0: " + ok + " hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.16.1: " + ok + " hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + " (shades and mirrors " + SwingLight.Value + ")" + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);

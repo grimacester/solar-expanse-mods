@@ -16,6 +16,7 @@ using Data.ScriptableObject;
 using Extensions;
 using Game.Info;
 using Game.ObjectInfoDataScripts;
+using Game.UI.Windows.Elements.ObjectInfoElements;
 using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
 using Manager;
 using ScriptableObjectScripts;
@@ -33,6 +34,7 @@ namespace RealisticClimate
             {
                 h.Patch(AccessTools.Method(typeof(RefineryFacility), "GetRefineScaleStatic"), postfix: new HarmonyMethod(typeof(Climate), "BoschScalePostfix"));
                 h.Patch(AccessTools.Method(typeof(RefineryFacility), "RefineStatic"), postfix: new HarmonyMethod(typeof(Climate), "BoschRefinePostfix"));
+                h.Patch(AccessTools.Method(typeof(FacilityBaseDescriptor), "GetFacilityStats"), postfix: new HarmonyMethod(typeof(Climate), "BoschStatsPostfix"));
                 ok++;
             }
             catch (Exception e) { Plugin.Log.LogError("Bosch reactor hook failed: " + e); }
@@ -54,6 +56,10 @@ namespace RealisticClimate
             if (d.Byproducts != null) foreach (var b in d.Byproducts) if (b.resource != null && ResId(b.resource) == "volatile") carbon += b.rate;
             return carbon * 44 / 12;
         }
+
+        // looked up once: tooltips and the daily run ask for it all the time
+        static ResourceDefinition co2Def;
+        static ResourceDefinition Co2Def() { return co2Def != null ? co2Def : co2Def = GasDef("co2"); }
 
         static bool Co2Of(ObjectInfo o, out double tonnes, out double atm)
         {
@@ -99,7 +105,7 @@ namespace RealisticClimate
             {
                 var o = objectInfoData.ObjectInfo;
                 double t = BoschCo2PerDay(facilityDescriptor) * refineScale;
-                var co2 = GasDef("co2");
+                var co2 = Co2Def();
                 if (co2 != null && resourceBalance != null) resourceBalance.Add(MyExtensions.ResourceStorageType.Deposit, co2, -t);
                 if (fakeRefine) return;
                 t *= days;
@@ -118,6 +124,42 @@ namespace RealisticClimate
                 }
             }
             catch (Exception e) { if (chemErrors++ < 5) Plugin.Log.LogError("Bosch reactor for the air skipped: " + e); }
+        }
+
+        // Building tooltip: say where things come from and go to ("Extracts (from air):", "Releases (to deposit):", "Releases (to air):").
+        // A reactor that is not built yet gets the CO2 row too (the game only knows about it once one runs).
+        const string StatExtracts = "Game.UI.Windows.Windows.FacilityInfoWindow.Extracts", StatReleases = "Game.UI.Windows.Windows.FacilityInfoWindow.Releases";
+        const string StatItem = "<nobr><link=\"ResourceDefinition:{2}\">{0} <sprite index={1} color=white></link></nobr>"; // the game's own format
+
+        public static void BoschStatsPostfix(FacilityBaseDescriptor __instance, Facility facility, List<ValueTuple<string, string>> __result)
+        {
+            if (__result == null || __instance.ID != BoschId) return;
+            try
+            {
+                int rel = __result.FindIndex(r => r.Item1 == StatReleases);
+                if (rel >= 0 && __instance.Byproducts != null)
+                {
+                    List<string> air = new List<string>(), ground = new List<string>();
+                    foreach (var item in __result[rel].Item2.Split(new[] { " / " }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        bool gas = false;
+                        foreach (var b in __instance.Byproducts)
+                            if (b.resource != null && item.Contains(":" + b.resource.ID + "\"")) gas = b.state == RowResourcesData.EResourceState.Gas;
+                        (gas ? air : ground).Add(item);
+                    }
+                    __result.RemoveAt(rel);
+                    if (air.Count > 0) __result.Insert(rel, ("Releases (to air):", string.Join(" / ", air.ToArray())));
+                    if (ground.Count > 0) __result.Insert(rel, ("Releases (to deposit):", string.Join(" / ", ground.ToArray())));
+                }
+                int ext = __result.FindIndex(r => r.Item1 == StatExtracts);
+                if (ext >= 0) __result[ext] = ("Extracts (from air):", __result[ext].Item2);
+                else if (facility == null && rel >= 0)
+                {
+                    var co2 = Co2Def();
+                    if (co2 != null) __result.Insert(rel, ("Extracts (from air):", MyExtensions.ToString(new KeyValuePair<ResourceDefinition, double>(co2, BoschCo2PerDay(__instance)), StatItem, 1)));
+                }
+            }
+            catch (Exception e) { if (tipErrors++ < 3) Plugin.Log.LogWarning("Bosch reactor tooltip skipped: " + e); }
         }
 
         // Pressure tooltip, under the gas list.
