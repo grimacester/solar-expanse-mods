@@ -25,6 +25,9 @@
 // 1.5.1: cfg [Belts] CapturedReplacement OneForOne (default): each asteroid captured out of a game belt gets one replacement there; TypeMinimum = 1.5.0.
 // 1.6.0: an asteroid circling a moon is sized against that moon. The game draws nearly every moon at one size (1.12 units,
 //        Mimas as big as Ganymede) but Ceres at 2.5, so 2002 MS4 (800 km) showed almost twice as wide as Ganymede.
+// 1.6.2: the asteroid at the end of a space elevator keeps the size the game gives it. It is the only thing the game draws there
+// (the elevator's own model is just the cable and a small climber), and 1.6.0 shrank it like any captured rock: at Mars, whose
+// largest moon is tiny, to 0.045 wide, so the elevator seemed to end in nothing.
 // 1.6.1: sizes in between (player: exaggerated some, but never larger than the body it orbits). Drawn size = real size ratio to
 //        the power SizeCurve (0.5: a body a quarter as wide is drawn half as wide). The game's equally drawn moons follow the
 //        same curve, and so does a body captured around a planet that has a bigger moon. Models only ever shrink. cfg [Look].
@@ -42,7 +45,7 @@ using Game.Info;
 
 namespace CapturedMoons
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.6.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.6.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -386,6 +389,7 @@ namespace CapturedMoons
                 captives.RemoveWhere(x => x == null);
                 if (sizeMoons) SizeMoons();
                 foreach (var a in captives.ToList()) SizeCaptive(a);
+                LogEnds();
             }
             catch (Exception e) { if (sizeErr++ < 3) Log.LogWarning("Drawn sizes skipped: " + e.Message); }
         }
@@ -412,8 +416,35 @@ namespace CapturedMoons
                 .Select(o => string.Format("{0} {1:0} km {2:0.00}", o.ObjectName, 2 * o.RadiusKM, 2 * ModelRadius(o.viewRener))).ToArray()));
         }
 
+        // Space elevator ends. The game hangs the asteroid on the cable, which changes its local scale, so undo our shrink by its ratio.
+        static readonly Dictionary<ObjectInfo, float> ends = new Dictionary<ObjectInfo, float>();
+        static void Unshrink(ObjectInfo a)
+        {
+            Sized s;
+            if (!sized.TryGetValue(a, out s)) return;
+            sized.Remove(a);
+            if (s.t == null || s.after.x <= 0f) return;
+            s.t.localScale *= s.before.x / s.after.x;
+            if (s.lod != null) s.lod.size = s.lodBefore;
+        }
+        static void LogEnds()
+        {
+            foreach (var kv in ends.ToList())
+            {
+                if (kv.Key != null && Time.realtimeSinceStartup < kv.Value) continue;
+                ends.Remove(kv.Key);
+                var a = kv.Key; var body = a == null ? null : a.parentObjectInfo;
+                while (body != null && body.objectTypes == EObjectTypes.Orbit) body = body.parentObjectInfo;
+                if (body == null || a.viewRener == null) continue;
+                Log.LogInfo(string.Format("Space elevator end {0} at {1}: drawn {2:0.###} wide, {1} {3:0.##} wide, {4:0.##} from its centre, model {5}", a.ObjectName, body.ObjectName,
+                    2 * ModelRadius(a.viewRener), 2 * (ModelRadius(body.viewRener) > 0f ? ModelRadius(body.viewRener) : DrawnRadius(body, a)), Vector3.Distance(a.transform.position, body.transform.position),
+                    a.viewRener.enabled && a.viewRener.gameObject.activeInHierarchy ? "on" : "OFF"));
+            }
+        }
+
         static void SizeCaptive(ObjectInfo a)
         {
+            if (a.IsUseInSpaceElevator) { Unshrink(a); return; }
             var moon = MoonOf(a);
             var beside = moon;
             float rockKm = RealRadius(a);
@@ -475,6 +506,7 @@ namespace CapturedMoons
             {
                 var a = fAsteroid != null ? fAsteroid.GetValue(__instance) as ObjectInfo : null;
                 if (a == null) return;
+                ends[a] = Time.realtimeSinceStartup + 15f;
                 int removed = 0;
                 for (var p = a.parentObjectInfo; p != null; p = p.parentObjectInfo)
                     if (p.mounsObjectInfo != null) while (p.mounsObjectInfo.Remove(a)) removed++;
