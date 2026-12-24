@@ -27,7 +27,7 @@ using UnityEngine;
 
 namespace HabitabilityRework
 {
-    [BepInPlugin("com.grimacester.solarexpanse.habitabilityrework", "Habitability Rework", "2.1.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.habitabilityrework", "Habitability Rework", "2.1.1")]
     [BepInDependency("com.grimacester.solarexpanse.realisticclimate", BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
@@ -117,7 +117,7 @@ namespace HabitabilityRework
             catch (Exception e) { Log.LogError("UpdateTemperature hook failed: " + e); }
             Hab.PatchHab(h, ref ok);
             Hab.PatchPopulation(h, ref ok);
-            Log.LogInfo("Habitability Rework 2.1.0: " + ok + " hooks; habitability " + HabModel.Value + ", supply x" +
+            Log.LogInfo("Habitability Rework 2.1.1: " + ok + " hooks; habitability " + HabModel.Value + ", supply x" +
                 SupplyMult.Value.ToString("0.##", CultureInfo.InvariantCulture) + ", population growth " + PopModel.Value +
                 " (max " + (PopMaxRate.Value * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%/yr)");
         }

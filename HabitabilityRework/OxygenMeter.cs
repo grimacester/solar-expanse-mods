@@ -85,9 +85,8 @@ namespace HabitabilityRework
             if (tip != null)
             {
                 var sb = new StringBuilder("<size=14><font=\"Oxanium-Medium SDF\"><b><color=white>OXYGEN</color></b></font></size>\n\n");
-                sb.Append("Oxygen pressure: <color=").Append(Tint(level)).Append('>').Append(F(e.O2, "0.0")).Append("</color><color=#707070>kPa</color>");
-                if (kPa > 0) sb.Append(" (").Append(F(100 * e.O2 / kPa, "0")).Append("<color=#707070>% of the air</color>)");
-                sb.Append("\nBreathable: 16 to 50<color=#707070>kPa</color> (Earth: 21)\n");
+                sb.Append("Oxygen: <color=").Append(Tint(level)).Append('>').Append(F(e.O2, "0.0")).Append("</color><color=#707070>kPa</color>\n")
+                  .Append("People need 16 to breathe. Above 50 is toxic.\n");
                 if (level != 2 && e.P <= NarcosisAtm && e.g >= 0.08)
                 {
                     double mass = 0, moles = 0, o2 = 0, molar = 32;
@@ -100,12 +99,11 @@ namespace HabitabilityRework
                     }
                     double t = O2Tons(e.O2 > O2Toxic ? O2Toxic : O2Breathable, mass, moles, o2, molar, o.IdealAtmosphereMass);
                     if (!double.IsNaN(t) && Math.Abs(t) >= 1)
-                        sb.Append(t > 0 ? "Oxygen still needed: " : "Oxygen to remove: ").Append(Tons(t)).Append('\n');
+                        sb.Append(t > 0 ? "Still needed: " : "Too much by: ").Append(Tons(t)).Append('\n');
                 }
-                if (e.CO2 >= 0.1)
-                    sb.Append("\nCO<sub>2</sub> pressure: <color=").Append(Tint(e.CO2 >= CO2Toxic ? 0 : e.CO2 >= CO2Mask ? 1 : 2)).Append('>').Append(F(e.CO2, "0.0"))
-                      .Append("</color><color=#707070>kPa</color> (harmless under 1, poisonous from 3)\n");
-                sb.Append("\nLungs need enough oxygen pressure, not a share of the air. Thin air is fine if most of it is oxygen: from 0.35 atm people need no mask or suit.");
+                if (e.CO2 >= CO2Mask)
+                    sb.Append("CO<sub>2</sub>: <color=").Append(Tint(e.CO2 >= CO2Toxic ? 0 : 1)).Append('>').Append(F(e.CO2, "0.0")).Append("</color><color=#707070>kPa</color> (harmful above 1)\n");
+                while (sb[sb.Length - 1] == '\n') sb.Length--;
                 tip.CustomTextFromCode = sb.ToString();
             }
             SetIcon(elem, AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.composition, level);
@@ -123,9 +121,9 @@ namespace HabitabilityRework
             int level = v <= 0 ? 2 : v <= 20 ? 1 : 0; // no gear / a mask / a suit or worse
             if (tip != null && !string.IsNullOrEmpty(tip.CustomTextFromCode))
             {
-                string line = "Comfortable: 0.35 to 3<color=#707070>atm</color>";
+                string line = "0.35<color=#707070>atm</color> is plenty. Above 3 is too dense.";
                 double missing = OpenAirKPa * 1000 / Atm * o.IdealAtmosphereMass - o.CurrentAtmosphereMass;
-                if (missing >= 1 && e.g >= 0.08) line += "\nGas still needed: " + Tons(missing) + " (any kind)";
+                if (missing >= 1 && e.g >= 0.08) line += "\nStill needed: " + Tons(missing);
                 tip.CustomTextFromCode = IdealP.Replace(tip.CustomTextFromCode, line, 1); // other languages keep the game's line
             }
             SetIcon(elem, AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.pressure, level);
