@@ -23,6 +23,9 @@
 //        Distance is now MoonOrbitRadii (default 4) times the moon's drawn radius, capped at 8% of the moon-planet distance.
 // 1.5.0: a captured asteroid frees its belt slot so the belt can grow a new one (BeltSlots.cs).
 // 1.5.1: cfg [Belts] CapturedReplacement OneForOne (default): each asteroid captured out of a game belt gets one replacement there; TypeMinimum = 1.5.0.
+// 1.6.0: an asteroid circling a moon is drawn at its true size next to that moon. The game draws nearly every moon at one size
+//        (1.12 units, Mimas as big as Ganymede) but Ceres at 2.5, so 2002 MS4 (800 km) showed almost twice as wide as Ganymede.
+//        cfg [Look] MoonOrbitTrueSize, MoonOrbitMinimumSize. Drawing only; it gets its old size back when it leaves the moon.
 // 1.2.2: a body used up as a space elevator counterweight, or destroyed, leaves the popup at once (and stays out on load).
 using System;
 using System.Collections.Generic;
@@ -37,7 +40,7 @@ using Game.Info;
 
 namespace CapturedMoons
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.5.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.6.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -72,6 +75,8 @@ namespace CapturedMoons
             }
             orbitSpeed = Config.Bind("General", "MoonOrbitSpeed", 6f, "How many times faster a rock captured around a moon circles it than the moon circles its planet (0 = stays put).").Value;
             orbitRadii = Config.Bind("General", "MoonOrbitRadii", 4f, "How far a rock captured around a moon is drawn from it, in the moon's drawn radii (capped at 8% of the moon-planet distance).").Value;
+            trueSize = Config.Bind("Look", "MoonOrbitTrueSize", true, "An asteroid or dwarf planet circling a moon is drawn at its true size next to that moon.").Value;
+            minShare = Mathf.Clamp(Config.Bind("Look", "MoonOrbitMinimumSize", 0.06f, "Smallest drawn size with MoonOrbitTrueSize, as a share of the moon's size, so small rocks stay visible.").Value, 0.005f, 1f);
             placeFix = Config.Bind("General", "MoonOrbitPlacement", true,
                 "Draw an asteroid captured around a moon next to that moon (the base game draws it circling the planet).").Value;
             var c = typeof(MajorObjectsDynamic).GetNestedType("<>c", BindingFlags.NonPublic);
@@ -214,6 +219,7 @@ namespace CapturedMoons
         void Update()
         {
             BeltSlots.Tick();
+            if (trueSize && Time.realtimeSinceStartup >= nextSize) { nextSize = Time.realtimeSinceStartup + 1f; SizeTick(); }
             if (pending.Count == 0 || Time.realtimeSinceStartup < nextCheck) return;
             nextCheck = Time.realtimeSinceStartup + 0.5f;
             if (Manager.LoadSaveManager.OnExtractAllFromSaveData) return;
@@ -308,6 +314,74 @@ namespace CapturedMoons
                 catch (Exception e) { circling.Remove(a); if (circleErr++ < 3) Log.LogWarning("Moon orbit motion stopped: " + e.Message); }
             }
         }
+        // ---- 1.6.0 true size beside a moon ----
+        static bool trueSize; static float minShare, nextSize; static int sizeErr;
+        class Sized { public Transform t; public Vector3 before, after; }
+        static readonly Dictionary<ObjectInfo, List<Sized>> sized = new Dictionary<ObjectInfo, List<Sized>>();
+        static ObjectInfo MoonOf(ObjectInfo a)
+        {
+            var m = a.parentObjectInfo;
+            while (m != null && m.objectTypes != EObjectTypes.Moons) m = m.parentObjectInfo;
+            return m;
+        }
+        // Drawn radius of a body's own model, whatever way it is turned.
+        static float ModelRadius(Renderer r)
+        {
+            var mf = r == null ? null : r.GetComponent<MeshFilter>();
+            if (mf == null || mf.sharedMesh == null) return 0f;
+            return Vector3.Scale(mf.sharedMesh.bounds.extents, r.transform.lossyScale).magnitude / 1.732f;
+        }
+        // The game starts every generated asteroid at radius 455 km. When that is still there, use the diameter on the body
+        // (Outer Belts puts the real one there) instead.
+        const float DefaultKm = 455f;
+        static float RealRadius(ObjectInfo a)
+        {
+            float km = a.RadiusKM;
+            if (Mathf.Abs(km - DefaultKm) > 0.5f) return km;
+            if (a.SolarBody != null && a.SolarBody.radiusKm > 0f && Mathf.Abs((float)a.SolarBody.radiusKm - DefaultKm) > 0.5f) return (float)a.SolarBody.radiusKm;
+            return a.diameter.HasValue && a.diameter.Value > 0f ? a.diameter.Value / 2f : km;
+        }
+        // Once a second: Outer Belts sets its bodies' size some time after a load, so one pass would be undone.
+        static void SizeTick()
+        {
+            if (Manager.LoadSaveManager.OnExtractAllFromSaveData) return;
+            foreach (var a in sized.Keys.ToList())
+            {
+                if (a == null || a.gameObject == null) { sized.Remove(a); continue; }
+                if (MoonOf(a) != null) continue;
+                foreach (var s in sized[a]) if (s.t != null && s.t.localScale == s.after) s.t.localScale = s.before;
+                sized.Remove(a);
+            }
+            foreach (var a in circling.Keys.ToList())
+            {
+                try
+                {
+                    if (a == null || a.gameObject == null) continue;
+                    var moon = MoonOf(a);
+                    if (moon == null) continue;
+                    float moonR = ModelRadius(moon.viewRener), rockR = ModelRadius(a.viewRener);
+                    if (moonR <= 0f) moonR = DrawnRadius(moon, a);
+                    float moonKm = moon.RadiusKM, rockKm = RealRadius(a);
+                    if (moonR <= 0f || rockR <= 0f || moonKm <= 0f || rockKm <= 0f) continue;
+                    float share = Mathf.Max(rockKm / moonKm, minShare), f = share * moonR / rockR;
+                    if (f > 0.99f) continue;   // only ever smaller than the size it already has
+                    var list = new List<Sized>();
+                    foreach (var r in new Renderer[] { a.viewRener, a.viewLOD1, a.viewLOD2 })
+                    {
+                        if (r == null || list.Any(s => r.transform.IsChildOf(s.t))) continue;   // a child shrinks along
+                        var s1 = new Sized { t = r.transform, before = r.transform.localScale };
+                        s1.after = s1.before * f;
+                        list.Add(s1);
+                    }
+                    foreach (var s in list) s.t.localScale = s.after;
+                    sized[a] = list;
+                    Log.LogInfo(string.Format("True size {0}: {1:0} km beside {2} {3:0} km, drawn {4:0.###} -> {5:0.###} wide next to {6:0.###} ({7} models; game radius {8:0.#}, own diameter {9})",
+                        a.ObjectName, 2 * rockKm, moon.ObjectName, 2 * moonKm, 2 * rockR, 2 * ModelRadius(a.viewRener), 2 * moonR, list.Count, a.RadiusKM, a.diameter.HasValue ? a.diameter.Value.ToString("0.#") : "none"));
+                }
+                catch (Exception e) { if (sizeErr++ < 3) Log.LogWarning("True size skipped: " + e.Message); }
+            }
+        }
+
         static readonly Dictionary<ObjectInfo, float> pendingAfter = new Dictionary<ObjectInfo, float>();
         void LateUpdate()
         {
