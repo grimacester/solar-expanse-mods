@@ -28,7 +28,7 @@ using ScriptableObjectScripts;
 
 namespace ImpactMaterials
 {
-    [BepInPlugin("com.grimacester.solarexpanse.impactmaterials", "Impact Materials", "1.5.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.impactmaterials", "Impact Materials", "1.5.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -114,6 +114,23 @@ namespace ImpactMaterials
             catch (Exception e) { Log.LogWarning("Deposit dump failed: " + e); }
         }
 
+        // 1.5.2: Realistic Climate decides which worlds are too small to hold an atmosphere; there volatiles stay in the ground
+        // as deposits, as in the base game. Without that mod every world can have air.
+        static Func<ObjectInfo, bool> rcHoldsAir;
+        static bool rcLooked;
+        internal static bool Vaporizes(ObjectInfo target)
+        {
+            if (!Vaporize.Value) return false;
+            if (!rcLooked)
+            {
+                rcLooked = true;
+                var t = AccessTools.TypeByName("RealisticClimate.SmallWorlds");
+                var m = t == null ? null : AccessTools.Method(t, "HoldsAir");
+                if (m != null) rcHoldsAir = (Func<ObjectInfo, bool>)Delegate.CreateDelegate(typeof(Func<ObjectInfo, bool>), m);
+            }
+            return target == null || rcHoldsAir == null || rcHoldsAir(target);
+        }
+
         internal static double Boiling(ResourceDefinition rd)
         {
             if (rd == null) return 0;
@@ -159,12 +176,12 @@ namespace ImpactMaterials
 
         // Stored stock or scrap: ship propellant stays with the ships, volatiles vaporize, raw becomes deposits,
         // manufactured goods are lost. Same resource from several sources is merged into one entry.
-        static void Queue(List<Pending> state, ResourceDefinition rd, double value, Game.Company company)
+        static void Queue(List<Pending> state, ResourceDefinition rd, double value, Game.Company company, bool vaporize)
         {
             if (rd == null || value <= 0 || rd.ResourceType != ResourceDefinition.EResourceType.Normal) return;
             Pending p;
             if (Plugin.IsShipResource(rd)) { if (company == null) return; p = new Pending { rd = rd, ship = company }; }
-            else if (Plugin.Vaporize.Value && Plugin.IsVolatile(rd)) p = new Pending { rd = rd, gas = true };
+            else if (vaporize && Plugin.IsVolatile(rd)) p = new Pending { rd = rd, gas = true };
             else if (Plugin.KeepStoredRaw.Value && Plugin.IsRaw(rd)) p = new Pending { rd = rd, quality = Mathf.Clamp01(Plugin.StoredQuality.Value) };
             else return;
             var same = state.FirstOrDefault(x => x.rd == p.rd && x.gas == p.gas && x.ship == p.ship && x.quality == p.quality);
@@ -176,12 +193,13 @@ namespace ImpactMaterials
         static void Prefix(ObjectInfo __instance, CustomUpdate.Spacecraft __0, ObjectInfo __1, out List<Pending> __state)
         {
             __state = new List<Pending>();
-            try { CrashNote.Record(__1); } catch { }
+            bool vaporize = Plugin.Vaporizes(__instance);
+            try { CrashNote.Record(__1, vaporize); } catch { }
             try
             {
                 var ast = __1; if (ast == null) return;
                 var deposits = ast.ListRowResourcesData;
-                if (Plugin.Vaporize.Value && deposits != null)
+                if (vaporize && deposits != null)
                     for (int i = deposits.Count - 1; i >= 0; i--)
                     {
                         var d = deposits[i];
@@ -200,7 +218,7 @@ namespace ImpactMaterials
                             if (s == null || s.Value <= 0 || s.ResourcesType == null) continue;
                             if (s.ResourcesType.ResourceType == ResourceDefinition.EResourceType.Human)
                             { if (Plugin.CrewToOrbit.Value && company != null) __state.Add(new Pending { rd = s.ResourcesType, value = s.Value, ship = company }); }
-                            else Queue(__state, s.ResourcesType, s.Value, company);
+                            else Queue(__state, s.ResourcesType, s.Value, company, vaporize);
                         }
                         // The game scraps every building here with no refund. Scrap them as the player would
                         // (build price x the game's scrap multiplier) and treat what comes back like stored stock.
@@ -227,7 +245,7 @@ namespace ImpactMaterials
                                 if (price == null || price.ListResources == null) continue;
                                 foreach (var one in price.ListResources)
                                     if (one != null && one.ResourceDefinition != null && one.Price > 0)
-                                        Queue(__state, one.ResourceDefinition, one.Price * mult * f.Quantity, company);
+                                        Queue(__state, one.ResourceDefinition, one.Price * mult * f.Quantity, company, vaporize);
                                 n += (int)f.Quantity;
                             }
                             if (n > 0) Plugin.Log.LogInfo(string.Format("Impact: {0} buildings of {1} on {2} scrapped at {3:P0} of build price", n, company == null ? "?" : company.name, ast.ObjectName, mult));
@@ -312,7 +330,7 @@ namespace ImpactMaterials
         }
 
         // Deposit list of an asteroid, with where Impact Materials sends each one.
-        internal static string Build(ObjectInfo ast)
+        internal static string Build(ObjectInfo ast, bool vaporize)
         {
             var rows = ast == null ? null : ast.ListRowResourcesData;
             if (rows == null) return null;
@@ -322,7 +340,7 @@ namespace ImpactMaterials
                 if (d == null || d.ResourcesType == null || d.Value <= 0 || d.ResourcesType.ResourceType != ResourceDefinition.EResourceType.Normal) continue;
                 string n = Nice(d.ResourcesType.ID);
                 double v; sum.TryGetValue(n, out v); sum[n] = v + d.Value;
-                bool gas = d.ResourceState == RowResourcesData.EResourceState.Gas || (Plugin.Vaporize.Value && Plugin.IsVolatile(d.ResourcesType) && !Plugin.IsShipResource(d.ResourcesType));
+                bool gas = d.ResourceState == RowResourcesData.EResourceState.Gas || (vaporize && Plugin.IsVolatile(d.ResourcesType) && !Plugin.IsShipResource(d.ResourcesType));
                 if (gas) air.Add(n);
             }
             if (sum.Count == 0) return null;
@@ -336,7 +354,7 @@ namespace ImpactMaterials
         }
         static string Fmt(double t) { return t >= 1e6 ? (t / 1e6).ToString("0.##") + "M" : t >= 1e3 ? (t / 1e3).ToString("0.#") + "K" : t.ToString("0"); }
 
-        internal static void Record(ObjectInfo ast) { if (Plugin.CrashNotice.Value && ast != null) { var s = Build(ast); if (s != null) notes[ast] = s; } }
+        internal static void Record(ObjectInfo ast, bool vaporize) { if (Plugin.CrashNotice.Value && ast != null) { var s = Build(ast, vaporize); if (s != null) notes[ast] = s; } }
 
         static void ImpactPre(CustomUpdate.Spacecraft __instance)
         {
@@ -345,7 +363,7 @@ namespace ImpactMaterials
             {
                 var mi = getMi.Invoke(__instance, null); var ast = mi == null ? null : miStart.GetValue(mi, null) as ObjectInfo;
                 if (ast == null) return;
-                string s; if (!notes.TryGetValue(ast, out s)) s = Build(ast); else notes.Remove(ast);
+                string s; if (!notes.TryGetValue(ast, out s)) s = Build(ast, Plugin.Vaporize.Value); else notes.Remove(ast);
                 pending = s;
             }
             catch (Exception e) { if (logs++ < 3) Plugin.Log.LogWarning("Crash notice: " + e.Message); }

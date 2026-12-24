@@ -4,6 +4,7 @@
 // radiation dose, the gear needed outdoors, confinement, explosive air, volcanism), scored per kind of housing, and it
 // drives supply use and population growth. Ships with the Teddit data (teddit.json + yaml in the same folder) that adds
 // magnetic shields, lava-tube and floating cities, gravity countermeasures and water recycling.
+// 2.1.2: no "Still needed" tons on worlds too small to hold an atmosphere (Realistic Climate 1.17.0 decides which).
 // 2.1.0: oxygen meter by partial pressure, pressure icon by the score (OxygenMeter.cs).
 // 2.0.0: split out of Realistic Climate 1.12.0 (Habitability.cs, HabitabilityLegacy.cs, Population.cs came from there,
 //        histories in their headers). Settings move from realisticclimate.cfg [Habitability] / [Population] to this
@@ -27,7 +28,7 @@ using UnityEngine;
 
 namespace HabitabilityRework
 {
-    [BepInPlugin("com.grimacester.solarexpanse.habitabilityrework", "Habitability Rework", "2.1.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.habitabilityrework", "Habitability Rework", "2.1.2")]
     [BepInDependency("com.grimacester.solarexpanse.realisticclimate", BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
@@ -117,7 +118,7 @@ namespace HabitabilityRework
             catch (Exception e) { Log.LogError("UpdateTemperature hook failed: " + e); }
             Hab.PatchHab(h, ref ok);
             Hab.PatchPopulation(h, ref ok);
-            Log.LogInfo("Habitability Rework 2.1.1: " + ok + " hooks; habitability " + HabModel.Value + ", supply x" +
+            Log.LogInfo("Habitability Rework 2.1.2: " + ok + " hooks; habitability " + HabModel.Value + ", supply x" +
                 SupplyMult.Value.ToString("0.##", CultureInfo.InvariantCulture) + ", population growth " + PopModel.Value +
                 " (max " + (PopMaxRate.Value * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%/yr)");
         }
@@ -178,6 +179,21 @@ namespace HabitabilityRework
     // Small helpers the climate mod used to provide.
     static partial class Hab
     {
+        // Realistic Climate decides which worlds are too small to hold an atmosphere; without it every world can.
+        static Func<ObjectInfo, bool> rcHoldsAir;
+        static bool rcHoldsLooked;
+        static bool HoldsAir(ObjectInfo o)
+        {
+            if (!rcHoldsLooked)
+            {
+                rcHoldsLooked = true;
+                var t = AccessTools.TypeByName("RealisticClimate.SmallWorlds");
+                var m = t != null ? AccessTools.Method(t, "HoldsAir") : null;
+                if (m != null) rcHoldsAir = (Func<ObjectInfo, bool>)Delegate.CreateDelegate(typeof(Func<ObjectInfo, bool>), m);
+            }
+            return rcHoldsAir == null || rcHoldsAir(o);
+        }
+
         const double Atm = 101325;
         static string F(double v, string f) { return v.ToString(f, CultureInfo.InvariantCulture); }
         static bool IsSun(ObjectInfo o) { var m = ObjectInfoManager.Instance; return m != null && ReferenceEquals(o, m.mainObjectInfoSun); }

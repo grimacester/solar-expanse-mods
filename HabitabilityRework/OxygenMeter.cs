@@ -87,7 +87,7 @@ namespace HabitabilityRework
                 var sb = new StringBuilder("<size=14><font=\"Oxanium-Medium SDF\"><b><color=white>OXYGEN</color></b></font></size>\n\n");
                 sb.Append("Oxygen: <color=").Append(Tint(level)).Append('>').Append(F(e.O2, "0.0")).Append("</color><color=#707070>kPa</color>\n")
                   .Append("People need 16 to breathe. Above 50 is toxic.\n");
-                if (level != 2 && e.P <= NarcosisAtm && e.g >= 0.08)
+                if (level != 2 && e.P <= NarcosisAtm && e.g >= 0.08 && HoldsAir(o))
                 {
                     double mass = 0, moles = 0, o2 = 0, molar = 32;
                     foreach (var kv in GasRows(o))
@@ -121,9 +121,10 @@ namespace HabitabilityRework
             int level = v <= 0 ? 2 : v <= 20 ? 1 : 0; // no gear / a mask / a suit or worse
             if (tip != null && !string.IsNullOrEmpty(tip.CustomTextFromCode))
             {
-                string line = "0.35<color=#707070>atm</color> is plenty. Above 3 is too dense.";
+                bool holds = HoldsAir(o);
+                string line = !holds ? "Gravity is too low to hold an atmosphere." : "0.35<color=#707070>atm</color> is plenty. Above 3 is too dense.";
                 double missing = OpenAirKPa * 1000 / Atm * o.IdealAtmosphereMass - o.CurrentAtmosphereMass;
-                if (missing >= 1 && e.g >= 0.08) line += "\nStill needed: " + Tons(missing);
+                if (missing >= 1 && e.g >= 0.08 && holds) line += "\nStill needed: " + Tons(missing);
                 tip.CustomTextFromCode = IdealP.Replace(tip.CustomTextFromCode, line, 1); // other languages keep the game's line
             }
             SetIcon(elem, AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.pressure, level);

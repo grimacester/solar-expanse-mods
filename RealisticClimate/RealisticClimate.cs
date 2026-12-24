@@ -36,6 +36,7 @@
 // To force a gas to evaporate, the mod stores a huge saturation pressure for it before the game's condensation step
 // (the game lets a stored value fall only 10% per update, so the gas share goes to 100%) and removes it after.
 // 1.2.6: GASES section in the Pressure tooltip, each gas by volume and mass (GasList.cs).
+// 1.17.0: worlds too small to hold an atmosphere cannot be given one (SmallWorlds.cs).
 // 1.16.3: mirrors aimed from another planet (the base game's rules) heat only the day side, like solar cannons.
 // 1.16.2: Bosch reactor carbon is a poor deposit of its own (quality 0.1), spread over the whole surface.
 // 1.16.1: the Bosch reactor tooltip says what comes from the air and what goes to the air or a deposit.
@@ -73,13 +74,15 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.16.3")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.17.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<string> Model, GiantPlanets, Pairs, LandAlbedo, DarkIce, Clouds, Sulfuric, Haze;
         internal static ConfigEntry<double> Broadening, GiantMinAtm, GiantOpacity, GiantOpacityTempExp, LogChangeK, OceanAlbedo, IceAlbedo, MethaneBoilingK, MethaneMeltingK;
         internal static ConfigEntry<bool> LogTemps, GiantsKeepGases, GiantsThaw, RealBoiling, CriticalPoint, DynamicAlbedo, SaturationNow;
+        internal static ConfigEntry<bool> SmallWorldsOn;
+        internal static ConfigEntry<double> MinEscape;
         internal static ConfigEntry<double> RainSpeed, ThermalInertia, MaxSwingShare;
         internal static ConfigEntry<bool> DaySwing, SwingLight, WaterTooltip, GasTooltip;
         internal static ConfigEntry<double> VolcanicHeat, BoschFullAtm, BoschStopKPa, BoschSootQuality;
@@ -232,6 +235,10 @@ namespace RealisticClimate
                 "Quality of the carbon deposit Bosch reactors leave. The soot covers the whole surface, so it is poor. Richer carbon deposits already there stay as they are.");
             BoschStopKPa = Config.Bind("BoschReactor", "StopBelowCO2kPa", 0.5,
                 "Bosch reactors stop at this CO2 partial pressure (kPa), so they do not strip a world of its last greenhouse gas. People need masks above 1 kPa.");
+            SmallWorldsOn = Config.Bind("SmallWorlds", "BlockAtmospheres", true,
+                "Worlds too small to hold an atmosphere cannot be given one: gas release is refused, exhaust gas escapes, warmed ice and crashed gases stay in the ground. Air already there is never removed.");
+            MinEscape = Config.Bind("SmallWorlds", "MinEscapeSpeedKmS", 1.8,
+                "Smallest escape speed (km/s) that holds an atmosphere, from the body's own mass and radius. Europa 2.0, Luna 2.4 and Titan 2.6 are above it; Triton 1.45, Pluto 1.2 and Ceres 0.5 below. 1.4 would allow Triton.");
             Config.SettingChanged += (s, e) => { Climate.Reload(); Climate.ReloadSwing(); Phases.Apply(); };
             Climate.Reload();
             Climate.ReloadSwing();
@@ -281,10 +288,11 @@ namespace RealisticClimate
             catch (Exception e) { Log.LogError("Pressure tooltip hook failed: " + e); }
             Climate.PatchChemistry(h, ref ok);
             Climate.PatchBosch(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.16.3: " + ok + " hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            SmallWorlds.Patch(h, ref ok);
+            Log.LogInfo("Realistic Climate 1.17.0: " + ok + " hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
-                "; realistic day/night swing " + DaySwing.Value + " (shades and mirrors " + SwingLight.Value + ")" + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);
+                "; realistic day/night swing " + DaySwing.Value + " (shades and mirrors " + SwingLight.Value + ")" + "; air needs escape speed " + (SmallWorldsOn.Value ? MinEscape.Value.ToString("0.##", CultureInfo.InvariantCulture) + " km/s" : "any") + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);
         }
 
         static string GasNote(string id)
@@ -985,7 +993,7 @@ namespace RealisticClimate
             return s.ToLowerInvariant().Replace("id_resource_", "");
         }
 
-        static string SafeName(ObjectInfo o)
+        internal static string SafeName(ObjectInfo o)
         {
             try { return o.ObjectName; } catch { return o.idTranslation ?? "?"; }
         }
