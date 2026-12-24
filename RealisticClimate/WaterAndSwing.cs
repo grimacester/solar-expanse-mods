@@ -15,7 +15,7 @@
 //     it, and a warmer ground evens out faster (4 sigma T^3). 1.14.0: mirrors light the night side first, until it gets
 //     75% of the day side's light, the rest lights both sides alike (before: all of it both sides alike, which
 //     helped far less). 1.16.0: solar cannons heat the day side only, like
-//     sunlight: the swing grows with (1 + cannons)^1/4, what the game gives the same body closer to the Sun with that much light. The idea that shades and mirrors should change the swing comes from Lazy
+//     sunlight (1.16.3: so do mirrors aimed from another planet): the swing grows with (1 + cannons)^1/4, what the game gives the same body closer to the Sun with that much light. The idea that shades and mirrors should change the swing comes from Lazy
 //     Ranma's Alternative Habitability Model (https://github.com/lazyranma/SEAlternativeHabitabilityModel, MIT);
 //     altered: its model works out separate day and night temperatures and replaces the game's swing, this is one factor
 //     on top of the swing above, equal up and down;
@@ -284,14 +284,34 @@ namespace RealisticClimate
         // of the day side's light; a short dark night stays). Same number as PlanetLight.cs in Realistic Mirrors and Shades.
         const double MirrorEvenShare = 0.75;
 
-        // Share of mirrorsStrength that comes from solar cannons (their beam is not spread over the night side).
+        // The planet (or dwarf planet, asteroid...) whose system an object belongs to: skip orbits and moons. Same rule as Realistic
+        // Mirrors and Shades' Physics.Root, so both mods agree on which mirrors are at home.
+        static ObjectInfo Root(ObjectInfo o)
+        {
+            for (int i = 0; i < 10 && o != null; i++)
+            {
+                int type = (int)o.objectTypes;
+                if (type != 4 && type != 1) return o; // 4 Orbit, 1 Moons
+                if (o.ParentObjectInfo == null) return o;
+                o = o.ParentObjectInfo;
+            }
+            return o;
+        }
+
+        // Share of mirrorsStrength that reaches the day side only: solar cannons, and (1.16.3) mirrors aimed from another planet's
+        // system, as the base game allows; their light comes from about the Sun's side.
         static double CannonStrength(ObjectInfo o)
         {
             double sum = 0;
             foreach (var id in o.SpaceMirrorsAndShadesTargetingThisObject)
             {
                 var f = (object)id != null ? id.Object as Game.ObjectInfoDataScripts.CustomFacilitiesAndModules.SpaceMirrorOrShadeFacility : null;
-                if (f == null || f.facilityDescriptor == null || f.facilityDescriptor.ID != "build_terraform_solar_cannon") continue;
+                if (f == null || f.facilityDescriptor == null) continue;
+                if (f.facilityDescriptor.ID != "build_terraform_solar_cannon")
+                {
+                    var at = f.ObjectInfoData != null ? f.ObjectInfoData.ObjectInfo : null;
+                    if (f.facilityDescriptor.specialAbilityParameter < 0 || at == null || Root(at) == Root(o)) continue; // shade, or a mirror at home
+                }
                 double v = f.GetFinalStrengthForObject(o) ?? 0;
                 if (v > 0 && !double.IsInfinity(v)) sum += v;
             }

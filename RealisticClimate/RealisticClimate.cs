@@ -36,6 +36,7 @@
 // To force a gas to evaporate, the mod stores a huge saturation pressure for it before the game's condensation step
 // (the game lets a stored value fall only 10% per update, so the gas share goes to 100%) and removes it after.
 // 1.2.6: GASES section in the Pressure tooltip, each gas by volume and mass (GasList.cs).
+// 1.16.3: mirrors aimed from another planet (the base game's rules) heat only the day side, like solar cannons.
 // 1.16.2: Bosch reactor carbon is a poor deposit of its own (quality 0.1), spread over the whole surface.
 // 1.16.1: the Bosch reactor tooltip says what comes from the air and what goes to the air or a deposit.
 // 1.15.1: the carbon from Bosch reactors lands as a carbon deposit; the spare oxygen rusts the ground.
@@ -72,7 +73,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.16.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.16.3")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -190,7 +191,7 @@ namespace RealisticClimate
                 "carries heat to the night side: a thick or heavy atmosphere evens out day and night (Venus at 92 atm: about 3 K, Titan " +
                 "about 1 K). Never larger than the game's for thin air. Earth's stays the game's.");
             SwingLight = Config.Bind("DayNight", "ShadesAndMirrors", true,
-                "Realistic swing: shades take sunlight off the day side and mirrors light the night side first, so both shrink the day/night swing; solar cannons heat only the day side, so they widen it. " +
+                "Realistic swing: shades take sunlight off the day side and mirrors light the night side first, so both shrink the day/night swing; solar cannons and mirrors aimed from another planet heat only the day side, so they widen it. " +
                 "The average temperature does not change. Idea from Lazy Ranma's Alternative Habitability Model. Off = the swing ignores them.");
             SolarDays = Config.Bind("DayNight", "SolarDays",
                 "Mercury:175.94, Venus:116.75, Earth:1, Luna:29.53, Mars:1.0275, Phobos:0.319, Deimos:1.262, Ceres:0.378, Vesta:0.223, " +
@@ -280,7 +281,7 @@ namespace RealisticClimate
             catch (Exception e) { Log.LogError("Pressure tooltip hook failed: " + e); }
             Climate.PatchChemistry(h, ref ok);
             Climate.PatchBosch(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.16.2: " + ok + " hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.16.3: " + ok + " hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + " (shades and mirrors " + SwingLight.Value + ")" + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);
