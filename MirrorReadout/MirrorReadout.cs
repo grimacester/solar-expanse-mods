@@ -9,6 +9,8 @@
 // HabitabilityClass::mirrorsAndShadesInfluenceEstimationIterationsCount passes of
 // HabitabilityParametersNew::UpdateTemperature on a copy of the target's parameters. "Without" is done by
 // setting this target's allocatedCount to 0 for the calculation, then putting it back.
+// 1.8.1: cannons brighten worlds less (a world lit by cannons looks like one that gets that much sunlight); city lights fade where
+//        mirrors light the night side.
 // 1.8.0: planets show how much light they get: darker far from the Sun, brighter with cannons, dimmer with shades, and mirrors
 //        stretch the light into the night side (PlanetLight.cs). Display only.
 // 1.7.1: Solar Cannons point their barrel away from the Sun (Cannon.BarrelAwayFromSun), and an odd number of cannons or mirrors
@@ -49,7 +51,7 @@ using UnityEngine;
 
 namespace MirrorReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.8.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.8.1")]
     [BepInDependency(OldStationKeeping, BepInDependency.DependencyFlags.SoftDependency)] // so it loads first when present
     public class Plugin : BaseUnityPlugin
     {
@@ -114,7 +116,7 @@ namespace MirrorReadout
                 ok++;
             }
             catch (Exception e) { Log.LogError("GetFinalStrengthForObject hook failed: " + e.Message); }
-            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.8.0: " + ok + "/3 hooks; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
+            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.8.1: " + ok + "/3 hooks; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
                 (Physics.Realistic ? ", " + AreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per mirror, " + ShadeAreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per shade" : ""));
 
             PlanetLight.Init(Config, Log);

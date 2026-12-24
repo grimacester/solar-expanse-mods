@@ -4,8 +4,10 @@
 // fades: Neptune gets ~92% of Mercury's light. Its planet shader has no setting for sunlight or the day/night line. So every
 // body gets a second material (shader\PlanetLight.shader, in embedded\planetlight.bundle) drawn with the same mesh, which
 // multiplies the picture by (light wanted / light the game gave):
-//   day side  x (sunlight by distance)^Contrast  x (1 - ShadeDimming x shades)  x (1 + Boost x log2(1 + cannons))
+//   day side  x (sunlight by distance)^Contrast  x (1 - ShadeDimming x shades)  x (1 + cannons)^CannonBrightness
+//             (same power as distance by default: a world lit by cannons looks like one getting that much sunlight; 1.8.1)
 //   mirrors   light the night side next to the day/night line and fade out MirrorReachDegrees past it (long dusk, short night);
+//             (1.8.1: city lights fade out where mirrors light the ground);
 //             what they add beyond evening out day and night brightens both sides.
 // Amounts come from the game's own numbers (mirrorsStrength, shadesStrength, DistanceToSunInAU). Display only.
 using System;
@@ -26,7 +28,7 @@ namespace MirrorReadout
     static class PlanetLight
     {
         static ConfigEntry<bool> On;
-        static ConfigEntry<float> Contrast, ShadeDimming, Boost, MaxDay, MirrorReach;
+        static ConfigEntry<float> Contrast, ShadeDimming, Cannon, Boost, MaxDay, MirrorReach;
         static ManualLogSource Log;
         static Shader shader;
         static int next, warned, added;
@@ -34,7 +36,7 @@ namespace MirrorReadout
         const int PerFrame = 25;
 
         class Layer { public Material mat; public Material planet; public Renderer rend; public bool skipped; }
-        class Body { public ObjectInfo o; public Layer a = new Layer(), b = new Layer(); public string logged; }
+        class Body { public ObjectInfo o; public Vector4 lights; public Layer a = new Layer(), b = new Layer(); public string logged; }
         static readonly Dictionary<int, Body> bodies = new Dictionary<int, Body>();
         static Light sun;
 
@@ -42,7 +44,8 @@ namespace MirrorReadout
             Mirror = Shader.PropertyToID("_Mirror"), ReachCos = Shader.PropertyToID("_ReachCos"), CityMode = Shader.PropertyToID("_CityMode"),
             Fac = Shader.PropertyToID("_FacilitiesLights"), RimP = Shader.PropertyToID("_RimPower"), RimC = Shader.PropertyToID("_RimColor"),
             Pre = Shader.PropertyToID("_PredefinedLights"), Col = Shader.PropertyToID("_ColonizeLights"), Dis = Shader.PropertyToID("_DissolveTexture"),
-            DisT = Shader.PropertyToID("_DissolveTiling");
+            DisT = Shader.PropertyToID("_DissolveTiling"), LCol = Shader.PropertyToID("_LightsColor"),
+            Cl = Shader.PropertyToID("_Clouds"), ClI = Shader.PropertyToID("_CloudsIntensity"), ClR = Shader.PropertyToID("_CloudsRotation"), ClC = Shader.PropertyToID("_CloudsColor");
 
         internal static void Init(ConfigFile cfg, ManualLogSource log)
         {
@@ -52,8 +55,10 @@ namespace MirrorReadout
                 "How much darker far worlds look. Brightness = (sunlight compared with Earth) ^ this. 0 = the game's look, 0.10 = Mercury 1.2x, Neptune 0.5x, 0.15 = Neptune 0.36x, 1 = real (Neptune almost black).", new AcceptableValueRange<float>(0f, 1f)));
             ShadeDimming = cfg.Bind("Planet light", "ShadeDimming", 0.7f, new ConfigDescription(
                 "How dark shades make the day side. 1 = as much as they really block, 0.7 = shades that block 60% of the sunlight dim the day side by 42% (the shades look partly see-through).", new AcceptableValueRange<float>(0f, 1f)));
+            Cannon = cfg.Bind("Planet light", "CannonBrightness", 0.10f, new ConfigDescription(
+                "How much solar cannons brighten the day side: (1 + cannon light) ^ this. 0.10 = same rule as DistanceContrast, so a world with Earth's sunlight from cannons looks as bright as Earth. 0 = not at all, 0.05 = half the effect.", new AcceptableValueRange<float>(0f, 0.5f)));
             Boost = cfg.Bind("Planet light", "ExtraLightBoost", 0.35f, new ConfigDescription(
-                "How much brighter extra light makes a world: +this for every doubling of its sunlight by solar cannons (day side), or by mirrors beyond what evens out day and night.", new AcceptableValueRange<float>(0f, 2f)));
+                "How much brighter extra light makes a world: +this for every doubling of its sunlight by mirrors, beyond what evens out day and night. Solar cannons have CannonBrightness.", new AcceptableValueRange<float>(0f, 2f)));
             MaxDay = cfg.Bind("Planet light", "MaxDayBrightness", 1.9f, new ConfigDescription("Brightest a day side gets, compared with the game's look. Very bright areas start to glow.", new AcceptableValueRange<float>(1f, 5f)));
             MirrorReach = cfg.Bind("Planet light", "MirrorReachDegrees", 55f, new ConfigDescription(
                 "How far past the day/night line orbital mirrors light the surface. 55 = a long dusk and dawn and about 5 hours of real night on Mars; 90 = no dark night at all.", new AcceptableValueRange<float>(5f, 90f)));
@@ -120,8 +125,20 @@ namespace MirrorReadout
             bodies.Clear(); sun = null; next = 0;
         }
 
+        // Planet materials whose own city lights are off because our layer draws them, with their colour. The game never sets that colour.
+        static readonly Dictionary<Material, Vector4> dimmed = new Dictionary<Material, Vector4>();
+
+        static void Undim(Material p)
+        {
+            Vector4 c;
+            if ((object)p == null || !dimmed.TryGetValue(p, out c)) return;
+            if (p != null) p.SetVector(LCol, c);
+            dimmed.Remove(p);
+        }
+
         static void Drop(Layer l)
         {
+            Undim(l.planet);
             if (l.mat == null) return;
             if (l.rend != null) l.rend.sharedMaterials = l.rend.sharedMaterials.Where(x => x != l.mat).ToArray();
             UnityEngine.Object.Destroy(l.mat);
@@ -146,16 +163,17 @@ namespace MirrorReadout
             double cannons = all > 0 ? Math.Min(all, CannonShare(o)) : 0, mirrors = all - cannons;
 
             double dist = Math.Max(0.02, Math.Min(2, Math.Pow(s, Contrast.Value)));
-            double extra = Boost.Value * Math.Log(1 + Math.Max(0, mirrors - EvenShare), 2);
-            double day = dist * (1 - ShadeDimming.Value * shades) * (1 + Boost.Value * Math.Log(1 + cannons, 2) + extra);
+            // mirrors work against a day side that cannons already light, as in Realistic Climate's swing
+            double share = mirrors / (1 + cannons), extra = Boost.Value * Math.Log(1 + Math.Max(0, share - EvenShare), 2);
+            double day = dist * (1 - ShadeDimming.Value * shades) * Math.Pow(1 + cannons, Cannon.Value) * (1 + extra);
             day = Math.Min(day, MaxDay.Value);
             float lamp = sun != null ? sun.intensity : 0.8f, amb = RenderSettings.ambientLight.grayscale;
             if (sun != null) { float x = Vector3.Distance(sun.transform.position, o.transform.position) / sun.range; lamp /= 1 + 25 * x * x; }
-            double mir = lamp * dist * 0.7 * Math.Sqrt(Math.Min(1, mirrors / EvenShare)) * (1 + extra);
+            double mir = lamp * dist * 0.7 * Math.Sqrt(Math.Min(1, share / EvenShare)) * (1 + extra);
             mir = Math.Min(mir, lamp * 0.8 * MaxDay.Value);
 
-            Set(b.a, amb, lamp, (float)day, (float)mir);
-            Set(b.b, amb, lamp, (float)day, (float)mir);
+            Set(b, b.a, amb, lamp, (float)day, (float)mir);
+            Set(b, b.b, amb, lamp, (float)day, (float)mir);
             if (all > 0 || shades > 0)
             {
                 string line = "sunlight " + F(s) + " of Earth's, cannons +" + F(cannons * 100) + "%, mirrors +" + F(mirrors * 100) + "%, shades -" + F(shades * 100) + "%: day side x" + F(Math.Round(day, 2)) + ", mirror light " + F(Math.Round(mir, 2));
@@ -200,21 +218,31 @@ namespace MirrorReadout
                 l.mat = new Material(shader) { name = "PlanetLight" };
                 if (added++ == 0) Log.LogInfo("Planet light: first layer added to " + r.name);
             }
+            if (l.planet != p) Undim(l.planet);
             l.rend = r; l.planet = p; l.skipped = false;
             l.mat.SetFloat(CityMode, p.IsKeywordEnabled("_LIGHTSMODE_COLONIZE") ? 1 : p.IsKeywordEnabled("_LIGHTSMODE_PREDEFINED") ? 2 : 0);
             l.mat.SetTexture(Pre, p.GetTexture(Pre)); l.mat.SetTextureScale(Pre, p.GetTextureScale(Pre)); l.mat.SetTextureOffset(Pre, p.GetTextureOffset(Pre));
             l.mat.SetTexture(Col, p.GetTexture(Col)); l.mat.SetTexture(Dis, p.GetTexture(Dis));
-            l.mat.SetVector(DisT, p.GetVector(DisT));
+            l.mat.SetVector(DisT, p.GetVector(DisT)); l.mat.SetTexture(Cl, p.GetTexture(Cl));
             r.sharedMaterials = new[] { p, l.mat };
             return true;
         }
 
-        static void Set(Layer l, float amb, float lamp, float day, float mirror)
+        static void Set(Body b, Layer l, float amb, float lamp, float day, float mirror)
         {
             if (l.mat == null || l.planet == null || l.skipped) return;
             l.mat.SetFloat(Amb, amb); l.mat.SetFloat(SunLight, lamp); l.mat.SetFloat(Day, day); l.mat.SetFloat(Mirror, mirror);
             l.mat.SetFloat(ReachCos, Mathf.Sin(MirrorReach.Value * Mathf.Deg2Rad));
             l.mat.SetFloat(Fac, l.planet.GetFloat(Fac)); l.mat.SetFloat(RimP, l.planet.GetFloat(RimP)); l.mat.SetColor(RimC, l.planet.GetColor(RimC));
+            l.mat.SetFloat(ClI, l.planet.GetFloat(ClI)); l.mat.SetFloat(ClR, l.planet.GetFloat(ClR)); l.mat.SetVector(ClC, l.planet.GetVector(ClC));
+
+            // city lights: ours where mirrors shine, so they can fade in their light; the game's everywhere else
+            Vector4 c = l.planet.GetVector(LCol);
+            if (c.x + c.y + c.z > 0) b.lights = c;
+            bool own = mirror > 0 && b.lights.x + b.lights.y + b.lights.z > 0 && l.mat.GetFloat(CityMode) > 0;
+            if (own) { if (!dimmed.ContainsKey(l.planet)) dimmed[l.planet] = b.lights; l.planet.SetVector(LCol, Vector4.zero); }
+            else Undim(l.planet);
+            l.mat.SetVector(LCol, own ? new Vector4(b.lights.x, b.lights.y, b.lights.z, 1) : Vector4.zero);
         }
     }
 }
