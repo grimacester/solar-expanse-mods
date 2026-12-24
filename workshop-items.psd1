@@ -25,7 +25,7 @@
 
   EarthGov          = 'EarthGov', 'LaunchFuelFix'                                                    # LaunchFuelFix ships only here: players count on fuel from nowhere
 
-  KeepDiscovering = 'KeepDiscovering'
+  KeepDiscovering = 'KeepDiscovering', 'ElevatorLoadFix'                                               # observatories
   NoQueuePopup    = 'NoQueuePopup'
   EnterConfirms   = 'EnterConfirms'
   MoreFavorites   = 'MoreFavorites'

@@ -23,7 +23,7 @@ On the Steam Workshop as one item: [Bug Fixes](https://steamcommunity.com/shared
 | **Delta-V Guard** | A hop between two things in the same orbit (e.g. a planet's orbit to a station in it) could show a delta-v of -2.1 billion and a huge flight cost. Broken delta-v on such hops is set to 0; any other bad value is logged. |
 | **Asteroid Mass Fix** | Pushing a whole asteroid cost far less fuel than carrying a fraction of it as cargo: the game counted only one ship and treated the rock as about 1,000 t whatever it held. Now every ship counts and the rock weighs what it really holds; spawned asteroids get a mass and size from their deposits, class density and some junk rock, and the mass tooltip shows one colour-coded quality line (RICH / FAIR / POOR / JUNK). Rocks too big to crash safely (default limit 2.26e17 kg, about a 60 km rock) are refused for impacts, with a warning as they approach it; the Asteroid Impact Techs data mod raises the limit. Pushes cost much more fuel than before. |
 | **Captured Distance Fix** | An asteroid, comet or dwarf planet pushed into a planet's or moon's orbit kept its old distance to the Sun for solar power after a save load (Salacia captured at Venus produced as if it were still in the Kuiper Belt). Captured small bodies now use their parent's distance. |
-| **Elevator Load Fix** | Every save load re-sent a space elevator counterweight's whole stock to the planet's low orbit, so free resources piled up around every planet with an elevator. Only the first send, when the elevator is built, happens now. |
+| **Elevator Load Fix** | Every save load re-sent a space elevator counterweight's whole stock to the planet's low orbit, so free resources piled up around every planet with an elevator. Only the first send, when the elevator is built, happens now. Observatories also rediscovered the counterweight, which put its label back on the map; it stays hidden now. |
 | **Year Tick Fix** | Every save load pushed the next yearly event a full year ahead, so population growth and the yearly autosave only happened if you played a whole game year without reloading. Yearly events now fall on 1 January and monthly ones on the 1st. |
 | **Drop Ring Fix** | Once an interstellar ship had reached another star, the first ship or cargo you dragged after starting the game opened the bug report window. The game tried to draw a drop ring round the ship there; objects at other stars now get none. |
 | **Load Climate Fix** | Loading a save ran about 15 months of rain, freezing and evaporation on every body at once, with no game time passing, so a body that was warming up or cooling down came back with another climate (Europa: saved at 18 °C, loaded at -53 °C). Air, water and ice now stay as saved. |
@@ -39,7 +39,7 @@ On the Workshop, each feature mod also carries the fixes above that touch the sa
 | Asteroid Mass Fix | Outer Belts, Captured Moons, Impact Materials |
 | Captured Distance Fix | Outer Belts, Captured Moons, Realistic Climate, Realistic Mirrors and Shades |
 | Fleet Launch Fix | Outer Belts, Captured Moons, Impact Materials, Planner Auto Select |
-| Elevator Load Fix | Captured Moons, Impact Materials |
+| Elevator Load Fix | Captured Moons, Impact Materials, Keep Discovering |
 | Cyclic Fastest Fix, Cyclic Fail Reason | Balanced Transfer, Mass Driver Cap, Catapult Cadence |
 | Route Save Fix | Mass Driver Cap, Catapult Cadence, Mission Names |
 | Delta-V Guard | Balanced Transfer, Far Transfer Window, Planner Auto Select, Captured Moons |

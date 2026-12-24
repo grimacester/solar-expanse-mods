@@ -13,6 +13,7 @@
 // Save safety: the asteroids are saved under the game's own Outer Belt group (same orbit), and moved into the new
 // groups when the save loads. A save made with this mod still loads after the mod is removed: the asteroids stay,
 // listed under Outer Belt.
+// 1.6.3: a named body used as a space elevator counterweight is not marked discovered (its label would come back).
 // 1.6.2: never creates bodies while a save is about to load (loading a second save in one session put 20 extra bodies on ids the save uses).
 // 1.6.1: no more 55-70 ms hitch every 10 s: the search window and the region rings are looked up once, not again and again.
 // 1.6.0: a body pushed into orbit around a planet or moon (Orcus at Mars, Chariklo at Callisto) leaves its group and no longer
@@ -34,7 +35,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.6.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.6.3")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -902,7 +903,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             foreach (var o in All())
             {
                 BeltDef d;
-                if (o == null || known.Contains(o) || !IsOurs(o, out d) || !d.named.Any(b => b.name == o.idTranslation)) continue;
+                if (o == null || known.Contains(o) || o.IsUseInSpaceElevator || !IsOurs(o, out d) || !d.named.Any(b => b.name == o.idTranslation)) continue;
                 var datas = o.ObjectsInfoData;
                 if (datas == null) continue;
                 foreach (var data in datas)

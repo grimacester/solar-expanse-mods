@@ -11,7 +11,7 @@
   DeltaVGuard             = 'a hop within one orbit no longer shows a delta-v of -2.1 billion and a huge fuel cost.'
   AsteroidMassFix         = 'pushing a whole asteroid costs fuel for every ship and for a realistic mass, so MUCH MORE FUEL than in the base game; rocks too big to crash safely (about 60 km) are refused. Want the old cheap pushes back? In BepInEx\config\com.grimacester.solarexpanse.asteroidmassfix.cfg set Enabled = false under [General] (turns the whole fix off) and restart the game. To drop only the size limit, set Enabled = false under [CrashLimit].'
   CapturedDistanceFix     = 'a body captured into a planet''s orbit uses the planet''s distance to the Sun for solar power after a load.'
-  ElevatorLoadFix         = 'loading a save no longer sends a space elevator counterweight''s stock to low orbit again.'
+  ElevatorLoadFix         = 'loading a save no longer sends a space elevator counterweight''s stock to low orbit again, and observatories no longer rediscover the counterweight, which put its label back on the map.'
   ContractStationRetarget = 'a contract tied to a scrapped or destroyed station moves to another of your stations.'
   YearTickFix             = 'yearly population growth comes every 1 January, even if you reload during the year.'
   DropRingFix             = 'dragging a ship no longer opens the bug report window after an interstellar ship has reached another star.'
