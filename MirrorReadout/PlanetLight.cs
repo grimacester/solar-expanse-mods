@@ -4,7 +4,7 @@
 // fades: Neptune gets ~92% of Mercury's light. Its planet shader has no setting for sunlight or the day/night line. So every
 // body gets a second material (shader\PlanetLight.shader, in embedded\planetlight.bundle) drawn with the same mesh, which
 // multiplies the picture by (light wanted / light the game gave):
-//   day side  x (sunlight by distance)^Contrast  x (1 - ShadeDimming x shades)  x (1 + cannons)^CannonBrightness
+//   day side  EarthBrightness (1.8.2) x (sunlight by distance)^Contrast  x (1 - ShadeDimming x shades)  x (1 + cannons)^CannonBrightness
 //             (same power as distance by default: a world lit by cannons looks like one getting that much sunlight; 1.8.1)
 //   mirrors   light the night side next to the day/night line and fade out MirrorReachDegrees past it (long dusk, short night);
 //             (1.8.1: city lights fade out where mirrors light the ground);
@@ -28,7 +28,7 @@ namespace MirrorReadout
     static class PlanetLight
     {
         static ConfigEntry<bool> On;
-        static ConfigEntry<float> Contrast, ShadeDimming, Cannon, Boost, MaxDay, MirrorReach;
+        static ConfigEntry<float> Earth, Contrast, ShadeDimming, Cannon, Boost, MaxDay, MirrorReach;
         static ManualLogSource Log;
         static Shader shader;
         static int next, warned, added;
@@ -51,8 +51,10 @@ namespace MirrorReadout
         {
             Log = log;
             On = cfg.Bind("Planet light", "Enabled", true, "Planets and moons show how much light they get: darker far from the Sun, brighter with solar cannons, dimmer with shades, and mirrors stretch the light into the night side. Display only. Can be switched while the game runs.");
+            Earth = cfg.Bind("Planet light", "EarthBrightness", 1.1f, new ConfigDescription(
+                "How bright a world with Earth's sunlight looks, compared with the game's look (1). Every other world keeps its place relative to it.", new AcceptableValueRange<float>(0.3f, 2f)));
             Contrast = cfg.Bind("Planet light", "DistanceContrast", 0.10f, new ConfigDescription(
-                "How much darker far worlds look. Brightness = (sunlight compared with Earth) ^ this. 0 = the game's look, 0.10 = Mercury 1.2x, Neptune 0.5x, 0.15 = Neptune 0.36x, 1 = real (Neptune almost black).", new AcceptableValueRange<float>(0f, 1f)));
+                "How much darker far worlds look. Brightness = (sunlight compared with Earth) ^ this. 0 = the game's look, 0.10 = Mercury 1.2x, Neptune 0.5x as bright as Earth, 0.15 = Neptune 0.36x, 1 = real (Neptune almost black).", new AcceptableValueRange<float>(0f, 1f)));
             ShadeDimming = cfg.Bind("Planet light", "ShadeDimming", 0.7f, new ConfigDescription(
                 "How dark shades make the day side. 1 = as much as they really block, 0.7 = shades that block 60% of the sunlight dim the day side by 42% (the shades look partly see-through).", new AcceptableValueRange<float>(0f, 1f)));
             Cannon = cfg.Bind("Planet light", "CannonBrightness", 0.10f, new ConfigDescription(
@@ -162,7 +164,7 @@ namespace MirrorReadout
             double all = hp != null ? Good(hp.mirrorsStrength) : 0, shades = hp != null ? Math.Min(1, Good(hp.shadesStrength)) : 0;
             double cannons = all > 0 ? Math.Min(all, CannonShare(o)) : 0, mirrors = all - cannons;
 
-            double dist = Math.Max(0.02, Math.Min(2, Math.Pow(s, Contrast.Value)));
+            double dist = Earth.Value * Math.Max(0.02, Math.Min(2, Math.Pow(s, Contrast.Value)));
             // mirrors work against a day side that cannons already light, as in Realistic Climate's swing
             double share = mirrors / (1 + cannons), extra = Boost.Value * Math.Log(1 + Math.Max(0, share - EvenShare), 2);
             double day = dist * (1 - ShadeDimming.Value * shades) * Math.Pow(1 + cannons, Cannon.Value) * (1 + extra);
