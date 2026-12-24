@@ -70,6 +70,62 @@ namespace FrameTimer
             touchedCount = 0; depth = 0;
         }
 
+        // 1.0.1: a rewritten method loses a jump that stands right at the end of a try or catch block (foreach and using have one
+        // too): Harmony goes to just behind the block instead. In "if (x) { foreach ... } else { foreach ... }" that is the else
+        // part, so both parts ran, and LabelsManager.LateUpdate switched every map layer on and straight off again.
+        // Methods with such a jump are left alone. True when m has one, or when its code can not be read.
+        public static bool LosesJump(MethodBase m)
+        {
+            try
+            {
+                var body = m.GetMethodBody();
+                if (body == null) return true;
+                if (body.ExceptionHandlingClauses.Count == 0) return false;
+                var il = body.GetILAsByteArray();
+                var leaveEndingAt = new Dictionary<int, int>();   // end of the leave -> where it goes
+                var jump = new Dictionary<int, int>();            // plain jumps, to follow chains
+                for (int i = 0; i < il.Length;)
+                {
+                    int at = i; short v = il[i++];
+                    if (v == 0xFE) v = (short)(0xFE00 | il[i++]);
+                    OpCode op; if (!Codes.TryGetValue(v, out op)) return true;
+                    int size = 4, to = -1;
+                    switch (op.OperandType)
+                    {
+                        case OperandType.InlineNone: size = 0; break;
+                        case OperandType.ShortInlineBrTarget: size = 1; to = i + 1 + (sbyte)il[i]; break;
+                        case OperandType.InlineBrTarget: to = i + 4 + BitConverter.ToInt32(il, i); break;
+                        case OperandType.ShortInlineI: case OperandType.ShortInlineVar: size = 1; break;
+                        case OperandType.InlineVar: size = 2; break;
+                        case OperandType.InlineI8: case OperandType.InlineR: size = 8; break;
+                        case OperandType.InlineSwitch: size = 4 + 4 * BitConverter.ToInt32(il, i); break;
+                    }
+                    i += size;
+                    if (op == OpCodes.Leave || op == OpCodes.Leave_S) leaveEndingAt[i] = to;
+                    else if (op == OpCodes.Br || op == OpCodes.Br_S) jump[at] = to;
+                }
+                Func<int, int> follow = p => { for (int n = 0; n < 20 && jump.ContainsKey(p); n++) p = jump[p]; return p; };
+                foreach (var c in body.ExceptionHandlingClauses)
+                {
+                    int behind = c.HandlerOffset + c.HandlerLength;
+                    foreach (var o in body.ExceptionHandlingClauses)
+                        if (o.TryOffset == c.TryOffset && o.TryLength == c.TryLength) behind = Math.Max(behind, o.HandlerOffset + o.HandlerLength);
+                    int to;
+                    if (leaveEndingAt.TryGetValue(c.TryOffset + c.TryLength, out to) && follow(to) != follow(behind)) return true;
+                    if (leaveEndingAt.TryGetValue(c.HandlerOffset + c.HandlerLength, out to) && follow(to) != follow(behind)) return true;
+                }
+                return false;
+            }
+            catch { return true; }
+        }
+        static readonly Dictionary<short, OpCode> Codes = AllCodes();
+        static Dictionary<short, OpCode> AllCodes()
+        {
+            var d = new Dictionary<short, OpCode>();
+            foreach (var f in typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)) if (f.FieldType == typeof(OpCode)) { var o = (OpCode)f.GetValue(null); d[o.Value] = o; }
+            return d;
+        }
+
         static readonly MethodInfo mEnter = typeof(Clock).GetMethod("Enter"), mLeave = typeof(Clock).GetMethod("Leave");
         // Harmony transpiler: Enter(id) first, Leave(id) before every return.
         public static IEnumerable<CodeInstruction> Weave(IEnumerable<CodeInstruction> code, MethodBase original)

@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Frame Timer 1.0.0 - BepInEx 5 plugin for Solar Expanse.
+// Frame Timer 1.0.1 - BepInEx 5 plugin for Solar Expanse.
 // Finds out what is using the time in each frame. It changes nothing in the game. While it is on it measures:
 //  1. every per-frame method (Update, LateUpdate, FixedUpdate, OnGUI) of the game and of every BepInEx mod, plus the game's
 //     daily, monthly and yearly jobs and its time step;
@@ -25,7 +25,7 @@ using UnityEngine.LowLevel;
 
 namespace FrameTimer
 {
-    [BepInPlugin("com.grimacester.solarexpanse.frametimer", "Frame Timer", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.frametimer", "Frame Timer", "1.0.1")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.frametimer";
@@ -48,7 +48,7 @@ namespace FrameTimer
             ReportSeconds = Config.Bind("Report", "ReportSeconds", 60f, "Seconds between reports.");
             SlowFrameMs = Config.Bind("Report", "SlowFrameMs", 60f, "A frame longer than this is listed with what ran longest in it.");
             TopRows = Config.Bind("Report", "TopRows", 25, "Rows per list in a report.");
-            if (!Enabled.Value) { Log.LogInfo("Frame Timer 1.0.0 is off (config General.Enabled)"); enabled = false; return; }
+            if (!Enabled.Value) { Log.LogInfo("Frame Timer 1.0.1 is off (config General.Enabled)"); enabled = false; return; }
             harmony = new Harmony(HarmonyId);
             Clock.UseThisThread();
             try
@@ -56,14 +56,14 @@ namespace FrameTimer
                 string path = System.IO.Path.Combine(Paths.BepInExRootPath, "FrameTimer.log"), prev = System.IO.Path.Combine(Paths.BepInExRootPath, "FrameTimer.prev.log");
                 if (File.Exists(path)) File.Copy(path, prev, true);
                 file = path;
-                File.WriteAllText(file, "Frame Timer 1.0.0, " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + ". Times are milliseconds per frame unless a line says otherwise.\r\n");
+                File.WriteAllText(file, "Frame Timer 1.0.1, " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + ". Times are milliseconds per frame unless a line says otherwise.\r\n");
             }
             catch (Exception e) { Log.LogWarning("Report file not writable: " + e.Message); file = null; }
         }
 
         // ---------- hooking, spread over frames at the main menu ----------
         static Queue<KeyValuePair<MethodBase, string>> todo;   // method, owner
-        static int hooked, failed;
+        static int hooked, failed, skipped;
         static string file;
 
         static IEnumerable<Type> TypesOf(Assembly a)
@@ -82,6 +82,7 @@ namespace FrameTimer
                 try
                 {
                     if (m == null || m.DeclaringType == null || m.IsAbstract || m.ContainsGenericParameters || m.DeclaringType.IsGenericType || m.GetMethodBody() == null) return;
+                    if (Clock.LosesJump(m)) { if (seen.Add(m)) skipped++; return; }   // timing it would change what it does
                     if (m.DeclaringType.Assembly == typeof(Plugin).Assembly || !seen.Add(m)) return;
                     todo.Enqueue(new KeyValuePair<MethodBase, string>(m, owner));
                 }
@@ -130,7 +131,7 @@ namespace FrameTimer
                 catch (Exception e) { if (failed++ < 5) Log.LogInfo("Not timed: " + m.DeclaringType.Name + "." + m.Name + " (" + (e.InnerException ?? e).Message.Split('\n')[0].Trim() + ")"); }
             }
             if (todo.Count == 0)
-                Log.LogInfo("Frame Timer 1.0.0 active: " + hooked + " methods timed" + (failed > 0 ? ", " + failed + " left out" : "") + (TimeEngine.Value ? ", " + Loop.Insert() + " engine steps" : "") +
+                Log.LogInfo("Frame Timer 1.0.1 active: " + hooked + " methods timed" + (failed > 0 ? ", " + failed + " left out" : "") + (skipped > 0 ? ", " + skipped + " left alone (timing would change them)" : "") + (TimeEngine.Value ? ", " + Loop.Insert() + " engine steps" : "") +
                     ". Report every " + ReportSeconds.Value.ToString("0") + " s in " + file);
         }
 
