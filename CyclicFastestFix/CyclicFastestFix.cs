@@ -37,6 +37,8 @@
 // (ObjectInfoData.CreatedCargoToTakeNormal) the start's stock reads ReserveTonnes lower, so the game's own rules do the
 // rest: Fly with what is available takes stock minus the reserve; Wait for cargo waits until the load plus the reserve
 // is there. Propellant and life-support supplies are not held back (the near-zero legs' 1 t minimum is propellant).
+// 1.7.1: the switch below is written to the save too. The game saves its own copy of each route, made when the route was planned,
+// so every load brought the old launcher back and the switch and its notification came again.
 // 1.7.0: a surface-to-orbit route whose launch building is gone (rails demolished after an elevator was built) waited forever
 // without a word: it asks for one launcher type, and the game never picks another. It now switches to the launcher that is
 // there and says so in a notification (see LostLauncherPatch; cfg [LostLauncher] SwitchLauncher).
@@ -64,7 +66,7 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace CyclicFastestFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.7.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.7.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -123,7 +125,7 @@ namespace CyclicFastestFix
             ReserveTonnes = Config.Bind("CargoReserve", "ReserveTonnes", 10.0, "Tonnes of each cargo resource a cyclic route always leaves at its pickup body, so local industry using it keeps running (0 = off). Propellant and life-support supplies are not held back.");
             SwitchLauncher = Config.Bind("LostLauncher", "SwitchLauncher", true, "When the launch building a surface-to-orbit route uses no longer exists on that body, switch the route to the best launcher that is there, and say so in a notification. Off = the route waits forever, as in the base game.");
             new Harmony("com.grimacester.solarexpanse.cyclicfastestfix").PatchAll();
-            Log.LogInfo("Cyclic Fastest Fix 1.7.0 active (lost launcher switch " + (SwitchLauncher.Value ? "on" : "off") + ", cargo reserve " + ReserveTonnes.Value.ToString("0.#") + " t, no-transfer rescue, near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
+            Log.LogInfo("Cyclic Fastest Fix 1.7.1 active (lost launcher switch " + (SwitchLauncher.Value ? "on" : "off") + ", cargo reserve " + ReserveTonnes.Value.ToString("0.#") + " t, no-transfer rescue, near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
         }
     }
 
@@ -859,10 +861,29 @@ namespace CyclicFastestFix
                 return;
             }
             cd.lvTypeA = best;
+            bool saved = KeepInSave(cd, best.ID);
             fLastTry(ctrl) = null;   // plan now instead of up to 30 days later
             st.told = false;
-            Plugin.Log.LogInfo(string.Format("Lost launcher: route {0} switched from {1} to {2} at {3} (up to {4:N0} t a launch)", route, old.ID, best.ID, cd.A.ObjectName, bestLoad));
+            Plugin.Log.LogInfo(string.Format("Lost launcher: route {0} switched from {1} to {2} at {3} (up to {4:N0} t a launch){5}", route, old.ID, best.ID, cd.A.ObjectName, bestLoad, saved ? "" : "; its save entry was not found, so this comes back on the next load"));
             Notice(cd, "Route " + route + " now launches with " + bestAt.Name + ": " + old.Name + " is no longer on " + cd.A.ObjectName + ".");
+        }
+
+        // 1.7.1: CycleMissionManager.dictionaryMission holds what is saved: one entry per route, linked to the live route.
+        static readonly AccessTools.FieldRef<CycleMissionManager, Dictionary<Company, List<CycleMissionManager.PMMissionParameterCyclicalDataSave>>> fSaved =
+            AccessTools.FieldRefAccess<CycleMissionManager, Dictionary<Company, List<CycleMissionManager.PMMissionParameterCyclicalDataSave>>>("dictionaryMission");
+        static bool KeepInSave(CycleMissionsData cd, string launcher)
+        {
+            bool found = false;
+            try
+            {
+                var all = fSaved(MonoBehaviourSingleton<CycleMissionManager>.Instance);
+                List<CycleMissionManager.PMMissionParameterCyclicalDataSave> list;
+                if (all == null || !all.TryGetValue(cd.Company, out list) || list == null) return false;
+                foreach (var e in list)
+                    if (e != null && ReferenceEquals(e.cycleMissionsData, cd)) { e.lvIDTypeA = launcher; found = true; }
+            }
+            catch (Exception e) { if (warned++ < 6) Plugin.Log.LogWarning("Lost launcher save entry: " + e.Message); }
+            return found;
         }
 
         static void Notice(CycleMissionsData cd, string words)
