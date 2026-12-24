@@ -36,6 +36,7 @@
 // To force a gas to evaporate, the mod stores a huge saturation pressure for it before the game's condensation step
 // (the game lets a stored value fall only 10% per update, so the gas share goes to 100%) and removes it after.
 // 1.2.6: GASES section in the Pressure tooltip, each gas by volume and mass (GasList.cs).
+// 1.18.0: super greenhouse gas projects: a one-time building, up to 10 per body, warms it for good (SuperGas.cs, building in TedditMods\BoschReactor).
 // 1.17.0: worlds too small to hold an atmosphere cannot be given one (SmallWorlds.cs).
 // 1.16.3: mirrors aimed from another planet (the base game's rules) heat only the day side, like solar cannons.
 // 1.16.2: Bosch reactor carbon is a poor deposit of its own (quality 0.1), spread over the whole surface.
@@ -74,7 +75,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.17.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.18.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -85,7 +86,8 @@ namespace RealisticClimate
         internal static ConfigEntry<double> MinEscape;
         internal static ConfigEntry<double> RainSpeed, ThermalInertia, MaxSwingShare;
         internal static ConfigEntry<bool> DaySwing, SwingLight, WaterTooltip, GasTooltip;
-        internal static ConfigEntry<double> VolcanicHeat, BoschFullAtm, BoschStopKPa, BoschSootQuality;
+        internal static ConfigEntry<double> VolcanicHeat, BoschFullAtm, BoschStopKPa, BoschSootQuality, SuperGasStep;
+        internal static ConfigEntry<int> SuperGasMax;
         internal static ConfigEntry<bool> Chemistry;
         internal static ConfigEntry<double> ChemistrySpeed;
         internal static ConfigEntry<string> SolarDays, ReleaseMt;
@@ -239,6 +241,10 @@ namespace RealisticClimate
                 "Worlds too small to hold an atmosphere cannot be given one: gas release is refused, exhaust gas escapes, warmed ice and crashed gases stay in the ground. Air already there is never removed.");
             MinEscape = Config.Bind("SmallWorlds", "MinEscapeSpeedKmS", 1.8,
                 "Smallest escape speed (km/s) that holds an atmosphere, from the body's own mass and radius. Europa 2.0, Luna 2.4 and Titan 2.6 are above it; Triton 1.45, Pluto 1.2 and Ceres 0.5 below. 1.4 would allow Triton.");
+            SuperGasStep = Config.Bind("SuperGas", "TauPerProject", 0.25,
+                "Optical depth each finished super greenhouse gas project adds to its world. 10 x 0.25 = 2.5 is about 3 kg of the best fluorine gas mix per square metre. For scale: all of Earth's greenhouse gases and clouds are about 0.8 in this model.");
+            SuperGasMax = Config.Bind("SuperGas", "MaxProjects", 10,
+                "Projects that count on one body. The building's own limit (10) is in facilities.yaml.");
             Config.SettingChanged += (s, e) => { Climate.Reload(); Climate.ReloadSwing(); Phases.Apply(); };
             Climate.Reload();
             Climate.ReloadSwing();
@@ -288,8 +294,9 @@ namespace RealisticClimate
             catch (Exception e) { Log.LogError("Pressure tooltip hook failed: " + e); }
             Climate.PatchChemistry(h, ref ok);
             Climate.PatchBosch(h, ref ok);
+            Climate.PatchSuperGas(h, ref ok);
             SmallWorlds.Patch(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.17.0: " + ok + " hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.18.0: " + ok + " hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + " (shades and mirrors " + SwingLight.Value + ")" + "; air needs escape speed " + (SmallWorldsOn.Value ? MinEscape.Value.ToString("0.##", CultureInfo.InvariantCulture) + " km/s" : "any") + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);
@@ -453,7 +460,7 @@ namespace RealisticClimate
         struct AlbedoResult { public double A, gamma, clouds, ice, ocean, haze, deck, tauCloudIR; }
 
         // What one temperature step needs besides the air (1.2.3: shared with the water forecast).
-        struct Ctx { public ObjectInfo o; public string key; public double k, gameAlbedo, S, sigma, internalFlux, volcFlux; }
+        struct Ctx { public ObjectInfo o; public string key; public double k, gameAlbedo, S, sigma, internalFlux, volcFlux, superTau; }
 
         // Sunlight on the body, exactly as the game does.
         static double Sunlight(TerraformationConfig.HabitabilityParametersNew hp, ObjectInfo o)
@@ -466,7 +473,7 @@ namespace RealisticClimate
 
         static Ctx Context(TerraformationConfig.HabitabilityParametersNew hp, ObjectInfo o, double S, double sigma)
         {
-            var c = new Ctx { o = o, key = BodyKey(o), k = 1, gameAlbedo = hp.albedo, S = S, sigma = sigma, internalFlux = hp.internalFlux, volcFlux = Math.Max(0, 1 - Math.Min(1, (double)hp.extremeVolcanism)) * Math.Max(0, Plugin.VolcanicHeat.Value) };
+            var c = new Ctx { o = o, key = BodyKey(o), k = 1, gameAlbedo = hp.albedo, S = S, sigma = sigma, internalFlux = hp.internalFlux, volcFlux = Math.Max(0, 1 - Math.Min(1, (double)hp.extremeVolcanism)) * Math.Max(0, Plugin.VolcanicHeat.Value), superTau = SuperGasTau(SuperGasProjects(o)) };
             if (Plugin.DynamicAlbedo.Value)
             {
                 double ra;
@@ -505,7 +512,7 @@ namespace RealisticClimate
             al = AlbedoOf(c.key, c.gameAlbedo, c.o, air, T);
             A = Plugin.DynamicAlbedo.Value ? Math.Max(0.02, Math.Min(0.95, c.k * al.A)) : c.gameAlbedo;
             teff = Math.Pow(Math.Max(c.S * (1 - A) / (4 * c.sigma), c.internalFlux / (4 * c.sigma)) + c.volcFlux / c.sigma, 0.25);   // volcanic heat adds to sunlight (whole surface, so no /4)
-            tau = gasTau + al.tauCloudIR;
+            tau = gasTau + al.tauCloudIR + c.superTau;
             return teff * Math.Pow(Math.Max(0, 1 - al.gamma / 2) * (1 + Coupling * tau), 0.25);
         }
 
@@ -559,6 +566,7 @@ namespace RealisticClimate
                 foreach (var kv in gasParts) if (kv.Value >= 0.005) Part(parts, kv.Key, kv.Value);
                 if (al.tauCloudIR >= 0.005) Part(parts, "clouds", al.tauCloudIR);
                 if (gameTau >= 0.005) Part(parts, "other", gameTau);
+                if (c.superTau > 0) Part(parts, "super gas", c.superTau);
                 var surf = new StringBuilder();
                 if (al.clouds >= 0.005) surf.Append(", clouds ").Append(Pct(al.clouds));
                 if (al.ice >= 0.005) surf.Append(", ice ").Append(Pct(al.ice));

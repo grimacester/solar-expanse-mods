@@ -19,3 +19,23 @@ research_rc_bosch_reactor:
   unlocks:
     - action: UnlockFacility
       id: build_rc_bosch_reactor
+
+research_rc_super_gas:
+  name: "Super Greenhouse Gases"
+  description: "In the 1990s, chemists found that a few gases made for refrigerators and chip factories hold heat thousands of times better than carbon dioxide, and that almost nothing in nature breaks them down. On Earth they were a problem to be banned. On a frozen world they are a blanket: a few kilograms over each square metre, made once, and the warmth stays for longer than any nation has lasted."
+  icon: icons/supergas_tech.png
+  researchType: Biotech
+  researchSubType: SubBranch_Terraforming
+  isLocked: false
+  isLockedForUI: false
+  workHourToComplete: 4080000
+  stage: 0
+  subStage: -1
+  showInTree: false
+  newViewResearchTreeParent: research_terraforming_2
+  requirementsResearch:
+    - research_terraforming_2
+    - research_chem_main4
+  unlocks:
+    - action: UnlockFacility
+      id: build_rc_super_gas

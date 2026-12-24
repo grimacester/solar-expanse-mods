@@ -39,3 +39,34 @@ build_rc_bosch_reactor:
     - resource: id_resource_water
       rate: 18
       state: Gas
+
+# Super greenhouse gas project: finished projects on a body warm it for good. Realistic Climate (1.18.0+) counts them and does the
+# warming; without it the building does nothing. No fluorine in the game: rare metals stand in (bastnaesite is a rare-earth fluoride).
+build_rc_super_gas:
+  facilityType: Terraformation
+  possiblePlacement: Surface
+  icon: icons/supergas.png
+  name: "Super Greenhouse Gas Project"
+  description: "A one-time project that fills a world's air with fluorine gases, perfluorocarbons and sulfur hexafluoride. They trap heat thousands of times better than carbon dioxide, they are not toxic, and they last for centuries, so once it is finished it never needs upkeep. A trace is enough: the pressure does not change. Each world can take 10 projects, and each one adds the same amount of heat trapping. How many degrees that gives depends on the air, water and light of the moment, so the effect changes as the world changes. A world that is already warm can overheat: turn mirrors and cannons down as you add projects. Dismantling a project takes its warming away."
+  maintenanceCostPerDay: 0
+  energyConsumption: 0
+  needWorkersToWork: 0
+  isLocked: true
+  canBeTurnedOff: false
+  canBeScrapped: true
+  specialAbility: None
+  specialAbilityParameter: 0
+  upkeepStacking: false
+  upkeepStackingValue: 0
+  blockStacking: false
+  canBuildBy: countOnPlanet
+  countOnPlanet: 10
+  timeToBuildInDays: 1000
+  constructionEquipmentCountIsRequired: true
+  facilityItemClass: Facility
+  buildCost: 0
+  buildResources:
+    id_resource_raremetal: 15000
+    id_resource_volatile: 15000
+    id_resource_steel: 10000
+    id_resource_chips: 1000

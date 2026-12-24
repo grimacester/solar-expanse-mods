@@ -187,28 +187,9 @@ namespace RealisticClimate
             var gases = GasRows(o);
             double P = hp.pressure;
             if (GiantHeat(o, hp, gases, P).HasValue) return null;
-            var w = WaterDef(o);
-            if (w == null) return null;
-            var info = w.TerraformationInfo;
-            if (!(info.vaporizationLatentHeat > 0) || !(info.baseTemperatureBoiling > 0) || !(info.resourceMolarMass > 0)) return null;
-
-            var k = new WaterCase
-            {
-                o = o, g = hp.gravity, sw = Math.Max(hp.temperatureSwings, 0), L = info.vaporizationLatentHeat, Tb0 = info.baseTemperatureBoiling,
-                Tm = info.temperatureMelting, pTr = info.pressureTriplePoint, eP = ts.earthPressure > 0 ? ts.earthPressure : 1, Mw = info.resourceMolarMass,
-                water = w, dry = new List<KeyValuePair<ResourceDefinition, double>>()
-            };
-            double vapNow = 0;
-            foreach (var kv in gases)
-            {
-                if (ResId(kv.Key) == "water") { vapNow += kv.Value; continue; }
-                double M = kv.Key.TerraformationInfo.resourceMolarMass;
-                if (!(M > 0)) continue;
-                k.dry.Add(kv); k.dryMass += kv.Value; k.nDry += kv.Value / M;
-            }
-            double atmMass = o.CurrentAtmosphereMass;
-            k.perAtm = P > 1e-6 && atmMass > 0 ? atmMass / P : 0;
-            if (!(k.perAtm > 0)) { try { if (o.DesiredPressure > 0) k.perAtm = o.IdealAtmosphereMass / o.DesiredPressure; } catch { } }
+            double vapNow;
+            var k = NewWaterCase(o, hp, gases, out vapNow);
+            if (k == null) return null;
             double liqNow, iceNow;
             WaterOnSurface(o, out liqNow, out iceNow);
             double T = hp.temperature - ts.minKelwin, minK = ts.minKelwin;
@@ -241,6 +222,36 @@ namespace RealisticClimate
                   .Append("   ").Append(have > 0 ? "all water " : "").Append(Pct(l)).Append(" liquid, ").Append(Pct(i)).Append(" ice, ").Append(Pct(v)).Append(" vapour\n");
             }
             return sb.ToString().TrimEnd('\n');
+        }
+
+        // The body's dry air and the game's water numbers, for Settle. Null: no water numbers. perAtm 0: no air to work with.
+        static WaterCase NewWaterCase(ObjectInfo o, TerraformationConfig.HabitabilityParametersNew hp, List<KeyValuePair<ResourceDefinition, double>> gases, out double vapNow)
+        {
+            vapNow = 0;
+            var ts = AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.temperature;
+            double P = hp.pressure;
+            var w = WaterDef(o);
+            if (w == null) return null;
+            var info = w.TerraformationInfo;
+            if (!(info.vaporizationLatentHeat > 0) || !(info.baseTemperatureBoiling > 0) || !(info.resourceMolarMass > 0)) return null;
+
+            var k = new WaterCase
+            {
+                o = o, g = hp.gravity, sw = Math.Max(hp.temperatureSwings, 0), L = info.vaporizationLatentHeat, Tb0 = info.baseTemperatureBoiling,
+                Tm = info.temperatureMelting, pTr = info.pressureTriplePoint, eP = ts.earthPressure > 0 ? ts.earthPressure : 1, Mw = info.resourceMolarMass,
+                water = w, dry = new List<KeyValuePair<ResourceDefinition, double>>()
+            };
+            foreach (var kv in gases)
+            {
+                if (ResId(kv.Key) == "water") { vapNow += kv.Value; continue; }
+                double M = kv.Key.TerraformationInfo.resourceMolarMass;
+                if (!(M > 0)) continue;
+                k.dry.Add(kv); k.dryMass += kv.Value; k.nDry += kv.Value / M;
+            }
+            double atmMass = o.CurrentAtmosphereMass;
+            k.perAtm = P > 1e-6 && atmMass > 0 ? atmMass / P : 0;
+            if (!(k.perAtm > 0)) { try { if (o.DesiredPressure > 0) k.perAtm = o.IdealAtmosphereMass / o.DesiredPressure; } catch { } }
+            return k;
         }
 
         static string Mass(double t)
