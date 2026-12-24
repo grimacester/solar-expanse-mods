@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Route Edit Fix 1.0.1 - BepInEx 5 plugin for Solar Expanse.
+// Route Edit Fix 1.0.2 - BepInEx 5 plugin for Solar Expanse.
 // Base-game bugs when an existing cyclical route is edited (read in build 0.26.12.2.15):
 // 1. PMTabSelectSC.GetListLaunchSpacecraft2 lists the company's shared orbital pod next to the route's own pod: "2 pods".
 //    The window looks for the route's ship only at the front of a stack, so with the shared pod (or idle ships of the same
@@ -15,6 +15,9 @@
 //    building the list was empty and the edit could not go on. A route only stores the launcher's type. Fix: list it.
 // 7. (1.0.1) Confirming an edit put the route's ship into the launcher picked in the window, even when the route was only
 //    waiting for cargo; nothing took it out again, so the launcher stayed busy. Every planned flight does this itself.
+// 8. (1.0.2) The new-route window hides transfer type and extra fuel for a surface-to-orbit route; the edit window forgot to.
+//    The extra fuel boxes never showed the route's real setting (they kept the last click from any route), and a change made
+//    while editing was thrown away. Fix: hide both for these routes, show the real setting, lock it in edit mode.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -33,12 +36,13 @@ using Game.UI.Windows.Elements.ObjectInfoElements;
 using Game.UI.Windows.Elements.PlanMissionElements;
 using Game.UI.Windows.Windows;
 using HarmonyLib;
+using UnityEngine.UI;
 using Data.ScriptableObject;
 using Entry = Game.UI.Windows.Elements.PlanMissionElements.CycleMissionManager.PMMissionParameterCyclicalDataSave;
 
 namespace RouteEditFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.routeeditfix", "Route Edit Fix", "1.0.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.routeeditfix", "Route Edit Fix", "1.0.2")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.routeeditfix";
@@ -73,8 +77,9 @@ namespace RouteEditFix
             n += Hook(h, AccessTools.Method(typeof(PMTabSelectLV), "RefreshLVList"), nameof(LaunchersPre), nameof(LaunchersPost));
             n += Hook(h, AccessTools.Method(typeof(PlanCyclicalMissionWindow), "OnClickSchedule"), nameof(SchedulePre), null);
             n += Hook(h, AccessTools.Method(typeof(CycleMissionManager), "RefreshAfterEdit"), nameof(SaveEntryPre), null);
-            if (n == 6 && fRows != null) Log.LogInfo("Route Edit Fix 1.0.1 active");
-            else Log.LogWarning("Route Edit Fix: only " + n + "/6 hooks found (game updated?)");
+            n += Hook(h, AccessTools.Method(typeof(ScheduleCycliaclMissionUiElements), "SetData"), null, nameof(PlanPagePost));
+            if (n == 7 && fRows != null) Log.LogInfo("Route Edit Fix 1.0.2 active");
+            else Log.LogWarning("Route Edit Fix: only " + n + "/7 hooks found (game updated?)");
         }
 
         static int Hook(Harmony h, MethodInfo m, string pre, string post)
@@ -163,6 +168,7 @@ namespace RouteEditFix
         }
 
         // Launch buildings with every launcher booked: add one, so their type can be picked.
+        static readonly HashSet<string> bookedNoted = new HashSet<string>();   // the list is rebuilt often: one line per route
         static void BookedPost(PMTabSelectLV __instance, ObjectInfo objectInfo, List<RowRocketData> __result)
         {
             try
@@ -181,7 +187,7 @@ namespace RouteEditFix
                     var lv = data.GetFakeLVFromFacility(new ObjectInfoData.FacilityIntTuple { facility = f, i = 0 }, type);
                     if (lv == null) continue;
                     __result.Add(new RowRocketData { launchVehicle = lv });
-                    Note("Editing " + Name(w.ToEdit) + ": " + type.ID + " is booked for another launch, listed anyway");
+                    if (bookedNoted.Add(Name(w.ToEdit) + "|" + type.ID)) Note("Editing " + Name(w.ToEdit) + ": " + type.ID + " is booked for another launch, listed anyway");
                 }
             }
             catch (Exception e) { Oops("Booked launchers", e); }
@@ -221,6 +227,34 @@ namespace RouteEditFix
                 }
             }
             catch (Exception e) { Oops("Launcher", e); }
+        }
+
+        static readonly AccessTools.FieldRef<ScheduleCycliaclMissionUiElements, FuelTakeToggle> fFuel =
+            AccessTools.FieldRefAccess<ScheduleCycliaclMissionUiElements, FuelTakeToggle>("fuelTakeToggle");
+        static readonly AccessTools.FieldRef<ScheduleCycliaclMissionUiElements, TransferToggle> fTransfer =
+            AccessTools.FieldRefAccess<ScheduleCycliaclMissionUiElements, TransferToggle>("transferToggle");
+        static readonly AccessTools.FieldRef<FuelTakeToggle, Toggle> fMinimum = AccessTools.FieldRefAccess<FuelTakeToggle, Toggle>("emptyToggle");
+        static readonly AccessTools.FieldRef<FuelTakeToggle, Toggle> fReturn = AccessTools.FieldRefAccess<FuelTakeToggle, Toggle>("twoWayToggle");
+
+        static void PlanPagePost(ScheduleCycliaclMissionUiElements __instance, PlanCyclicalMissionWindow pcmw)
+        {
+            try
+            {
+                if (pcmw == null || pcmw.ForCode || pcmw.CycleMissionsDataData == null || pcmw.PMMissionParameter == null) return;
+                bool editing = (int)pcmw.CurrentMode == 1 && pcmw.ToEdit != null;
+                var fuel = fFuel(__instance);
+                if (editing && pcmw.PMMissionParameter.OrbitCase)
+                {
+                    fTransfer(__instance).ParentUI.SetActive(false);
+                    fuel.ParentUI.SetActive(false);
+                    return;
+                }
+                bool minimum = editing ? pcmw.ToEdit.EmptyTank : pcmw.CycleMissionsDataData.EmptyTank;
+                fMinimum(fuel).SetIsOnWithoutNotify(minimum);
+                fReturn(fuel).SetIsOnWithoutNotify(!minimum);
+                fuel.SetToggleInteractable(!editing);
+            }
+            catch (Exception e) { Oops("Flight plan page", e); }
         }
 
         static void SchedulePre(PlanCyclicalMissionWindow __instance)
