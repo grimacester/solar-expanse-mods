@@ -9,6 +9,8 @@
 // HabitabilityClass::mirrorsAndShadesInfluenceEstimationIterationsCount passes of
 // HabitabilityParametersNew::UpdateTemperature on a copy of the target's parameters. "Without" is done by
 // setting this target's allocatedCount to 0 for the calculation, then putting it back.
+// 1.8.0: planets show how much light they get: darker far from the Sun, brighter with cannons, dimmer with shades, and mirrors
+//        stretch the light into the night side (PlanetLight.cs). Display only.
 // 1.7.1: Solar Cannons point their barrel away from the Sun (Cannon.BarrelAwayFromSun), and an odd number of cannons or mirrors
 //        no longer overlaps where the ring closes (StationKeeping.cs).
 // 1.7.0: mirrors aimed at other planets in an existing game become Solar Cannons once (Convert.cs); the Solar Cannon data ships in this mod's folder.
@@ -47,7 +49,7 @@ using UnityEngine;
 
 namespace MirrorReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.7.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.8.0")]
     [BepInDependency(OldStationKeeping, BepInDependency.DependencyFlags.SoftDependency)] // so it loads first when present
     public class Plugin : BaseUnityPlugin
     {
@@ -59,7 +61,7 @@ namespace MirrorReadout
         internal const string CannonId = "build_terraform_solar_cannon", MirrorId = "build_terraform_space_mirror";
         internal static bool IsCannon(FacilityBaseDescriptor d) { return d != null && d.ID == CannonId; }
         bool placing;
-        void Update() { if (placing) MirrorStationKeeping.MoveWatch.Tick(); }
+        void Update() { if (placing) MirrorStationKeeping.MoveWatch.Tick(); PlanetLight.Tick(); }
         const string OldStationKeeping = "com.grimacester.solarexpanse.mirrorstationkeeping";
         void Awake()
         {
@@ -112,8 +114,10 @@ namespace MirrorReadout
                 ok++;
             }
             catch (Exception e) { Log.LogError("GetFinalStrengthForObject hook failed: " + e.Message); }
-            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.7.0: " + ok + "/3 hooks; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
+            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.8.0: " + ok + "/3 hooks; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
                 (Physics.Realistic ? ", " + AreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per mirror, " + ShadeAreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per shade" : ""));
+
+            PlanetLight.Init(Config, Log);
 
             if (BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(OldStationKeeping))
             {

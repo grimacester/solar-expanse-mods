@@ -22,7 +22,7 @@ if (-not (Test-Path $Csc)) { throw "C# compiler not found at $Csc (see README, B
 $m = "$Game\Solar Expanse_Data\Managed"
 $b = "$Game\BepInEx\core"
 $refs = @("$b\BepInEx.dll", "$b\0Harmony.dll", "$m\Assembly-CSharp.dll", "$m\UnityEngine.dll", "$m\UnityEngine.CoreModule.dll",
-          "$m\UnityEngine.UI.dll", "$m\UnityEngine.UIModule.dll", "$m\Unity.TextMeshPro.dll", "$m\UnityEngine.InputLegacyModule.dll", "$m\UnityEngine.IMGUIModule.dll", "$m\Sirenix.Serialization.dll", "$m\Sirenix.Utilities.dll", "$m\Sirenix.OdinInspector.Attributes.dll", "$m\Sirenix.Serialization.Config.dll", "$m\netstandard.dll") | ? { Test-Path $_ }
+          "$m\UnityEngine.UI.dll", "$m\UnityEngine.UIModule.dll", "$m\Unity.TextMeshPro.dll", "$m\UnityEngine.InputLegacyModule.dll", "$m\UnityEngine.IMGUIModule.dll", "$m\UnityEngine.AssetBundleModule.dll", "$m\Sirenix.Serialization.dll", "$m\Sirenix.Utilities.dll", "$m\Sirenix.OdinInspector.Attributes.dll", "$m\Sirenix.Serialization.Config.dll", "$m\netstandard.dll") | ? { Test-Path $_ }
 $r = $refs | % { "/r:`"$_`"" }
 $repoUrl = 'https://github.com/grimacester/solar-expanse-mods'
 $utf8 = New-Object Text.UTF8Encoding $false
@@ -48,7 +48,9 @@ Get-ChildItem $PSScriptRoot -Directory | ? { Test-Path "$($_.FullName)\$($_.Name
   New-Item -ItemType Directory -Force $gen | Out-Null
   [IO.File]::WriteAllText("$gen\ModInfo.g.cs", ($info -join "`r`n") + "`r`n", $utf8)
   New-Item -ItemType Directory -Force "$PSScriptRoot\out\$name" | Out-Null
-  & $Csc /nologo /langversion:latest /target:library /optimize+ /deterministic /out:"$PSScriptRoot\out\$name\$name.dll" $r (Get-ChildItem $_.FullName -Filter *.cs | % FullName) "$gen\ModInfo.g.cs"
+  # files in <Mod>\embedded\ go into the DLL as resources, by file name
+  $emb = @(if (Test-Path "$($_.FullName)\embedded") { Get-ChildItem "$($_.FullName)\embedded" -File | % { "/resource:`"$($_.FullName)`",$($_.Name)" } })
+  & $Csc /nologo /langversion:latest /target:library /optimize+ /deterministic /out:"$PSScriptRoot\out\$name\$name.dll" $r $emb (Get-ChildItem $_.FullName -Filter *.cs | % FullName) "$gen\ModInfo.g.cs"
   if ($LASTEXITCODE -ne 0) { throw "build failed: $name" }
   "built out\$name\$name.dll ($ver$(if ($Unsigned) { ', unsigned' }))"
 }

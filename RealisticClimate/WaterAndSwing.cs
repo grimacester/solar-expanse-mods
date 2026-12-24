@@ -12,8 +12,9 @@
 //     wave speed). Damping = |lambda + i I sqrt(w)| / |lambda + h + i I sqrt(w)|, relative to real Earth's, never
 //     more than 1 (thin air keeps the game's swing). Venus at 92 atm: ~3 K (real: almost none); Titan ~1 K;
 //   - 1.12.0: shades and mirrors (LightFactor). A shade takes sunlight off the day side, so the day/night contrast falls with
-//     it; mirrors ring the day-night line and light both sides alike, so they add warmth but no contrast, and a warmer
-//     ground evens out faster (4 sigma T^3). The idea that shades and mirrors should change the swing comes from Lazy
+//     it, and a warmer ground evens out faster (4 sigma T^3). 1.14.0: mirrors light the night side first, until it gets
+//     75% of the day side's light, the rest lights both sides alike (before: all of it both sides alike, which
+//     helped far less). Solar cannons still warm both sides alike. The idea that shades and mirrors should change the swing comes from Lazy
 //     Ranma's Alternative Habitability Model (https://github.com/lazyranma/SEAlternativeHabitabilityModel, MIT);
 //     altered: its model works out separate day and night temperatures and replaces the game's swing, this is one factor
 //     on top of the swing above, equal up and down;
@@ -278,13 +279,32 @@ namespace RealisticClimate
             return double.IsNaN(d) ? 1 : d;
         }
 
-        // 1.12.0: what shades and mirrors do to the swing: contrast (1 - shade) x ground response at this temperature against
+        // Mirrors aimed at the night side can take away at most this share of the day/night contrast (the night side then gets 75%
+        // of the day side's light; a short dark night stays). Same number as PlanetLight.cs in Realistic Mirrors and Shades.
+        const double MirrorEvenShare = 0.75;
+
+        // Share of mirrorsStrength that comes from solar cannons (their beam is not spread over the night side).
+        static double CannonStrength(ObjectInfo o)
+        {
+            double sum = 0;
+            foreach (var id in o.SpaceMirrorsAndShadesTargetingThisObject)
+            {
+                var f = (object)id != null ? id.Object as Game.ObjectInfoDataScripts.CustomFacilitiesAndModules.SpaceMirrorOrShadeFacility : null;
+                if (f == null || f.facilityDescriptor == null || f.facilityDescriptor.ID != "build_terraform_solar_cannon") continue;
+                double v = f.GetFinalStrengthForObject(o) ?? 0;
+                if (v > 0 && !double.IsInfinity(v)) sum += v;
+            }
+            return sum;
+        }
+
+        // 1.12.0: what shades and mirrors do to the swing: contrast (1 - shade) x (1 - night mirrors) x ground response at this temperature against
         // the response without them (same air, T ~ sunlight^1/4). 1 when there are none.
-        internal static double LightFactor(double T, double mirrors, double shades, double dayDays, double inertia)
+        internal static double LightFactor(double T, double mirrors, double cannons, double shades, double dayDays, double inertia)
         {
             double open = 1 - Math.Min(0.99, Math.Max(0, shades)), light = (1 + Math.Max(0, mirrors)) * open;
             double store = inertia * Math.Sqrt(2 * Math.PI / (dayDays * 86400)), lam = 4 * Sigma * T * T * T, lam0 = lam * Math.Pow(light, -0.75);
-            double f = open * Math.Sqrt(lam0 * lam0 + store * store) / Math.Sqrt(lam * lam + store * store);
+            double contrast = open * (1 - Math.Min(MirrorEvenShare, Math.Max(0, mirrors - cannons)));
+            double f = contrast * Math.Sqrt(lam0 * lam0 + store * store) / Math.Sqrt(lam * lam + store * store);
             return double.IsNaN(f) || double.IsInfinity(f) ? 1 : Math.Min(1, f);
         }
 
@@ -319,7 +339,7 @@ namespace RealisticClimate
                 double M = o.CurrentAtmosphereMolarMass; if (M > 1) M /= 1000; if (!(M > 0)) M = 0.029;
                 double R = 0; try { R = o.RadiusKM; } catch { }
                 double damp = Math.Min(1, Damping(T, hp.pressure, hp.gravity, M, R, day) / dEarth);
-                double light = Plugin.SwingLight.Value ? LightFactor(T, hp.mirrorsStrength, hp.shadesStrength, day, Plugin.ThermalInertia.Value) : 1;
+                double light = Plugin.SwingLight.Value ? LightFactor(T, hp.mirrorsStrength, hp.mirrorsStrength > 0 ? CannonStrength(o) : 0, hp.shadesStrength, day, Plugin.ThermalInertia.Value) : 1;
                 double sw = game * Math.Sqrt(day / rot) * damp * light;
                 double cap = Plugin.MaxSwingShare.Value > 0 ? Plugin.MaxSwingShare.Value * T : double.MaxValue;
                 sw = Math.Max(Math.Min(sw, cap), ts.minTemperatureSwings);

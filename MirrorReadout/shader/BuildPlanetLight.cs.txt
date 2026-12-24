@@ -1,0 +1,17 @@
+// Unity editor script (rename to .cs, put in Assets\Editor of an empty Unity 2022.3.22f1 project next to Assets\PlanetLight.shader).
+// Unity.exe -batchmode -quit -projectPath <project> -executeMethod BuildPlanetLight.Run -logFile <log>
+// Then copy <project>\Out\planetlight.bundle to MirrorReadout\embedded\.
+using System.IO;
+using UnityEditor;
+
+public static class BuildPlanetLight
+{
+    public static void Run()
+    {
+        PlayerSettings.colorSpace = UnityEngine.ColorSpace.Gamma;
+        Directory.CreateDirectory("Out");
+        var b = new AssetBundleBuild { assetBundleName = "planetlight.bundle", assetNames = new[] { "Assets/PlanetLight.shader" } };
+        var m = BuildPipeline.BuildAssetBundles("Out", new[] { b }, BuildAssetBundleOptions.ChunkBasedCompression | BuildAssetBundleOptions.StrictMode, BuildTarget.StandaloneWindows64);
+        if (m == null) EditorApplication.Exit(3);
+    }
+}
