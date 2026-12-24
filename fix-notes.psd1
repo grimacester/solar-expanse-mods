@@ -14,7 +14,6 @@
   ElevatorLoadFix         = 'loading a save no longer sends a space elevator counterweight''s stock to low orbit again.'
   ContractStationRetarget = 'a contract tied to a scrapped or destroyed station moves to another of your stations.'
   YearTickFix             = 'yearly population growth comes every 1 January, even if you reload during the year.'
-  MagnetosphereLayerFix   = 'the Magnetospheres map layer shows every body''s magnetic field.'
   DropRingFix             = 'dragging a ship no longer opens the bug report window after an interstellar ship has reached another star.'
   LoadClimateFix          = 'loading a save no longer changes the climate: the game ran 15 months of rain, freezing and evaporation on every load.'
   RouteEditFix            = 'editing a cyclical route keeps its ship, cargo, launchers and name (no second orbital pod in the list, no empty cargo list).'

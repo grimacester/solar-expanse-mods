@@ -25,7 +25,6 @@ On the Steam Workshop as one item: [Bug Fixes](https://steamcommunity.com/shared
 | **Captured Distance Fix** | An asteroid, comet or dwarf planet pushed into a planet's or moon's orbit kept its old distance to the Sun for solar power after a save load (Salacia captured at Venus produced as if it were still in the Kuiper Belt). Captured small bodies now use their parent's distance. |
 | **Elevator Load Fix** | Every save load re-sent a space elevator counterweight's whole stock to the planet's low orbit, so free resources piled up around every planet with an elevator. Only the first send, when the elevator is built, happens now. |
 | **Year Tick Fix** | Every save load pushed the next yearly event a full year ahead, so population growth and the yearly autosave only happened if you played a whole game year without reloading. Yearly events now fall on 1 January and monthly ones on the 1st. |
-| **Magnetosphere Layer Fix** | Switching on the Magnetospheres map layer could show nothing until you hovered over a body's magnetic field value. The button now shows and hides the field of every body. |
 | **Drop Ring Fix** | Once an interstellar ship had reached another star, the first ship or cargo you dragged after starting the game opened the bug report window. The game tried to draw a drop ring round the ship there; objects at other stars now get none. |
 | **Load Climate Fix** | Loading a save ran about 15 months of rain, freezing and evaporation on every body at once, with no game time passing, so a body that was warming up or cooling down came back with another climate (Europa: saved at 18 °C, loaded at -53 °C). Air, water and ice now stay as saved. |
 | **Route Edit Fix** | Editing a surface-to-orbit route listed the company's shared orbital pod next to the route's own ("2 pods"), came up with nothing selected and an empty cargo list and lost the launchers and the name. An edited route now opens as it is. |
@@ -45,7 +44,6 @@ On the Workshop, each feature mod also carries the fixes above that touch the sa
 | Route Save Fix | Mass Driver Cap, Catapult Cadence, Mission Names |
 | Delta-V Guard | Balanced Transfer, Far Transfer Window, Planner Auto Select, Captured Moons |
 | Year Tick Fix | Habitability Rework, Population Readout |
-| Magnetosphere Layer Fix | Realistic Climate, Habitability Rework |
 | Load Climate Fix | Realistic Climate |
 | Route Edit Fix | Mass Driver Cap, Catapult Cadence, Mission Names |
 | Transmitter Fix | Compatibility Patches (with Station Receiver Fix) |
