@@ -330,18 +330,6 @@ namespace MirrorStationKeeping
                 }
                 // 1.7.0: no units left of this kind (a mirror stack converted to Solar Cannons): hide every model. 1.4.3 kept one.
                 int want = built <= 0 ? 0 : (int)Math.Max(1L, Math.Min(Math.Min(built, cap), 5000L));
-                // 1.5.2: once the mirrors spread over several rings, draw only a multiple of the ring count (two rings: an even
-                // number), so every ring holds the same number and the lower/upper alternation closes all the way round.
-                // The odd one out still works; it is drawn when the next mirror is built.
-                if (desc.specialAbilityParameter >= 0 && Plugin.MirrorRing.Value)
-                {
-                    double rKm = body.Radius / 1000.0, sKm = Plugin.MirrorSizeKm.Value * Math.Max(1f, Plugin.Spacing.Value);
-                    if (rKm > 0 && sKm > 0)
-                    {
-                        int rings = HoldPatch.RingsUsed(want, rKm * (Plugin.MirrorOrbitRadii.Value > 0f ? Plugin.MirrorOrbitRadii.Value : 1.2), sKm);
-                        if (rings > 1 && want > 0) want = Math.Max(1, want - want % rings);
-                    }
-                }
                 if (want == have) return;
                 if (want < have)
                 {
@@ -495,12 +483,22 @@ namespace MirrorStationKeeping
             if (MaxRings <= 1 || total <= Math.Max(1, cap0 / 2)) return 1;
             return Math.Min(MaxRings, Math.Max(2, (total + cap0 - 1) / cap0));
         }
-        // 1.5.1: ring of the index-th mirror. All mirrors share one equal angular spacing (360 deg / total) and take
-        // turns between the rings (lower, upper, lower ...), so slot = index and onRing = total for the angle.
-        static int RingOf(int index, int total, double r0, double s, out int slot, out int onRing)
+        // 1.5.1: the models take turns between the rings (lower, upper, lower ...), interleaved. 1.7.1: every ring is spaced by its
+        // own count, so it always closes evenly. A total that does not divide by the rings puts one more on each outer ring (51:
+        // 25 + 26); before, the first and the last model met on one ring at half the gap and overlapped. Even totals look as before.
+        internal static int RingSlot(int index, int total, int rings, out int slot, out int onRing)
         {
-            slot = index; onRing = Math.Max(1, total);
-            return index % RingsUsed(total, r0, s);
+            total = Math.Max(1, total); rings = Math.Max(1, Math.Min(rings, total));
+            int each = total / rings, extra = total % rings, ring;
+            if (index < each * rings) { ring = index % rings; slot = index / rings; }
+            else { ring = rings - extra + (index - each * rings); slot = each; }
+            onRing = each + (ring >= rings - extra ? 1 : 0);
+            return ring;
+        }
+        // Angle of a slot: each ring starts one shared step after the one inside it, which makes the zigzag.
+        internal static float RingAngle(int ring, int slot, int onRing, int total)
+        {
+            return 2f * Mathf.PI * ((float)slot / Math.Max(1, onRing) + (float)ring / Math.Max(1, total));
         }
         const float MaxShadeStep = 12f * Mathf.Deg2Rad;
 
@@ -782,7 +780,7 @@ namespace MirrorStationKeeping
             }
             if (n.sqrMagnitude < 1e-6f) return;
             n.Normalize();
-            if (k == Kind.Shade ? Plugin.FlipShades.Value : Plugin.FlipMirrors.Value) n = -n;   // every model shows the same side; this picks which
+            if (k == Kind.Shade ? Plugin.FlipShades.Value : k == Kind.Cannon ? MirrorReadout.Plugin.CannonBarrelAway.Value : Plugin.FlipMirrors.Value) n = -n;   // every model shows the same side; this picks which
             var r1 = Quaternion.FromToRotation(t.TransformDirection(ax[0]), n) * t.rotation;
             Vector3 refP = Vector3.ProjectOnPlane(rollRef, n);
             if (k == Kind.Shade) refP = Quaternion.AngleAxis(45f, n) * refP;   // 1.3.6: the shade square sits corner-up in its mesh; turn it edge-up so the array tiles flat
@@ -866,8 +864,11 @@ namespace MirrorStationKeeping
                         double sz = DesignSize(__instance, k) * Mathf.Max(1f, Plugin.Spacing.Value);
                         if (sz > 0)
                         {
-                            ringNo = RingOf(index, g.members.Count, baseRadii * ob.visR, sz, out slot0, out onRing); ringRadii = (float)(RingR(baseRadii * ob.visR, sz, ringNo) / ob.visR);
                             ringsUsed = RingsUsed(g.members.Count, baseRadii * ob.visR, sz);
+                            ringNo = RingSlot(index, g.members.Count, ringsUsed, out slot0, out onRing); ringRadii = (float)(RingR(baseRadii * ob.visR, sz, ringNo) / ob.visR);
+                            // 1.7.1: rings with unequal counts can't interleave all the way round; where two cannons line up, leave a gap
+                            // (mirror rings are already apart along the Sun line)
+                            if (cannon && g.members.Count % ringsUsed != 0) ringRadii += (float)(ringNo * 0.3 * sz / ob.visR);
                         }
                     }
                     if (ringRadii <= 0f) ringRadii = baseRadii;
@@ -883,7 +884,7 @@ namespace MirrorStationKeeping
                             ringZ = (float)(dk * Plugin.MirrorRingStagger.Value * sz * (dk > 0 ? Math.Max(1.0, rk / rm) : 1.0));
                         }
                     }
-                    float ang = 2f * Mathf.PI * slot0 / onRing;   // 1.5.1: one equal spacing shared by all rings (1.4.1: per ring, odd rings half a slot on)
+                    float ang = RingAngle(ringNo, slot0, onRing, g.members.Count);
                     if (Plugin.MirrorOrbit.Value && known)
                     {
                         // 1.3.2: dawn-dusk polar orbit, the ring turns along the day/night line. 1.5.1: every ring turns at the

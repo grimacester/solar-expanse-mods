@@ -9,6 +9,8 @@
 // HabitabilityClass::mirrorsAndShadesInfluenceEstimationIterationsCount passes of
 // HabitabilityParametersNew::UpdateTemperature on a copy of the target's parameters. "Without" is done by
 // setting this target's allocatedCount to 0 for the calculation, then putting it back.
+// 1.7.1: Solar Cannons point their barrel away from the Sun (Cannon.BarrelAwayFromSun), and an odd number of cannons or mirrors
+//        no longer overlaps where the ring closes (StationKeeping.cs).
 // 1.7.0: mirrors aimed at other planets in an existing game become Solar Cannons once (Convert.cs); the Solar Cannon data ships in this mod's folder.
 // 1.6.6: models no longer vanish when magnetic field lines are drawn at the body (StationKeeping.cs).
 // 1.6.5: models no longer jump while a ship is dragged over the map (StationKeeping.cs).
@@ -45,7 +47,7 @@ using UnityEngine;
 
 namespace MirrorReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.7.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.7.1")]
     [BepInDependency(OldStationKeeping, BepInDependency.DependencyFlags.SoftDependency)] // so it loads first when present
     public class Plugin : BaseUnityPlugin
     {
@@ -53,6 +55,7 @@ namespace MirrorReadout
         internal static ConfigEntry<string> Model;
         internal static ConfigEntry<double> AreaKm2, ShadeAreaKm2, CannonEfficiency;
         internal static ConfigEntry<float> CannonOrbitRadii;
+        internal static ConfigEntry<bool> CannonBarrelAway;
         internal const string CannonId = "build_terraform_solar_cannon", MirrorId = "build_terraform_space_mirror";
         internal static bool IsCannon(FacilityBaseDescriptor d) { return d != null && d.ID == CannonId; }
         bool placing;
@@ -79,6 +82,8 @@ namespace MirrorReadout
                 "The beam does not spread, so every target gets all of it. 0.1935 = about 3x one mirror at Mars when built at Mercury (0.387 AU); built farther from the Sun it sends less.");
             CannonOrbitRadii = Config.Bind("Cannon", "OrbitRadii", 2.25f,
                 "Solar Cannon ring distance from the body's centre, in body radii (display only). If the body's mirror rings reach farther, the cannons sit just outside them.");
+            CannonBarrelAway = Config.Bind("Cannon", "BarrelAwayFromSun", true,
+                "Solar Cannon models: the barrel end points away from the Sun (display only). Off = toward the Sun.");
             MirrorConvert.Bind(Config);
             var h = new Harmony("com.grimacester.solarexpanse.mirrorreadout");
             int ok = 0;
