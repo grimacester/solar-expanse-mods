@@ -8,7 +8,7 @@ research_terraforming_solar_cannon:
   researchSubType: SubBranch_Terraforming
   isLocked: false
   isLockedForUI: false
-  workHourToComplete: 4320000
+  workHourToComplete: 8640000
   stage: 0
   subStage: -1
   showInTree: false

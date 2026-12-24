@@ -8,7 +8,7 @@ research_rc_bosch_reactor:
   researchSubType: SubBranch_Terraforming
   isLocked: false
   isLockedForUI: false
-  workHourToComplete: 2160000
+  workHourToComplete: 4080000
   stage: 0
   subStage: -1
   showInTree: false

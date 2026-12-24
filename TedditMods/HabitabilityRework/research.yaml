@@ -10,7 +10,7 @@ research_hab_deployable_shield:
   researchSubType: SubBranch_Terraforming
   isLocked: false
   isLockedForUI: false
-  workHourToComplete: 3000000
+  workHourToComplete: 4080000
   stage: 0
   subStage: -1
   showInTree: false
@@ -32,7 +32,7 @@ research_hab_lavatube:
   researchSubType: SubBranch_Colonization
   isLocked: false
   isLockedForUI: false
-  workHourToComplete: 3000000
+  workHourToComplete: 4800000
   stage: 0
   subStage: -1
   showInTree: false
@@ -52,7 +52,7 @@ research_hab_gravdrug_1:
   researchSubType: SubBranch_Biotech
   isLocked: false
   isLockedForUI: false
-  workHourToComplete: 2160000
+  workHourToComplete: 3000000
   stage: 0
   subStage: -1
   showInTree: false
@@ -69,7 +69,7 @@ research_hab_gravdrug_2:
   researchSubType: SubBranch_Biotech
   isLocked: false
   isLockedForUI: false
-  workHourToComplete: 3600000
+  workHourToComplete: 4800000
   stage: 0
   subStage: -1
   showInTree: false
@@ -87,7 +87,7 @@ research_hab_aerostat:
   researchSubType: SubBranch_LifeSupport
   isLocked: false
   isLockedForUI: false
-  workHourToComplete: 3600000
+  workHourToComplete: 7200000
   stage: 0
   subStage: -1
   showInTree: false
@@ -107,7 +107,7 @@ research_terraforming_magnet1:
   description: "Superconducting coil rings around a settlement deflect charged particles. Replaces the planet-wide magnetosphere generator, which was never practical."
   isLocked: false
   isLockedForUI: false
-  workHourToComplete: 2160000
+  workHourToComplete: 3000000
   requirementsResearch:
     - research_category_terraforming
     - research_electromag_1

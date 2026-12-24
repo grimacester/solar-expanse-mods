@@ -1,7 +1,7 @@
 {
     "id": "com.grimacester.habitability-rework",
     "name": "Habitability Rework",
-    "version": "2.0.0",
+    "version": "2.0.1",
     "author": "grimacester",
     "description": "Where people live matters: habitability from radiation, gravity, gear and confinement, with magnetic shields, lava-tube and floating cities and gravity countermeasures to answer it. Drives supply use and population growth.",
     "workshopId": "3861051121",
