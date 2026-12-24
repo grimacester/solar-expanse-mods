@@ -4,6 +4,7 @@
 // radiation dose, the gear needed outdoors, confinement, explosive air, volcanism), scored per kind of housing, and it
 // drives supply use and population growth. Ships with the Teddit data (teddit.json + yaml in the same folder) that adds
 // magnetic shields, lava-tube and floating cities, gravity countermeasures and water recycling.
+// 2.1.0: oxygen meter by partial pressure, pressure icon by the score (OxygenMeter.cs).
 // 2.0.0: split out of Realistic Climate 1.12.0 (Habitability.cs, HabitabilityLegacy.cs, Population.cs came from there,
 //        histories in their headers). Settings move from realisticclimate.cfg [Habitability] / [Population] to this
 //        mod's own cfg, copied once on first start. Works on any temperature model; made with Realistic Climate.
@@ -26,7 +27,7 @@ using UnityEngine;
 
 namespace HabitabilityRework
 {
-    [BepInPlugin("com.grimacester.solarexpanse.habitabilityrework", "Habitability Rework", "2.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.habitabilityrework", "Habitability Rework", "2.1.0")]
     [BepInDependency("com.grimacester.solarexpanse.realisticclimate", BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
@@ -37,7 +38,7 @@ namespace HabitabilityRework
         internal static ConfigEntry<double> VolcanismPenalty;
         internal static ConfigEntry<double> ExplosiveAirPenalty, ShieldPeople, SpaceGcr, SolarStorms, FloatMinLift, FloatMaxTempC, SpinMaxGravity, SupplyMult, UndergroundMinDose, FacilityMaxDose;
         internal static ConfigEntry<bool> SwapOldMagnets;
-        internal static ConfigEntry<bool> HabTooltip;
+        internal static ConfigEntry<bool> HabTooltip, OxygenMeter, PressureMeter;
         internal static ConfigEntry<string> PopModel;
         internal static ConfigEntry<double> PopMaxRate, PopFoodYears, PopHabZero, PopHabFull;
         internal static ConfigEntry<bool> PopLog;
@@ -86,6 +87,10 @@ namespace HabitabilityRework
             FloatMaxTempC = Config.Bind("Habitability", "FloatingCityMaxTempC", 50.0, "Floating cities cannot sit in air hotter than this (cooling a kilometre-wide hull).");
             SpinMaxGravity = Config.Bind("Habitability", "SpinHabitatMaxGravity", 0.5, "Spin habitats are offered where surface gravity is below this (m/s2).");
             HabTooltip = Config.Bind("Habitability", "Tooltip", true, "Habitability tooltip: LIVING HERE section with every housing option and the recommended one.");
+            OxygenMeter = Config.Bind("Habitability", "BreathableOxygenMeter", true,
+                "The composition icon and tooltip show the oxygen's own pressure (breathable from 16 to 50 kPa) and the tons still needed, instead of the game's 19.5% share of the air. Needs Model = Realistic and Tooltip = true.");
+            PressureMeter = Config.Bind("Habitability", "ComfortPressureMeter", true,
+                "The pressure icon turns green where people need no pressure gear (0.35 to 3 atm, as the score counts it), instead of only near 1 atm. Needs Model = Realistic and Tooltip = true.");
             PopModel = Config.Bind("Population", "GrowthModel", "Habitability",
                 "Habitability: yearly growth = (housing + food + habitability) / 3 x MaxRate. Housing is the game's own term; food = years the stockpile " +
                 "lasts / FoodYears (1 whenever intake covers use; negative when empty and short, as in the game); habitability = (score - HabitabilityZero) / " +
@@ -112,7 +117,7 @@ namespace HabitabilityRework
             catch (Exception e) { Log.LogError("UpdateTemperature hook failed: " + e); }
             Hab.PatchHab(h, ref ok);
             Hab.PatchPopulation(h, ref ok);
-            Log.LogInfo("Habitability Rework 2.0.0: " + ok + " hooks; habitability " + HabModel.Value + ", supply x" +
+            Log.LogInfo("Habitability Rework 2.1.0: " + ok + " hooks; habitability " + HabModel.Value + ", supply x" +
                 SupplyMult.Value.ToString("0.##", CultureInfo.InvariantCulture) + ", population growth " + PopModel.Value +
                 " (max " + (PopMaxRate.Value * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%/yr)");
         }

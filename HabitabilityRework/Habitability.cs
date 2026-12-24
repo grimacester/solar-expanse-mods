@@ -516,21 +516,21 @@ namespace HabitabilityRework
             {
                 if (kPa < 6.3) need(35, "full pressure suit");
                 else if (kPa < 15) need(25, "counterpressure suit");
-                else if (kPa < 35) need(20, "sealed oxygen mask");
+                else if (kPa < OpenAirKPa) need(20, "sealed oxygen mask");
                 else if (e.P > 30) need(100, "pressure too high to go outside");
-                else if (e.P > 3) need(10 + (e.P - 3) / 27 * 20, "mixed-gas breathing gear (narcosis)");
+                else if (e.P > NarcosisAtm) need(10 + (e.P - 3) / 27 * 20, "mixed-gas breathing gear (narcosis)");
             }
             else if (part == 1)
             {
                 if (kPa >= 6.3)
                 {
-                    if (e.O2 < 11) need(20, "sealed oxygen mask");
-                    else if (e.O2 < 16) need(5, "loose oxygen mask");
-                    else if (e.O2 > 50) need(20, "sealed mask (oxygen toxicity)");
+                    if (e.O2 < O2Sealed) need(20, "sealed oxygen mask");
+                    else if (e.O2 < O2Breathable) need(5, "loose oxygen mask");
+                    else if (e.O2 > O2Toxic) need(20, "sealed mask (oxygen toxicity)");
                     // 1.9.13: methane is not toxic (it only displaces oxygen, counted above), but with oxygen it burns (see Flammable)
                     if (Flammable(e)) need(25, "spark-proof gear (flammable air)");
-                    if (e.CO2 >= 3) need(20, "sealed mask (CO2)");
-                    else if (e.CO2 >= 1) need(8, "air mask on long shifts (CO2)");
+                    if (e.CO2 >= CO2Toxic) need(20, "sealed mask (CO2)");
+                    else if (e.CO2 >= CO2Mask) need(8, "air mask on long shifts (CO2)");
                 }
             }
             else
@@ -894,6 +894,8 @@ namespace HabitabilityRework
                         : "Weightless: bones and muscles waste fast; hours of exercise every day (" + Pen(GravPen(0)) + ").");
                     return;
                 }
+                SetOxygen(__instance, o, e);
+                SetPressure(__instance, o, e);
                 Housing hb; var pl = Player();
                 ReadyScore(pl != null ? o.GetObjectInfoData(pl) : null, e, done, out hb);
                 if (hb == Housing.Cloud)
