@@ -1,12 +1,12 @@
-// Realistic Climate 1.15.0
+// Realistic Climate 1.15.1
 // Bosch reactors (building build_rc_bosch_reactor, shipped as Teddit data in TedditMods\BoschReactor):
-//   CO2 + 2 H2 -> C + 2 H2O over iron dust. Hydrogen and metal come from storage, carbon goes to storage, the water leaves
-//   as vapour (all of that is in the building's data, run by the game's refinery). This file takes the CO2 out of the
-//   body's air and holds the reactor back where the air has little of it.
-// Scale, tuned for play: the game's air is ~200 times heavier against its oceans than real air is, so the real 11 t of CO2 per
-//   t of hydrogen would drown Venus under ~50 Earth oceans. [BoschReactor] RockShare: for each t of CO2 that becomes carbon
-//   and water, this many more react with the wet, iron-rich dust and leave the air as carbonate rock. At 49 a new game's Venus
-//   needs ~1.6 Mt of hydrogen and ends with about one Earth ocean. 0 = the bare reaction.
+//   CO2 + 2 H2 -> C + 2 H2O over iron dust. Hydrogen and metal come from storage. Some carbon goes to storage, the rest lands as
+//   a carbon deposit; the water leaves as vapour (all of that is in the building's data, run by the game's refinery). This file
+//   takes the CO2 out of the body's air (44/12 t for each t of carbon made) and holds the reactor back where the air has little.
+// Scale, tuned for play: the game's air is ~200 times heavier against its oceans than real air is. If all the oxygen became water,
+//   a new game's Venus would need 82 Mt of hydrogen and drown under ~50 Earth oceans. Instead most of the steam rusts the hot
+//   iron-rich ground and dust (3 Fe + 4 H2O -> Fe3O4 + 4 H2) and gives its hydrogen back. So all the carbon is real, water and
+//   hydrogen keep their real 9:1, and only the oxygen in the rust leaves the game. Venus ends near the water the game wants.
 // Works on any body with a surface and CO2 in its air; no body names.
 using System;
 using System.Collections.Generic;
@@ -25,7 +25,7 @@ namespace RealisticClimate
     static partial class Climate
     {
         const string BoschId = "build_rc_bosch_reactor";
-        const double BoschCo2PerH2 = 11; // t, 44 / 4
+        static readonly System.Reflection.FieldInfo refinerOutput = AccessTools.Field(typeof(RefinerData), "output");
 
         internal static void PatchBosch(Harmony h, ref int ok)
         {
@@ -45,11 +45,14 @@ namespace RealisticClimate
             return fullAtm > 0 ? Math.Min(1, co2Atm / fullAtm) : 1;
         }
 
-        static double BoschHydrogen(FacilityBaseDescriptor d)
+        // t of CO2 one reactor takes a day at full speed: whatever its carbon came from (before any refinery bonus).
+        static double BoschCo2PerDay(FacilityBaseDescriptor d)
         {
-            var input = d.refinerData != null ? d.refinerData.Input : null;
-            if (input != null) foreach (var i in input) if (i.resource != null && ResId(i.resource) == "hydrogen") return i.ratePerDay;
-            return 0;
+            double carbon = 0;
+            var made = d.refinerData != null ? refinerOutput.GetValue(d.refinerData) as RefinerData.RefineryDataItem[] : null;
+            if (made != null) foreach (var i in made) if (i.resource != null && ResId(i.resource) == "volatile") carbon += i.ratePerDay;
+            if (d.Byproducts != null) foreach (var b in d.Byproducts) if (b.resource != null && ResId(b.resource) == "volatile") carbon += b.rate;
+            return carbon * 44 / 12;
         }
 
         static bool Co2Of(ObjectInfo o, out double tonnes, out double atm)
@@ -72,8 +75,6 @@ namespace RealisticClimate
             atm = tonnes / 44 / moles * hp.pressure;
             return true;
         }
-
-        static double BoschCo2PerDay(FacilityBaseDescriptor d) { return BoschHydrogen(d) * BoschCo2PerH2 * (1 + Math.Max(0, Plugin.BoschRock.Value)); }
 
         public static void BoschScalePostfix(ref double __result, ObjectInfoData objectInfoData, double days, long enabled, FacilityBaseDescriptor facilityBaseDescriptor)
         {

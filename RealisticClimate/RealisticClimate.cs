@@ -36,6 +36,7 @@
 // To force a gas to evaporate, the mod stores a huge saturation pressure for it before the game's condensation step
 // (the game lets a stored value fall only 10% per update, so the gas share goes to 100%) and removes it after.
 // 1.2.6: GASES section in the Pressure tooltip, each gas by volume and mass (GasList.cs).
+// 1.15.1: the carbon from Bosch reactors lands as a carbon deposit; the spare oxygen rusts the ground.
 // 1.15.0: Bosch reactors turn CO2 in the air into carbon and water (BoschReactor.cs, building in TedditMods\BoschReactor).
 // 1.14.0: mirrors light the night side first, so they shrink the day/night swing (WaterAndSwing.cs).
 // 1.13.0: habitability, population growth and the old-generator handling moved to Habitability Rework 2.0.0 (its own
@@ -68,7 +69,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.15.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.15.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -77,7 +78,7 @@ namespace RealisticClimate
         internal static ConfigEntry<bool> LogTemps, GiantsKeepGases, GiantsThaw, RealBoiling, CriticalPoint, DynamicAlbedo, SaturationNow;
         internal static ConfigEntry<double> RainSpeed, ThermalInertia, MaxSwingShare;
         internal static ConfigEntry<bool> DaySwing, SwingLight, WaterTooltip, GasTooltip;
-        internal static ConfigEntry<double> VolcanicHeat, BoschRock, BoschFullAtm, BoschStopKPa;
+        internal static ConfigEntry<double> VolcanicHeat, BoschFullAtm, BoschStopKPa;
         internal static ConfigEntry<bool> Chemistry;
         internal static ConfigEntry<double> ChemistrySpeed;
         internal static ConfigEntry<string> SolarDays, ReleaseMt;
@@ -221,9 +222,6 @@ namespace RealisticClimate
             ChemistrySpeed = Config.Bind("Chemistry", "Speed", 1.0,
                 "Speed of the reaction. 1 = about 100 years until the scarcer gas is used up at a third of Earth's sunlight in dry air (Titan with ~28x sunlight from mirrors). " +
                 "Four times the light doubles the pace, humid air up to triples it, hydrogen goes four times faster than methane. 2 = twice as fast.");
-            BoschRock = Config.Bind("BoschReactor", "RockShare", 49.0,
-                "Bosch reactors: for each t of CO2 turned into carbon and water, this many more leave the air as carbonate rock. 1 t of hydrogen removes 11 x (1 + this) t of CO2. " +
-                "49 clears a new game's Venus with ~1.6 Mt of hydrogen and leaves about one Earth ocean. 0 = the bare reaction (82 Mt of hydrogen, ~50 Earth oceans).");
             BoschFullAtm = Config.Bind("BoschReactor", "FullSpeedCO2Atm", 3.0,
                 "Bosch reactors run at full speed from this CO2 partial pressure (atm) up, and slower in proportion below it. 0 = always full speed.");
             BoschStopKPa = Config.Bind("BoschReactor", "StopBelowCO2kPa", 0.5,
@@ -277,7 +275,7 @@ namespace RealisticClimate
             catch (Exception e) { Log.LogError("Pressure tooltip hook failed: " + e); }
             Climate.PatchChemistry(h, ref ok);
             Climate.PatchBosch(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.15.0: " + ok + " hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.15.1: " + ok + " hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + " (shades and mirrors " + SwingLight.Value + ")" + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);
