@@ -1,0 +1,21 @@
+enabled: true
+
+research_rc_bosch_reactor:
+  name: "Bosch Reactors"
+  description: "Venus keeps ninety atmospheres of carbon dioxide over a ground hot enough to melt lead, and not a drop of water. Blow hydrogen and iron dust into air like that and it comes apart: the carbon falls as graphite, the oxygen leaves as steam. Carl Bosch knew the reaction in the 1910s. Nobody had tried it on a planet. Once the ground cools, the steam comes down as the first rain Venus has seen in a billion years."
+  icon: icons/bosch_tech.png
+  researchType: Biotech
+  researchSubType: SubBranch_Terraforming
+  isLocked: false
+  isLockedForUI: false
+  workHourToComplete: 2160000
+  stage: 0
+  subStage: -1
+  showInTree: false
+  newViewResearchTreeParent: research_terraforming_2
+  requirementsResearch:
+    - research_terraforming_2
+    - research_chem_main4
+  unlocks:
+    - action: UnlockFacility
+      id: build_rc_bosch_reactor

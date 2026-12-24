@@ -1,0 +1,37 @@
+enabled: true
+
+# Hydrogen + CO2 from the air -> carbon + water, by weight 2 H2 (+ 22 CO2) -> 6 C + 18 H2O.
+# Realistic Climate (1.15.0+) takes the CO2 out of the air and slows the reactor where there is little of it.
+build_rc_bosch_reactor:
+  facilityType: Terraformation
+  possiblePlacement: Surface
+  icon: icons/bosch.png
+  name: "Bosch Reactor"
+  description: "Blows hydrogen and iron dust into the air, where carbon dioxide turns into carbon and water. The carbon is collected; the water leaves as steam and comes down as rain once the world is cool enough. The wet dust binds still more of the gas into rock. Made for Venus, but any world with carbon dioxide in its air will do: the thicker it is, the faster the reactor works, up to about 1,100 t a day. It stops when only a trace is left."
+  maintenanceCostPerDay: 25
+  energyConsumption: 30
+  needWorkersToWork: 40
+  isLocked: true
+  specialAbility: Refiner
+  specialAbilityParameter: 0
+  upkeepStacking: false
+  upkeepStackingValue: 0
+  blockStacking: false
+  canBuildBy: None
+  timeToBuildInDays: 600
+  constructionEquipmentCountIsRequired: true
+  facilityItemClass: RefineryFacility
+  buildCost: 0
+  buildResources:
+    id_resource_metal: 1000
+    id_resource_steel: 600
+    id_resource_raremetal: 100
+  refinerInput:
+    id_resource_hydrogen: 2
+    id_resource_metal: 0.5
+  refinerOutput:
+    id_resource_volatile: 6
+  byproducts:
+    - resource: id_resource_water
+      rate: 18
+      state: Gas

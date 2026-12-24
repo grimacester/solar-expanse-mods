@@ -84,6 +84,8 @@ namespace RealisticClimate
                   .Append(" <color=#999999>(").Append(Share(r.Value[1] / mAll)).Append(")</color>\n");
             string chem = ChemistryNote(o);
             if (chem != null) sb.Append(chem);
+            string bosch = BoschNote(o);
+            if (bosch != null) sb.Append(bosch);
             return sb.ToString().TrimEnd('\n');
         }
 
