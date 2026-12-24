@@ -10,7 +10,7 @@ research_impact_deorbit:
   researchSubType: SubBranch_Spacecraft
   isLocked: false
   isLockedForUI: false
-  workHourToComplete: 7200000
+  workHourToComplete: 3000000
   stage: 0
   subStage: -1
   showInTree: false
@@ -28,7 +28,7 @@ research_impact_roche:
   researchSubType: SubBranch_Spacecraft
   isLocked: false
   isLockedForUI: false
-  workHourToComplete: 14400000
+  workHourToComplete: 4800000
   stage: 0
   subStage: -1
   showInTree: false
