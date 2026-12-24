@@ -6,13 +6,13 @@
 @{
   SolarExpanseBugFixes      = 'RouteSaveFix', 'StationIdFix', 'StationRemovalRedirect', 'StationSolarFix', 'TransmitterFix', 'CyclicFailReason',
                               'CyclicFastestFix', 'FleetLaunchFix', 'DeltaVGuard', 'AsteroidMassFix', 'CapturedDistanceFix', 'ElevatorLoadFix',
-                              'ContractStationRetarget', 'YearTickFix', 'MagnetosphereLayerFix', 'DropRingFix', 'LoadClimateFix'
+                              'ContractStationRetarget', 'YearTickFix', 'MagnetosphereLayerFix', 'DropRingFix', 'LoadClimateFix', 'RouteEditFix'
   SolarExpanseCompatPatches = 'DepositSelectorFix', 'TedditOrbitFix', 'StationReceiverFix', 'LagFix', 'UXTweaksTrim', 'TransmitterFix'
 
   BalancedTransfer  = 'BalancedTransfer', 'CyclicFastestFix', 'CyclicFailReason', 'DeltaVGuard'      # cyclic legs, planner delta-v
-  MassDriverCap     = 'MassDriverCap', 'RouteSaveFix', 'CyclicFastestFix', 'CyclicFailReason'        # mass-driver routes, wait for cargo
-  CatapultCadence   = 'CatapultCadence', 'RouteSaveFix', 'CyclicFastestFix', 'CyclicFailReason'      # catapult routes
-  MissionNames      = 'MissionNames', 'RouteSaveFix'                                                 # the save gave catapult routes one shared name
+  MassDriverCap     = 'MassDriverCap', 'RouteSaveFix', 'RouteEditFix', 'CyclicFastestFix', 'CyclicFailReason'        # mass-driver routes, wait for cargo
+  CatapultCadence   = 'CatapultCadence', 'RouteSaveFix', 'RouteEditFix', 'CyclicFastestFix', 'CyclicFailReason'      # catapult routes
+  MissionNames      = 'MissionNames', 'RouteSaveFix', 'RouteEditFix'                                                 # the save gave catapult routes one shared name
   PlannerAutoSelect = 'PlannerAutoSelect', 'FleetLaunchFix', 'DeltaVGuard'                           # the planner's ship list and delta-v
   FarTransferWindow = 'FarTransferWindow', 'DeltaVGuard'                                             # planner delta-v
   OuterBelts        = 'OuterBelts', 'AsteroidMassFix', 'CapturedDistanceFix', 'FleetLaunchFix'       # whole-asteroid pushes, captured bodies
