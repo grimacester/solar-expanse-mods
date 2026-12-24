@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Route Edit Fix 1.0.0 - BepInEx 5 plugin for Solar Expanse.
+// Route Edit Fix 1.0.1 - BepInEx 5 plugin for Solar Expanse.
 // Base-game bugs when an existing cyclical route is edited (read in build 0.26.12.2.15):
 // 1. PMTabSelectSC.GetListLaunchSpacecraft2 lists the company's shared orbital pod next to the route's own pod: "2 pods".
 //    The window looks for the route's ship only at the front of a stack, so with the shared pod (or idle ships of the same
@@ -11,6 +11,10 @@
 // 3. The launchers of both legs come up unselected, and opening their tab wrote "none". Fix: select the route's own type.
 // 4. The route's name was thrown away. Fix: keep the name in the name box.
 // 5. Modules of the return leg were handed back at the origin. Fix: at the destination, where they were taken.
+// 6. (1.0.1) A mass driver, rail or elevator that is booked for a launch was left out of the launcher list, so with one such
+//    building the list was empty and the edit could not go on. A route only stores the launcher's type. Fix: list it.
+// 7. (1.0.1) Confirming an edit put the route's ship into the launcher picked in the window, even when the route was only
+//    waiting for cargo; nothing took it out again, so the launcher stayed busy. Every planned flight does this itself.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -21,6 +25,9 @@ using BepInEx.Logging;
 using CustomUpdate;
 using Game;
 using Game.Info;
+using Game.ObjectInfoDataScripts;
+using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
+using Manager;
 using Data;
 using Game.UI.Windows.Elements.ObjectInfoElements;
 using Game.UI.Windows.Elements.PlanMissionElements;
@@ -31,7 +38,7 @@ using Entry = Game.UI.Windows.Elements.PlanMissionElements.CycleMissionManager.P
 
 namespace RouteEditFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.routeeditfix", "Route Edit Fix", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.routeeditfix", "Route Edit Fix", "1.0.1")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.routeeditfix";
@@ -62,11 +69,12 @@ namespace RouteEditFix
             int n = 0;
             n += Hook(h, AccessTools.Method(typeof(PMTabSelectSC), "GetListLaunchSpacecraft2"), null, nameof(ShipsPost));
             n += Hook(h, AccessTools.Method(typeof(StackedRowRocketData), "FromList"), null, nameof(StackPost));
+            n += Hook(h, AccessTools.Method(typeof(PMTabSelectLV), "GetListLaunchLV"), null, nameof(BookedPost));
             n += Hook(h, AccessTools.Method(typeof(PMTabSelectLV), "RefreshLVList"), nameof(LaunchersPre), nameof(LaunchersPost));
             n += Hook(h, AccessTools.Method(typeof(PlanCyclicalMissionWindow), "OnClickSchedule"), nameof(SchedulePre), null);
             n += Hook(h, AccessTools.Method(typeof(CycleMissionManager), "RefreshAfterEdit"), nameof(SaveEntryPre), null);
-            if (n == 5 && fRows != null) Log.LogInfo("Route Edit Fix 1.0.0 active");
-            else Log.LogWarning("Route Edit Fix: only " + n + "/5 hooks found (game updated?)");
+            if (n == 6 && fRows != null) Log.LogInfo("Route Edit Fix 1.0.1 active");
+            else Log.LogWarning("Route Edit Fix: only " + n + "/6 hooks found (game updated?)");
         }
 
         static int Hook(Harmony h, MethodInfo m, string pre, string post)
@@ -154,6 +162,31 @@ namespace RouteEditFix
             catch (Exception e) { Oops("Ship order", e); }
         }
 
+        // Launch buildings with every launcher booked: add one, so their type can be picked.
+        static void BookedPost(PMTabSelectLV __instance, ObjectInfo objectInfo, List<RowRocketData> __result)
+        {
+            try
+            {
+                var w = Editing(__instance.PlanMissionWindow);
+                if (w == null || __result == null || objectInfo == null) return;
+                var data = objectInfo.GetObjectInfoData(w.PMMissionParameter.FlyCompany);
+                if (data == null || data.ListFacility == null) return;
+                foreach (var f in data.ListFacility)
+                {
+                    var b = f as FacilityBonus;
+                    if (b == null || b.BonusData == null || (int)b.BonusData.bonus != 19) continue;
+                    if (f.BuildProgress < 1 || f.SinglePowerProductionMultiplier != 1 || f.Enabled < 1 || f.Quantity < 1) continue;
+                    var type = AllScriptableObjectManager.Instance.AllLaunchVehicleType.GetByID(b.BonusData.fakeLVId);
+                    if (type == null || __result.Exists(r => r != null && r.launchVehicle != null && r.launchVehicle.launchVehicleType == type)) continue;
+                    var lv = data.GetFakeLVFromFacility(new ObjectInfoData.FacilityIntTuple { facility = f, i = 0 }, type);
+                    if (lv == null) continue;
+                    __result.Add(new RowRocketData { launchVehicle = lv });
+                    Note("Editing " + Name(w.ToEdit) + ": " + type.ID + " is booked for another launch, listed anyway");
+                }
+            }
+            catch (Exception e) { Oops("Booked launchers", e); }
+        }
+
         // The game rebuilds the launcher list, selects by rocket instead of by type, and then writes down what is selected.
         static void LaunchersPre(PMTabSelectLV __instance, out LaunchVehicleType __state)
         {
@@ -199,6 +232,8 @@ namespace RouteEditFix
                 var data = w.CycleMissionsDataData;
                 string name = w.PMMissionParameter.MissionName;
                 data.CustomNameFromPlanMission = string.IsNullOrEmpty(name) ? w.ToEdit.customNameFromPlanMission : name;
+                // The route keeps the launcher's type (in data); without this the ship would occupy the launcher itself.
+                w.PMMissionParameter.SetTabLV(new List<ILaunchVehicleInfo>(), 0);
                 // Empties the route's list, so the game's own call (at the origin) finds nothing left.
                 if (w.ToEdit.cargoAllEnd != null && w.ToEdit.cargoAllEnd.ListSM.Count > 0)
                     w.ToEdit.cargoAllEnd.ReleaseSpaceModule(data.B.GetObjectInfoData(data.Company));
