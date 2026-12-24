@@ -34,6 +34,7 @@ namespace RealisticClimate
             {
                 h.Patch(AccessTools.Method(typeof(RefineryFacility), "GetRefineScaleStatic"), postfix: new HarmonyMethod(typeof(Climate), "BoschScalePostfix"));
                 h.Patch(AccessTools.Method(typeof(RefineryFacility), "RefineStatic"), postfix: new HarmonyMethod(typeof(Climate), "BoschRefinePostfix"));
+                h.Patch(AccessTools.Method(typeof(Facility), "GenerateByproducts"), prefix: new HarmonyMethod(typeof(Climate), "BoschSootPrefix"), postfix: new HarmonyMethod(typeof(Climate), "BoschSootPostfix"));
                 h.Patch(AccessTools.Method(typeof(FacilityBaseDescriptor), "GetFacilityStats"), postfix: new HarmonyMethod(typeof(Climate), "BoschStatsPostfix"));
                 ok++;
             }
@@ -124,6 +125,53 @@ namespace RealisticClimate
                 }
             }
             catch (Exception e) { if (chemErrors++ < 5) Plugin.Log.LogError("Bosch reactor for the air skipped: " + e); }
+        }
+
+        // The soot falls over the whole surface, so it is a poor deposit of its own ([BoschReactor] CarbonDepositQuality).
+        // The game adds byproducts to the richest deposit of that kind, or starts one at quality 1; move the day's soot over.
+        static List<RowResourcesData> SolidCarbon(ObjectInfo o)
+        {
+            var rows = new List<RowResourcesData>();
+            if (o != null && o.ListRowResourcesData != null)
+                foreach (var r in o.ListRowResourcesData)
+                    if (r != null && r.ResourceState == RowResourcesData.EResourceState.Solid && r.ResourcesType != null && ResId(r.ResourcesType) == "volatile") rows.Add(r);
+            return rows;
+        }
+
+        public static void BoschSootPrefix(Facility __instance, bool dryRun, out Dictionary<RowResourcesData, double> __state)
+        {
+            __state = null;
+            if (dryRun || __instance.facilityDescriptor == null || __instance.facilityDescriptor.ID != BoschId || __instance.ObjectInfoData == null) return;
+            __state = new Dictionary<RowResourcesData, double>();
+            foreach (var r in SolidCarbon(__instance.ObjectInfoData.ObjectInfo)) __state[r] = r.Value;
+        }
+
+        public static void BoschSootPostfix(Facility __instance, Dictionary<RowResourcesData, double> __state)
+        {
+            if (__state == null) return;
+            try
+            {
+                var o = __instance.ObjectInfoData.ObjectInfo;
+                float q = (float)Math.Max(0.001, Plugin.BoschSootQuality.Value);
+                RowResourcesData got = null, soot = null;
+                double add = 0;
+                foreach (var r in SolidCarbon(o))
+                {
+                    double was;
+                    bool old = __state.TryGetValue(r, out was);
+                    if (r.Value > was) { got = r; add = r.Value - was; }
+                    if (old && r.MiningFactor.HasValue && Math.Abs(r.MiningFactor.Value - q) < q * 0.01f) soot = r;
+                }
+                if (got == null || got == soot) return;
+                if (!__state.ContainsKey(got) && soot == null) { got.MiningFactor = q; return; } // the game just started this deposit
+                got.Value -= add;
+                if (soot != null) { soot.Value += add; return; }
+                var id = new ResourceDefinitionIDSave(); id.id = got.ResourcesType.ID;
+                var row = new RowResourcesData();
+                row.ResourcesType = got.ResourcesType; row.ResourceState = RowResourcesData.EResourceState.Solid; row.MiningFactor = q; row.resourceTypeIDSave = id; row.Value = add;
+                o.AddDeposit(row, true);
+            }
+            catch (Exception e) { if (chemErrors++ < 5) Plugin.Log.LogError("Bosch reactor soot kept its old deposit: " + e); }
         }
 
         // Building tooltip: say where things come from and go to ("Extracts (from air):", "Releases (to deposit):", "Releases (to air):").

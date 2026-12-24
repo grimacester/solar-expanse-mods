@@ -36,6 +36,7 @@
 // To force a gas to evaporate, the mod stores a huge saturation pressure for it before the game's condensation step
 // (the game lets a stored value fall only 10% per update, so the gas share goes to 100%) and removes it after.
 // 1.2.6: GASES section in the Pressure tooltip, each gas by volume and mass (GasList.cs).
+// 1.16.2: Bosch reactor carbon is a poor deposit of its own (quality 0.1), spread over the whole surface.
 // 1.16.1: the Bosch reactor tooltip says what comes from the air and what goes to the air or a deposit.
 // 1.15.1: the carbon from Bosch reactors lands as a carbon deposit; the spare oxygen rusts the ground.
 // 1.15.0: Bosch reactors turn CO2 in the air into carbon and water (BoschReactor.cs, building in TedditMods\BoschReactor).
@@ -71,7 +72,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.16.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.16.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -80,7 +81,7 @@ namespace RealisticClimate
         internal static ConfigEntry<bool> LogTemps, GiantsKeepGases, GiantsThaw, RealBoiling, CriticalPoint, DynamicAlbedo, SaturationNow;
         internal static ConfigEntry<double> RainSpeed, ThermalInertia, MaxSwingShare;
         internal static ConfigEntry<bool> DaySwing, SwingLight, WaterTooltip, GasTooltip;
-        internal static ConfigEntry<double> VolcanicHeat, BoschFullAtm, BoschStopKPa;
+        internal static ConfigEntry<double> VolcanicHeat, BoschFullAtm, BoschStopKPa, BoschSootQuality;
         internal static ConfigEntry<bool> Chemistry;
         internal static ConfigEntry<double> ChemistrySpeed;
         internal static ConfigEntry<string> SolarDays, ReleaseMt;
@@ -226,6 +227,8 @@ namespace RealisticClimate
                 "Four times the light doubles the pace, humid air up to triples it, hydrogen goes four times faster than methane. 2 = twice as fast.");
             BoschFullAtm = Config.Bind("BoschReactor", "FullSpeedCO2Atm", 3.0,
                 "Bosch reactors run at full speed from this CO2 partial pressure (atm) up, and slower in proportion below it. 0 = always full speed.");
+            BoschSootQuality = Config.Bind("BoschReactor", "CarbonDepositQuality", 0.1,
+                "Quality of the carbon deposit Bosch reactors leave. The soot covers the whole surface, so it is poor. Richer carbon deposits already there stay as they are.");
             BoschStopKPa = Config.Bind("BoschReactor", "StopBelowCO2kPa", 0.5,
                 "Bosch reactors stop at this CO2 partial pressure (kPa), so they do not strip a world of its last greenhouse gas. People need masks above 1 kPa.");
             Config.SettingChanged += (s, e) => { Climate.Reload(); Climate.ReloadSwing(); Phases.Apply(); };
@@ -277,7 +280,7 @@ namespace RealisticClimate
             catch (Exception e) { Log.LogError("Pressure tooltip hook failed: " + e); }
             Climate.PatchChemistry(h, ref ok);
             Climate.PatchBosch(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.16.1: " + ok + " hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.16.2: " + ok + " hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + " (shades and mirrors " + SwingLight.Value + ")" + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);
