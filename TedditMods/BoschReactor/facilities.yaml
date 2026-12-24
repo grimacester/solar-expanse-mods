@@ -9,7 +9,7 @@ build_rc_bosch_reactor:
   icon: icons/bosch.png
   name: "Bosch Reactor"
   description: "Blows hydrogen and iron dust into the air, where carbon dioxide breaks up into carbon and steam. Some of the carbon is collected, the rest falls as soot and builds a deposit worth mining. Most of the oxygen rusts the ground. The steam traps heat until the world is cool enough for rain. Made for Venus, but any world with carbon dioxide in its air will do: the thicker it is, the faster the reactor works, up to about 1,100 t a day. It stops when only a trace is left."
-  maintenanceCostPerDay: 25
+  maintenanceCostPerDay: 100
   energyConsumption: 30
   needWorkersToWork: 40
   isLocked: true
