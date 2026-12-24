@@ -14,7 +14,8 @@
 //   - 1.12.0: shades and mirrors (LightFactor). A shade takes sunlight off the day side, so the day/night contrast falls with
 //     it, and a warmer ground evens out faster (4 sigma T^3). 1.14.0: mirrors light the night side first, until it gets
 //     75% of the day side's light, the rest lights both sides alike (before: all of it both sides alike, which
-//     helped far less). Solar cannons still warm both sides alike. The idea that shades and mirrors should change the swing comes from Lazy
+//     helped far less). 1.16.0: solar cannons heat the day side only, like
+//     sunlight: the swing grows with (1 + cannons)^1/4, what the game gives the same body closer to the Sun with that much light. The idea that shades and mirrors should change the swing comes from Lazy
 //     Ranma's Alternative Habitability Model (https://github.com/lazyranma/SEAlternativeHabitabilityModel, MIT);
 //     altered: its model works out separate day and night temperatures and replaces the game's swing, this is one factor
 //     on top of the swing above, equal up and down;
@@ -301,11 +302,15 @@ namespace RealisticClimate
         // the response without them (same air, T ~ sunlight^1/4). 1 when there are none.
         internal static double LightFactor(double T, double mirrors, double cannons, double shades, double dayDays, double inertia)
         {
-            double open = 1 - Math.Min(0.99, Math.Max(0, shades)), light = (1 + Math.Max(0, mirrors)) * open;
+            // cannons add to the day side like sunlight: the game's swing goes with distance^-1/2 = sunlight^1/4, so the body swings
+            // as if it were where the Sun gives that much; mirrors and shades then work against that day side
+            cannons = Math.Max(0, Math.Min(cannons, mirrors));
+            double dayLight = 1 + cannons, night = Math.Max(0, mirrors - cannons) / dayLight, closer = Math.Pow(dayLight, 0.25);
+            double open = 1 - Math.Min(0.99, Math.Max(0, shades)), light = (1 + night) * open;
             double store = inertia * Math.Sqrt(2 * Math.PI / (dayDays * 86400)), lam = 4 * Sigma * T * T * T, lam0 = lam * Math.Pow(light, -0.75);
-            double contrast = open * (1 - Math.Min(MirrorEvenShare, Math.Max(0, mirrors - cannons)));
+            double contrast = open * (1 - Math.Min(MirrorEvenShare, night));
             double f = contrast * Math.Sqrt(lam0 * lam0 + store * store) / Math.Sqrt(lam * lam + store * store);
-            return double.IsNaN(f) || double.IsInfinity(f) ? 1 : Math.Min(1, f);
+            return double.IsNaN(f) || double.IsInfinity(f) ? 1 : closer * Math.Min(1, f);
         }
 
         static double SolarDay(ObjectInfo o, double rot)
