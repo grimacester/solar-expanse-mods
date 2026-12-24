@@ -120,6 +120,57 @@ namespace HabitabilityRework
             SetIcon(elem, AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.composition, level);
         }
 
+        // What gravity feels like with the countermeasure techs (each one 0.2 g toward 1 g), in g.
+        static double AdjustedG(double ratio, HashSet<string> done)
+        {
+            int drugs = (done.Contains(ResDrug1) ? 1 : 0) + (done.Contains(ResDrug2) ? 1 : 0);
+            return ratio + (ratio < 1 ? 1 : -1) * Math.Min(Math.Abs(1 - ratio), 0.2 * drugs);
+        }
+
+        // Green costs nothing; red from where GravityNote says bones waste away or hearts strain.
+        internal static int GravLevel(double g) { return GravPen(g) <= 0 ? 2 : g < 0.3 || g >= 1.6 ? 0 : 1; }
+        // Green in normal clothes; red where only heated suits or heavy cooling suits help.
+        internal static int TempLevel(double c) { return c < -60 || c > 80 ? 0 : c < 0 || c > 30 ? 1 : 2; }
+
+        static string GText(double g) { return F(g, g >= 0.1 || g <= 0 ? "0.00" : "0.000") + "<color=#707070>g</color>"; }
+
+        static void SetGravity(UIBasicInfoHabitabilityParameters ui, Env e, bool spinStation, HashSet<string> done)
+        {
+            ShowToolTip tip;
+            var elem = Elem(ui, "gravity", out tip);
+            if (elem == null) return;
+            double natural = e.station ? 0 : e.g / 9.80665, felt = e.station ? (spinStation ? 1 : 0) : AdjustedG(natural, done);
+            if (tip != null)
+            {
+                var sb = new StringBuilder("<size=14><font=\"Oxanium-Medium SDF\"><b><color=white>GRAVITY</color></b></font></size>\n\n");
+                sb.Append("Natural gravity: ").Append(Tinted(GravLevel(natural), GText(natural)));
+                if (Math.Abs(felt - natural) > 0.005) sb.Append("\nAdjusted gravity: ").Append(Tinted(GravLevel(felt), GText(felt)));
+                sb.Append("\nIdeal gravity: 1<color=#707070>g</color>");
+                tip.CustomTextFromCode = sb.ToString();
+            }
+            SetIcon(elem, AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.gravity, GravLevel(felt));
+        }
+
+        const string RcWater = "<link=\"rcwater\">"; // where Realistic Climate's water forecast starts
+
+        static void SetTemperature(UIBasicInfoHabitabilityParameters ui, Env e)
+        {
+            ShowToolTip tip;
+            var elem = Elem(ui, "temperature", out tip);
+            if (elem == null) return;
+            var set = AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.temperature;
+            if (tip != null)
+            {
+                string old = tip.CustomTextFromCode ?? "";
+                int water = old.IndexOf(RcWater, StringComparison.Ordinal);
+                Func<double, string> t = c => Tinted(TempLevel(c), F(c, "0.0") + "<color=#707070>°C</color>");
+                tip.CustomTextFromCode = "<size=14><font=\"Oxanium-Medium SDF\"><b><color=white>TEMPERATURE</color></b></font></size>\n\n" +
+                    "Average: " + t(e.Tmean) + "\nMinimum: " + t(e.Tmin) + "\nMaximum: " + t(e.Tmax) +
+                    "\nIdeal: " + F(set.maxInput, "0") + "<color=#707070>°C</color>" + (water >= 0 ? old.Substring(water) : "");
+            }
+            SetIcon(elem, set, TempLevel(e.Tmean));
+        }
+
         const string RcGases = "<link=\"rcgases\">"; // where Realistic Climate's GASES list starts
 
         static void SetPressure(UIBasicInfoHabitabilityParameters ui, ObjectInfo o, Env e)
@@ -142,7 +193,7 @@ namespace HabitabilityRework
                 else
                     sb.Append("\n").Append(Amount("0.35", "atm", tons ? OpenAirKPa * 1000 / Atm * perAtm : double.NaN)).Append(" is plenty.")
                       .Append("\nAbove ").Append(Amount(F(NarcosisAtm, "0"), "atm", tons ? NarcosisAtm * perAtm : double.NaN)).Append(" is too dense.");
-                tip.CustomTextFromCode = sb.ToString() + (gases >= 0 ? "\n\n" + old.Substring(gases) : "");
+                tip.CustomTextFromCode = sb.ToString() + (gases >= 0 ? old.Substring(gases) : "");
             }
             SetIcon(elem, AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.pressure, level);
         }

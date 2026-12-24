@@ -884,7 +884,7 @@ namespace HabitabilityRework
                 }
                 SetRadiation(__instance, o, e, done);
                 bool spinSt = e.station && done.Contains(ResSpinStations);
-                SetGravityText(__instance, e.station ? (spinSt ? 1.0 : 0.0) : double.NaN);
+                SetGravity(__instance, e, spinSt, done);
                 if (e.station)
                 {
                     AddNote(__instance, "temperature", "The station keeps its own climate inside (no habitability cost).");
@@ -894,6 +894,7 @@ namespace HabitabilityRework
                         : "Weightless: bones and muscles waste fast; hours of exercise every day (" + Pen(GravPen(0)) + ").");
                     return;
                 }
+                SetTemperature(__instance, e);
                 SetOxygen(__instance, o, e);
                 SetPressure(__instance, o, e);
                 Housing hb; var pl = Player();
@@ -943,21 +944,6 @@ namespace HabitabilityRework
             var tip = paramTip != null ? paramTip.GetValue(elem) as ShowToolTip : null;
             if (tip == null || string.IsNullOrEmpty(tip.CustomTextFromCode) || tip.CustomTextFromCode.Contains(NoteMark)) return;
             tip.CustomTextFromCode = GameHab.Replace(tip.CustomTextFromCode, "Habitability: 0<color=#00FFE9>%</color> (floating city)");
-        }
-
-        // Gravity tooltip: ideal is 1 g everywhere; a station shows what people feel (spin ring 1 g, otherwise 0 g).
-        static readonly System.Text.RegularExpressions.Regex IdealG = new System.Text.RegularExpressions.Regex(@"Ideal Gravity: .*?(?=<color=#707070>g</color>)");
-        static readonly System.Text.RegularExpressions.Regex NowG = new System.Text.RegularExpressions.Regex(@"(?<!Ideal )Gravity: .*?(?=<color=#707070>g</color>)");
-        static void SetGravityText(UIBasicInfoHabitabilityParameters ui, double felt)
-        {
-            var elem = AccessTools.Field(typeof(UIBasicInfoHabitabilityParameters), "gravity")?.GetValue(ui);
-            if (elem == null) return;
-            if (paramTip == null) paramTip = AccessTools.Field(elem.GetType(), "tooltip");
-            var tip = paramTip != null ? paramTip.GetValue(elem) as ShowToolTip : null;
-            if (tip == null || string.IsNullOrEmpty(tip.CustomTextFromCode)) return;
-            string t = IdealG.Replace(tip.CustomTextFromCode, "Ideal Gravity: 1", 1);
-            if (!double.IsNaN(felt)) t = NowG.Replace(t, "Gravity: " + (felt > 0 ? "1" : "0"), 1);
-            tip.CustomTextFromCode = t;
         }
 
         static void AddNote(UIBasicInfoHabitabilityParameters ui, string field, string note)
@@ -1055,9 +1041,7 @@ namespace HabitabilityRework
 
         static string GravityNote(Env e, HashSet<string> done)
         {
-            double ratio = e.g / 9.80665;
-            int drugs = (done.Contains(ResDrug1) ? 1 : 0) + (done.Contains(ResDrug2) ? 1 : 0);
-            double eff = ratio + (ratio < 1 ? 1 : -1) * Math.Min(Math.Abs(1 - ratio), 0.2 * drugs);
+            double eff = AdjustedG(e.g / 9.80665, done);
             double pen = GravPen(eff);
             string fx = eff < 0.1 ? "Near weightless: bones and muscles waste fast, and going back to a planet is hard"
                       : eff < 0.3 ? "Bones and muscles waste away; hours of exercise every day"
@@ -1066,8 +1050,7 @@ namespace HabitabilityRework
                       : eff < 1.6 ? "Heavy: aching joints and backs, quick fatigue"
                       : eff < 2.5 ? "Hearts strain; people tire fast and age early"
                       : "Crushing: nobody can live here long";
-            string with = drugs > 0 && Math.Abs(eff - ratio) > 0.005 ? "With countermeasures it feels like " + F(eff, "0.00") + " g.\n" : "";
-            return with + fx + (pen > 0 ? " (" + Pen(pen) + ")." : ".");
+            return fx + (pen > 0 ? " (" + Pen(pen) + ")." : ".");
         }
 
         static System.Reflection.FieldInfo paramIcon;
