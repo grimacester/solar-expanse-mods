@@ -1,5 +1,7 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // 1.11.0: shades, mirrors and Solar Cannons together hold the ideal temperature (1.10.0: shades only).
+// 1.12.0: the tooltips judge by whole units (green = the right number, yellow = too many or too few), count on the need after the steam
+// has rained out (asks Realistic Climate), and a world can be put on full power (FullPower.cs).
 // Whole units are a coarse control: Mercury is too hot with 16 shades and freezes over with 17. When a world has more switched on
 // than it needs, only as many as needed take effect, fractions included (the rest are turned edge-on), so the average temperature stays
 // at the game's ideal (the top of its temperature curve). Nothing is switched off or unassigned: the enabled slider and the cannon
@@ -42,6 +44,7 @@ namespace MirrorReadout
         {
             public double[] use = { All, All, All };   // most that each kind may block or add, as a share of the sunlight
             public double need = double.NaN;           // x that holds the goal, also beyond what is there; NaN = unknown
+            public double later = double.NaN;          // held: x once the vapour is in balance at the goal; NaN = unknown
             public double goalC, goalK;
             public bool held;
             public int side;                           // not held: 1 = too cold, all light; -1 = too hot, all shades
@@ -171,12 +174,44 @@ namespace MirrorReadout
                 }
                 var units = new long[3];
                 var total = Total(__0, units);
-                if (!(ShadesOn && total[Shade] > 0) && !(LightOn && total[Mirror] + total[Cannon] > 0)) { plans.Remove(__0); return; }
+                if (FullPower.On(__0) || !(ShadesOn && total[Shade] > 0) && !(LightOn && total[Mirror] + total[Cannon] > 0)) { plans.Remove(__0); return; }
                 p = plans.GetOrCreateValue(__0);
                 Work(__instance, __0, p, total, ShadesOn, LightOn, hab.temperature.maxInput, hab.temperature.minKelwin, tiny);
+                p.later = p.held && !tiny ? Later(__0, p, total) : double.NaN;
                 Report(__0, p, total, units);
             }
             catch (Exception e) { plans.Remove(__0); Warn("plan", e); }
+        }
+
+        // A tick on "full power" counts at once.
+        internal static void Forget(ObjectInfo o) { if (o != null) plans.Remove(o); }
+
+        // Steam rains out over months and takes its greenhouse effect along, so the need moves. Realistic Climate knows where it ends.
+        static Func<ObjectInfo, double, double> settledSun;
+        static bool sunLooked;
+        static double Later(ObjectInfo o, Plan p, double[] total)
+        {
+            try
+            {
+                if (!sunLooked)
+                {
+                    sunLooked = true;
+                    var t = AccessTools.TypeByName("RealisticClimate.Climate");
+                    var m = t != null ? AccessTools.Method(t, "SettledSun") : null;
+                    if (m != null) settledSun = AccessTools.MethodDelegate<Func<ObjectInfo, double, double>>(m);
+                }
+                double sun = settledSun != null ? settledSun(o, p.goalK) : double.NaN;
+                return X(sun, total, ShadesOn, LightOn);
+            }
+            catch (Exception e) { Warn("later need", e); return double.NaN; }
+        }
+        // x for a multiple of the bare sunlight.
+        static double X(double sun, double[] total, bool shades, bool light)
+        {
+            if (!(sun > 0) || double.IsInfinity(sun)) return double.NaN;
+            if (!light) return sun / (1 + total[Mirror] + total[Cannon]) - 1;
+            if (!shades) return sun / (1 - Math.Min(MaxShade, total[Shade])) - 1;
+            return sun - 1;
         }
 
         // The amounts of each kind at x.
@@ -260,52 +295,129 @@ namespace MirrorReadout
         // ---- readout ----
 
         static string N(double v, string f) { return v.ToString(f, CultureInfo.InvariantCulture); }
-        static string White(string s) { return "<color=white>" + s + "</color>"; }
-        // "16.4", "17" for a whole number
+                // "16.4", "17" for a whole number
         static string Count(double v) { return N(v, Math.Abs(v - Math.Round(v)) < 0.05 ? "0" : "0.0"); }
-        static string Some(double v, int k) { string n = Count(v); return White(n) + " " + (n == "1" ? One[k] : Many[k]); }
+        static string Noun(double v, int k) { return Count(v) == "1" ? One[k] : Many[k]; }
+        const string Green = "#7FD67F", Yellow = "#FFD24A", Plain = "white";
+        static string Paint(string s, string color) { return "<color=" + color + ">" + s + "</color>"; }
 
-        // What n units of a kind do for this world. "name" goes in front of the labels when a stack has several targets.
-        static List<ValueTuple<string, string>> Lines(Plan p, double[] total, int k, double n, string name, bool shades, bool light)
+        // What the units of one kind do for a world, judged by whole units: with 1.5 of 2 in use, 2 is right.
+        struct Verdict
+        {
+            public bool known, full;    // known: this world is controlled; full: on full power
+            public string color;        // for the number that is there
+            public long spare;          // whole units it can do without, also once the steam has settled
+            public double used, need, later;   // units; need and later NaN = unknown
+        }
+
+        static Verdict Judge(Plan p, double[] total, int k, double n, bool shades, bool light)
+        {
+            var v = new Verdict { known = true, color = Yellow, later = double.NaN };
+            v.used = Math.Min(1, p.use[k] / total[k]) * n;
+            v.need = double.IsNaN(p.need) ? double.NaN : At(p.need, total, shades, light)[k] / total[k] * n;
+            if (p.held)
+            {
+                if (!double.IsNaN(p.later)) v.later = At(p.later, total, shades, light)[k] / total[k] * n;
+                double need = double.IsNaN(v.later) ? v.used : Math.Max(v.used, v.later);
+                v.spare = Math.Max(0, (long)Math.Floor(n - need + 0.02));
+                if (v.spare == 0 && need <= n + 0.1) v.color = Green;
+            }
+            else if (p.side == (k == Shade ? -1 : 1)) { }           // all in use and still not there
+            else if (k == Shade && p.need < 0) v.color = Plain;     // open while the world thaws, needed again after that
+            else v.spare = (long)n;
+            return v;
+        }
+
+        static Verdict Look(ObjectInfo o, int k, out Plan p, out double units)
+        {
+            p = null; units = 0;
+            var v = new Verdict { color = Plain };
+            if (o == null) return v;
+            if (FullPower.On(o)) { v.full = true; return v; }
+            if (!(k == Shade ? ShadesOn : LightOn) || !plans.TryGetValue(o, out p)) return v;
+            var n = new long[3];
+            var total = Total(o, n);
+            if (n[k] <= 0 || !(total[k] > 0)) return v;
+            units = n[k];
+            return Judge(p, total, k, n[k], ShadesOn, LightOn);
+        }
+
+        static string Goal(Plan p) { return N(p.goalC, "0.#") + " °C"; }
+
+        // Only when it changes the whole number: nobody should send away what is needed again in a few months.
+        static void AddLater(List<ValueTuple<string, string>> rows, Verdict v, double all, int k, double part, string mark)
+        {
+            if (double.IsNaN(v.later) || Math.Ceiling(v.later - 0.1) <= Math.Ceiling(v.used - 0.02)) return;
+            rows.Add((mark + "Once its steam rains out", v.later > all + 0.1 ? Paint("not enough", Yellow) : Paint(Count(v.later * part), Plain) + " " + Noun(v.later * part, k)));
+        }
+
+        // Shades and mirrors: one row, "Holds 13 °C with: 16.4 of 17 shades", for the part of them in this stack.
+        static List<ValueTuple<string, string>> Lines(Verdict v, Plan p, double all, int k, double n, bool details, string intro)
         {
             var rows = new List<ValueTuple<string, string>>();
-            string goal = N(p.goalC, "0.#") + " °C";
-            Action<string, string> add = (label, value) => rows.Add((name == null ? label : name + ": " + char.ToLowerInvariant(label[0]) + label.Substring(1), value));
-            double used = Math.Min(1, p.use[k] / total[k]) * n, enough = double.IsNaN(p.need) ? double.NaN : At(p.need, total, shades, light)[k] / total[k] * n;
-            string of = White(Count(used)) + " of " + White(Count(n)) + " " + (n == 1 ? One[k] : Many[k]);
-            bool helps = p.side == (k == Shade ? -1 : 1);
-            if (p.held || !helps)
-            {
-                double spare = n - used;
-                add(p.held ? "Holds " + goal + " with" : k == Shade ? "Open to let it warm up" : "Turned away", of);
-                // while a frozen world warms up its open shades may still be needed later
-                if (spare >= 0.05 && (p.held || k != Shade)) add(k == Cannon ? "Wasted" : "Not needed", "<color=#FFB040>" + Count(spare) + "</color> " + (Count(spare) == "1" ? One[k] : Many[k]));
-            }
-            else
-            {
-                add("Not at " + goal + " yet", "all " + Some(n, k) + " in use");
-                if (enough > n) add("Needed for " + goal, Some(enough, k));
-                else if (enough > 0) add(k == Shade ? "Enough once cooled down" : "Enough once warmed up", Some(enough, k));
-            }
+            Action<string, string> add = (label, value) => rows.Add((intro == null ? label : intro + char.ToLowerInvariant(label[0]) + label.Substring(1), value));
+            if (v.full) { add("Full power", "ideal temperature ignored"); return rows; }
+            if (!v.known || !(all > 0)) return rows;
+            double part = n / all;
+            string of = Paint(Count(v.used * part) + " of " + Count(n), v.color) + " " + (n == 1 ? One[k] : Many[k]);
+            if (p.held) { add("Holds " + Goal(p) + " with", of); if (details) AddLater(rows, v, all, k, part, ""); }
+            else if (p.side == (k == Shade ? -1 : 1)) add("Not at " + Goal(p) + " yet", "all " + Paint(Count(n), v.color) + " " + (n == 1 ? One[k] : Many[k]) + " in use");
+            else add(k == Shade ? "Open to let it warm up" : "Turned away", of);
             return rows;
         }
 
-        // Rows for a built stack and one of its targets.
-        internal static List<ValueTuple<string, string>> Rows(SpaceMirrorOrShadeFacility f, ObjectInfo o, bool named)
+        static readonly List<ValueTuple<string, string>> None = new List<ValueTuple<string, string>>();
+        static string Name(ObjectInfo o) { return CultureInfo.InvariantCulture.TextInfo.ToTitleCase((o.ObjectName ?? "?").ToLowerInvariant()); }
+
+        // Rows for a built stack of shades or mirrors and the body they work for.
+        internal static List<ValueTuple<string, string>> Rows(SpaceMirrorOrShadeFacility f, ObjectInfo o, bool details)
         {
             try
             {
-                Plan p;
+                if (o == null || f.ID == TooltipId) return None;
+                Plan p; double all;
                 int k = Kind(f.facilityDescriptor);
-                if (o == null || f.ID == TooltipId || !(k == Shade ? ShadesOn : LightOn) || !plans.TryGetValue(o, out p)) return None;
                 long n = Units(f, o);
-                var total = Total(o);
-                if (n <= 0 || !(total[k] > 0)) return None;
-                return Lines(p, total, k, n, named ? CultureInfo.InvariantCulture.TextInfo.ToTitleCase((o.ObjectName ?? "?").ToLowerInvariant()) : null, ShadesOn, LightOn);
+                if (n <= 0) return None;
+                var v = Look(o, k, out p, out all);
+                return Lines(v, p, all, k, n, details, null);
             }
             catch (Exception e) { Warn("tooltip", e); return None; }
         }
-        static readonly List<ValueTuple<string, string>> None = new List<ValueTuple<string, string>>();
+
+        // Cannons, hover: "Titan: 10 cannons", the number says whether there is something to look at.
+        internal static ValueTuple<string, string> CannonHover(ObjectInfo o, long n)
+        {
+            var v = new Verdict { color = Plain };
+            try { Plan p; double all; v = Look(o, Cannon, out p, out all); }
+            catch (Exception e) { Warn("cannon hover", e); }
+            return (Name(o), Paint(n.ToString(CultureInfo.InvariantCulture), v.color) + " " + (n == 1 ? One[Cannon] : Many[Cannon]) + (v.full ? ", full power" : ""));
+        }
+
+        // Cannons, full window: a header per world, its rows without lines in between (Block, see StatBlocks).
+        internal static List<ValueTuple<string, string>> CannonBlock(ObjectInfo o, long n, string change)
+        {
+            var rows = new List<ValueTuple<string, string>> { ("<b>" + Paint(Name(o), Plain) + "</b>", "") };
+            const string B = StatBlocks.Mark;
+            try
+            {
+                Plan p; double all;
+                var v = Look(o, Cannon, out p, out all);
+                rows.Add((B + "Cannons assigned", Paint(n.ToString(CultureInfo.InvariantCulture), v.color)));
+                rows.Add((B + "Temp. change", change));
+                if (v.full) rows.Add((B + "Full power", "ideal temperature ignored"));
+                if (!v.known || !(all > 0)) return rows;
+                if (p.held)
+                {
+                    rows.Add((B + "Holds " + Goal(p) + " with", Paint(Count(v.used * n / all), Plain) + " " + Noun(v.used * n / all, Cannon)));
+                    AddLater(rows, v, all, Cannon, n / all, B);
+                }
+                long spare = Math.Min(n, v.spare);
+                if (spare > 0) rows.Add((B + "Wasted", Paint(spare.ToString(CultureInfo.InvariantCulture), Yellow) + " " + (spare == 1 ? One[Cannon] : Many[Cannon])));
+            }
+            catch (Exception e) { Warn("cannon tooltip", e); }
+            return rows;
+        }
 
         // Rows for the build list: what is already there, so nobody has to guess whether to build another one.
         internal static List<ValueTuple<string, string>> BuildRows(FacilityBaseDescriptor d, ObjectInfo at)
@@ -313,14 +425,11 @@ namespace MirrorReadout
             try
             {
                 if (d == null || at == null || (int)at.objectTypes != 4 || at.ParentObjectInfo == null) return None;   // 4 Orbit
-                ObjectInfo o = at.ParentObjectInfo;
-                Plan p;
+                Plan p; double all;
                 int k = Kind(d);
-                if (k == Cannon || !(k == Shade ? ShadesOn : LightOn) || !plans.TryGetValue(o, out p)) return None;
-                var units = new long[3];
-                var total = Total(o, units);
-                if (units[k] <= 0 || !(total[k] > 0)) return None;
-                return Lines(p, total, k, units[k], "Already here", ShadesOn, LightOn);
+                if (k == Cannon) return None;
+                var v = Look(at.ParentObjectInfo, k, out p, out all);
+                return v.known ? Lines(v, p, all, k, all, true, "Already here: ") : None;
             }
             catch (Exception e) { Warn("build tooltip", e); return None; }
         }
@@ -339,7 +448,15 @@ namespace MirrorReadout
             // one line when the state or the whole numbers change
             if (key == p.logged) return;
             p.logged = key;
-            Plugin.Log.LogInfo("Light control " + o.ObjectName + ": " + (p.held ? "holding " : p.side > 0 ? "too cold for " : "too hot for ") + N(p.goalC, "0.#") + " °C, using " + text);
+            Plugin.Log.LogInfo("Light control " + o.ObjectName + ": " + (p.held ? "holding " : p.side > 0 ? "too cold for " : "too hot for ") + N(p.goalC, "0.#") + " °C, using " + text + (double.IsNaN(p.later) ? "" : Settled(p, total, units)));
+        }
+
+        static string Settled(Plan p, double[] total, long[] units)
+        {
+            string text = "";
+            var use = At(p.later, total, ShadesOn, LightOn);
+            for (int k = 0; k < 3; k++) if (units[k] > 0 && total[k] > 0 && !double.IsInfinity(use[k])) text += (text == "" ? "" : ", ") + Count(use[k] / total[k] * units[k]) + " " + Many[k];
+            return text == "" ? "" : "; once the vapour settles " + text;
         }
 
         // ---- for Realistic Climate's water forecast ----

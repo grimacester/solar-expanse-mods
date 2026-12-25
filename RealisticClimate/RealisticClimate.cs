@@ -36,6 +36,7 @@
 // To force a gas to evaporate, the mod stores a huge saturation pressure for it before the game's condensation step
 // (the game lets a stored value fall only 10% per update, so the gas share goes to 100%) and removes it after.
 // 1.2.6: GASES section in the Pressure tooltip, each gas by volume and mass (GasList.cs).
+// 1.20.0: tells Realistic Mirrors and Shades how much sunlight a world needs once its steam has rained out (SettledSun).
 // 1.19.2: ... and on mirrors and Solar Cannons that do the same (Realistic Mirrors and Shades 1.11.0).
 // 1.19.1: the water forecast counts on shades that hold the ideal temperature (Realistic Mirrors and Shades 1.10.0).
 // 1.19.0: [Terraforming] ExtraProjects switches the Bosch Reactor and super greenhouse gas project off (techs locked, no new builds; nothing built is removed). Projects.cs.
@@ -80,7 +81,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.19.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.20.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -308,7 +309,7 @@ namespace RealisticClimate
             Climate.PatchSuperGas(h, ref ok);
             Climate.PatchProjects(h, ref ok);
             SmallWorlds.Patch(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.19.2: " + ok + " hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.20.0: " + ok + " hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + " (shades and mirrors " + SwingLight.Value + ")" + "; air needs escape speed " + (SmallWorldsOn.Value ? MinEscape.Value.ToString("0.##", CultureInfo.InvariantCulture) + " km/s" : "any") + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);

@@ -213,6 +213,35 @@ namespace RealisticClimate
             return st;
         }
 
+        // 1.20.0, for Realistic Mirrors and Shades: the sunlight (1 = bare sunlight, no mirrors, no shades) that holds this temperature (K)
+        // once the vapour is in balance with it. NaN: unknown.
+        public static double SettledSun(ObjectInfo o, double goal)
+        {
+            var hp = o != null && !IsSun(o) ? o.baseHabitabilityParameters : null;
+            if (hp == null || !(hp.gravity > 0) || !(goal > 2)) return double.NaN;
+            var gases = GasRows(o);
+            if (GiantHeat(o, hp, gases, hp.pressure).HasValue) return double.NaN;
+            double vap, liq, ice;
+            var k = NewWaterCase(o, hp, gases, out vap);
+            if (k == null || !(k.perAtm > 0)) return double.NaN;
+            WaterOnSurface(o, out liq, out ice);
+            var ts = AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.temperature;
+            double light = (1 + hp.mirrorsStrength) * (1 - hp.shadesStrength);
+            if (!(light > 0)) return double.NaN;
+            k.c = Context(hp, o, Sunlight(hp, o), ts.stefanBoltzmanConstant > 0 ? ts.stefanBoltzmanConstant : Sigma);
+            double bare = k.c.S / light, W = vap + liq + ice, lo = 0, hi = light * 4;
+            WaterState st;
+            k.c.S = bare * hi;
+            if (!(WaterStep(k, goal, W, out st) >= goal)) return double.NaN;
+            for (int i = 0; i < 30; i++)
+            {
+                double mid = (lo + hi) / 2;
+                k.c.S = bare * mid;
+                if (WaterStep(k, goal, W, out st) >= goal) hi = mid; else lo = mid;
+            }
+            return (lo + hi) / 2;
+        }
+
         static string BuildWaterSection(ObjectInfo o)
         {
             if (IsSun(o)) return null;

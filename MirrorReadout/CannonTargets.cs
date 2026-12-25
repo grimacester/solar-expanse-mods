@@ -159,6 +159,7 @@ namespace MirrorReadout
             var d = f != null && f.Targets != null ? Idle(f) : null;
             var home = d != null && Body(d) == null && f.ObjectInfoData != null && f.ObjectInfoData.ObjectInfo != null ? f.ObjectInfoData.ObjectInfo.ParentObjectInfo : null;
             if (home == null) return;
+            foreach (var t in f.Targets.Skip(1)) if (t != null) t.isDefault = false;   // full power ticks (FullPower.cs)
             foreach (var t in f.Targets.Skip(1).Where(t => Body(t) == home).ToList())
             {
                 d.mirrorsCount += t.mirrorsCount; d.allocatedCount += t.allocatedCount;
