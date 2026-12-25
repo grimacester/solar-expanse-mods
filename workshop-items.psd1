@@ -27,6 +27,7 @@
 
   KeepDiscovering = 'KeepDiscovering', 'ElevatorLoadFix'                                               # observatories
   NoQueuePopup    = 'NoQueuePopup'
+  ShortageWarning = 'ShortageWarning', 'DepletionTimeFix'                                          # steady time-left numbers
   EnterConfirms   = 'EnterConfirms'
   MoreFavorites   = 'MoreFavorites'
   FacilityOrder   = 'FacilityOrder'
