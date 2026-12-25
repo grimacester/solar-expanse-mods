@@ -4,6 +4,7 @@
 // radiation dose, the gear needed outdoors, confinement, explosive air, volcanism), scored per kind of housing, and it
 // drives supply use and population growth. Ships with the Teddit data (teddit.json + yaml in the same folder) that adds
 // magnetic shields, lava-tube and floating cities, gravity countermeasures and water recycling.
+// 2.7.0: gentle days lift a world above 100; above 100 work there is faster (GentleDays.cs).
 // 2.6.0: where hot days or cold nights cost habitability, the temperature tooltip says what can even them out (EvenHints.cs).
 // 2.5.2: cold-weather gear from -10 C down (was 0), cooling vest above 35 C (was 30).
 // 2.5.1: water tooltip without the farm range.
@@ -36,7 +37,7 @@ using UnityEngine;
 
 namespace HabitabilityRework
 {
-    [BepInPlugin("com.grimacester.solarexpanse.habitabilityrework", "Habitability Rework", "2.6.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.habitabilityrework", "Habitability Rework", "2.7.0")]
     [BepInDependency("com.grimacester.solarexpanse.realisticclimate", BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
@@ -47,6 +48,7 @@ namespace HabitabilityRework
         internal static ConfigEntry<double> VolcanismPenalty;
         internal static ConfigEntry<double> ExplosiveAirPenalty, ShieldPeople, SpaceGcr, SolarStorms, FloatMinLift, FloatMaxTempC, SpinMaxGravity, SupplyMult, UndergroundMinDose, FacilityMaxDose;
         internal static ConfigEntry<bool> SwapOldMagnets;
+        internal static ConfigEntry<double> GentleBonus, OutputPerPoint;
         internal static ConfigEntry<bool> HabTooltip, OxygenMeter, PressureMeter;
         internal static ConfigEntry<string> PopModel;
         internal static ConfigEntry<double> PopMaxRate, PopFoodYears, PopHabZero, PopHabFull;
@@ -101,6 +103,8 @@ namespace HabitabilityRework
                 "The composition icon and tooltip show the oxygen's own pressure (breathable from 16 to 50 kPa) and the tons still needed, instead of the game's 19.5% share of the air. Needs Model = Realistic and Tooltip = true.");
             PressureMeter = Config.Bind("Habitability", "ComfortPressureMeter", true,
                 "The pressure icon is red where people need a full pressure suit, yellow where a counterpressure suit is enough or the air is too dense, green from 0.15 to 3 atm; the tooltip gives 0.35 atm as plenty. Needs Model = Realistic and Tooltip = true.");
+            GentleBonus = Config.Bind("Habitability", "GentleDaysBonus", 5.0, "Habitability points for a small difference between day and night, where people live on the surface and need no gear outdoors: none at +-20 C, all of them at +-5 C. Can lift a world above 100. 0 = off.");
+            OutputPerPoint = Config.Bind("Habitability", "OutputPercentPerPointAbove100", 1.0, "How many percent faster your mines, factories, farms and labs work on a world for each habitability point above 100. 0 = off.");
             PopModel = Config.Bind("Population", "GrowthModel", "Habitability",
                 "Habitability: yearly growth = (housing + food + habitability) / 3 x MaxRate. Housing is the game's own term; food = years the stockpile " +
                 "lasts / FoodYears (1 whenever intake covers use; negative when empty and short, as in the game); habitability = (score - HabitabilityZero) / " +
@@ -132,7 +136,8 @@ namespace HabitabilityRework
             Hab.PatchHab(h, ref ok);
             Hab.PatchPopulation(h, ref ok);
             FarmTech.Patch(h, ref ok);
-            Log.LogInfo("Habitability Rework 2.6.0: " + ok + " hooks; habitability " + HabModel.Value + ", supply x" +
+            Hab.PatchThrive(h, ref ok);
+            Log.LogInfo("Habitability Rework 2.7.0: " + ok + " hooks; habitability " + HabModel.Value + ", supply x" +
                 SupplyMult.Value.ToString("0.##", CultureInfo.InvariantCulture) + ", population growth " + PopModel.Value +
                 " (max " + (PopMaxRate.Value * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%/yr)");
         }

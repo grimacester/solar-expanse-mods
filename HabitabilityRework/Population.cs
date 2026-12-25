@@ -9,7 +9,7 @@
 //   housing      = the game's own term, unchanged;
 //   food         = years the stockpile lasts / FoodYears (5), capped at 1; 1 whenever intake covers use;
 //                  the game's negative term when the stockpile is empty and the colony is short;
-//   habitability = (score - 50) / 50, clamped -1..1 (the score the game shows: this mod's colony score under
+//   habitability = (score - 50) / 50, clamped -1..1, more only above a score of 100 (2.7.0) (the score the game shows: this mod's colony score under
 //                  [Habitability] Model Realistic, the game's otherwise). 2.6.0: asked for directly; ObjectInfo makes a new
 //                  HabitabilityParameters object at every update, so its Result was mostly the game's own score.
 // Comm-sat bonus, the player-only rule and the minimum population stay the game's.
@@ -94,7 +94,7 @@ namespace HabitabilityRework
                 var o = oidObject(__instance);
                 double game = o != null && o.HabitabilityParameters != null ? VanillaResult(o.HabitabilityParameters) : 50, score = game;
                 if (HabOn && o != null) { Env e; double own = ColonyOf(__instance, out e).score; if (!double.IsNaN(own)) score = own; }
-                double hab = Math.Max(-1, Math.Min(1, (score - Plugin.PopHabZero.Value) / Math.Max(1, Plugin.PopHabFull.Value - Plugin.PopHabZero.Value)));
+                double hab = Math.Max(-1, Math.Min(1 + Math.Max(0, score - 100) / 50, (score - Plugin.PopHabZero.Value) / Math.Max(1, Plugin.PopHabFull.Value - Plugin.PopHabZero.Value)));
 
                 double rate = (housing + food + hab) / 3.0 * Plugin.PopMaxRate.Value;
                 double births = rate * pop;

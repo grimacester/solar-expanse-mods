@@ -63,7 +63,7 @@ namespace HabitabilityRework
             belts = NameMap(Plugin.BeltDose);
             fields = NameMap(Plugin.FieldFactor);
             shieldIds = new HashSet<string>((Plugin.ShieldIds.Value ?? "").Split(',').Select(s => s.Trim()).Where(s => s.Length > 0), StringComparer.OrdinalIgnoreCase);
-            bodyScore.Clear(); research.Clear(); colonyNote.Clear(); colonyMult.Clear(); cloudWarned.Clear();
+            bodyScore.Clear(); research.Clear(); colonyNote.Clear(); colonyMult.Clear(); cloudWarned.Clear(); thrive.Clear();
         }
 
         internal static void PatchHab(Harmony h, ref int ok)
@@ -591,7 +591,8 @@ namespace HabitabilityRework
             r.blocked = (h == Housing.Station ? r.indoor : r.outdoor) > 55000 || r.gear >= 100 || (h == Housing.Cloud && !e.cloudOk);
             r.s = 100 - r.grav - RadHit(r, h) - 0.5 * r.gear - ConfOf(e, h) - BlastHit(e, h) - VolcHit(e, h);
             if (r.blocked) r.s = Math.Min(r.s, -50);
-            r.s = Math.Max(-100, Math.Min(100, r.s));
+            r.s += Gentle(e, h, r.gear); // 2.7.0: can lift a world above 100 (GentleDays.cs)
+            r.s = Math.Max(-100, Math.Min(MaxScore, r.s));
             return r;
         }
 
@@ -738,11 +739,11 @@ namespace HabitabilityRework
                 if (i == (int)(e.station ? Housing.Station : Housing.Surface)) share += c.pop - housed; // nobody housed: tents and landers
                 if (!(share > 0)) continue;
                 var a = ScoreOf(e, (Housing)i, true, done); var b = ScoreOf(e, (Housing)i, false, done);
-                mult += share * (c.coverage * curve.Evaluate((float)a.s) + (1 - c.coverage) * curve.Evaluate((float)b.s));
+                mult += share * (c.coverage * curve.Evaluate((float)Math.Min(100, a.s)) + (1 - c.coverage) * curve.Evaluate((float)Math.Min(100, b.s)));
                 score += share * (c.coverage * a.s + (1 - c.coverage) * b.s);
                 weight += share;
             }
-            c.mult = weight > 0 ? mult / weight : curve.Evaluate((float)ScoreOf(e, e.station ? Housing.Station : Housing.Surface, false, done).s);
+            c.mult = weight > 0 ? mult / weight : curve.Evaluate((float)Math.Min(100, ScoreOf(e, e.station ? Housing.Station : Housing.Surface, false, done).s));
             c.score = weight > 0 ? score / weight : double.NaN;
             return c;
         }
@@ -977,7 +978,7 @@ namespace HabitabilityRework
         static string TempNote(Env e)
         {
             string w; double v = GearPart(e, 2, out w);
-            if (v <= 0) return "Comfortable outdoors in normal clothes.";
+            if (v <= 0) return MildNote(e);
             string p = GearHit(e, 2, v);
             switch (w)
             {
@@ -1186,6 +1187,8 @@ namespace HabitabilityRework
             if (sc.blocked) sb.Append("<color=#ff7a6b>Not livable: crews cannot land here until the right buildings are running.</color>\n");
             string note;
             if (colonyNote.TryGetValue(o, out note)) sb.Append(note).Append('\n');
+            double work = player != null ? Thrive(o.GetObjectInfoData(player)) : 0;
+            if (work >= 0.005) sb.Append(Tinted(2, "People thrive here: mines, factories, farms and labs work " + F(work * 100, "0") + "% faster.")).Append('\n');
             return sb.ToString();
         }
     }
