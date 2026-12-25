@@ -17,4 +17,5 @@
   DropRingFix             = 'dragging a ship no longer opens the bug report window after an interstellar ship has reached another star.'
   LoadClimateFix          = 'loading a save no longer changes the climate: the game ran 15 months of rain, freezing and evaporation on every load. Small moons and asteroids show a real temperature instead of a fixed 0 or -130 C. Most come out colder, so the game''s own habitability score (without Habitability Rework) rates them lower; near the Sun some come out warmer.'
   RouteEditFix            = 'editing a cyclical route keeps its ship, cargo, launchers and name (no second orbital pod in the list, no empty cargo list).'
+  DepletionTimeFix        = 'the time left and use per day in a resource''s tooltip no longer jump around for supplies and power plant fuel.'
 }

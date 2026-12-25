@@ -28,6 +28,7 @@ On the Steam Workshop as one item: [Bug Fixes](https://steamcommunity.com/shared
 | **Drop Ring Fix** | Once an interstellar ship had reached another star, the first ship or cargo you dragged after starting the game opened the bug report window. The game tried to draw a drop ring round the ship there; objects at other stars now get none. |
 | **Load Climate Fix** | Loading a save ran about 15 months of rain, freezing and evaporation on every body at once, with no game time passing, so a body that was warming up or cooling down came back with another climate (Europa: saved at 18 °C, loaded at -53 °C). Air, water and ice now stay as saved. Moons and asteroids with very low gravity also show a real temperature (from their distance to the star, mirrors and shades) instead of a fixed 0 or -130 °C. |
 | **Route Edit Fix** | Editing a surface-to-orbit route listed the company's shared orbital pod next to the route's own ("2 pods"), came up with nothing selected and an empty cargo list and lost the launchers and the name. An edited route now opens as it is. |
+| **Depletion Time Fix** | The time left and use per day in a resource's tooltip jumped around for supplies and power plant fuel, by many months where farms nearly cover what people eat: the game shows one clock tick as one day, and ticks are not all one day long. The numbers are now per full day. Stocks and real use are unchanged. |
 | **Contract Station Retarget** | A contract objective "on your space station" stayed tied to the station you built for it; if that station was scrapped or destroyed, the contract could never be finished. The objective moves to another of your stations at the same body (same type first), or goes back to "build a station". |
 
 ### Fixes that ship in several mods
@@ -44,6 +45,7 @@ On the Workshop, each feature mod also carries the fixes above that touch the sa
 | Route Save Fix | Mass Driver Cap, Catapult Cadence, Mission Names |
 | Delta-V Guard | Balanced Transfer, Far Transfer Window, Planner Auto Select, Captured Moons |
 | Year Tick Fix | Habitability Rework, Population Readout |
+| Depletion Time Fix | Habitability Rework |
 | Load Climate Fix | Realistic Climate |
 | Route Edit Fix | Mass Driver Cap, Catapult Cadence, Mission Names |
 | Transmitter Fix | Compatibility Patches (with Station Receiver Fix) |

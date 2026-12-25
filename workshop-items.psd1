@@ -6,7 +6,7 @@
 @{
   SolarExpanseBugFixes      = 'RouteSaveFix', 'StationIdFix', 'StationRemovalRedirect', 'StationSolarFix', 'TransmitterFix', 'CyclicFailReason',
                               'CyclicFastestFix', 'FleetLaunchFix', 'DeltaVGuard', 'AsteroidMassFix', 'CapturedDistanceFix', 'ElevatorLoadFix',
-                              'ContractStationRetarget', 'YearTickFix', 'DropRingFix', 'LoadClimateFix', 'RouteEditFix'
+                              'ContractStationRetarget', 'YearTickFix', 'DropRingFix', 'LoadClimateFix', 'RouteEditFix', 'DepletionTimeFix'
   SolarExpanseCompatPatches = 'DepositSelectorFix', 'TedditOrbitFix', 'StationReceiverFix', 'LagFix', 'UXTweaksTrim', 'TransmitterFix'
 
   BalancedTransfer  = 'BalancedTransfer', 'CyclicFastestFix', 'CyclicFailReason', 'DeltaVGuard'      # cyclic legs, planner delta-v
@@ -20,7 +20,7 @@
   ImpactMaterials   = 'ImpactMaterials', 'AsteroidMassFix', 'ElevatorLoadFix', 'FleetLaunchFix'      # pushes, counterweights
   MirrorReadout     = 'MirrorReadout', 'CapturedDistanceFix'                                         # distance to the Sun
   RealisticClimate  = 'RealisticClimate', 'CapturedDistanceFix', 'LoadClimateFix'                  # distance to the Sun
-  HabitabilityRework = 'HabitabilityRework', 'YearTickFix'              # yearly growth; plus its Teddit data
+  HabitabilityRework = 'HabitabilityRework', 'YearTickFix', 'DepletionTimeFix'              # yearly growth; plus its Teddit data
   PopulationReadout = 'PopulationReadout', 'YearTickFix'                                             # yearly growth
 
   EarthGov          = 'EarthGov', 'LaunchFuelFix'                                                    # LaunchFuelFix ships only here: players count on fuel from nowhere
