@@ -9,6 +9,7 @@
 // HabitabilityClass::mirrorsAndShadesInfluenceEstimationIterationsCount passes of
 // HabitabilityParametersNew::UpdateTemperature on a copy of the target's parameters. "Without" is done by
 // setting this target's allocatedCount to 0 for the calculation, then putting it back.
+// 1.9.0: Solar Cannons without a target are "Unassigned" and heat nothing, instead of the body they orbit (CannonTargets.cs).
 // 1.8.2: worlds 10% brighter overall (Earth 1.1x the game's look, setting EarthBrightness).
 // 1.8.1: cannons brighten worlds less (a world lit by cannons looks like one that gets that much sunlight); city lights fade where
 //        mirrors light the night side.
@@ -52,7 +53,7 @@ using UnityEngine;
 
 namespace MirrorReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.8.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.9.0")]
     [BepInDependency(OldStationKeeping, BepInDependency.DependencyFlags.SoftDependency)] // so it loads first when present
     public class Plugin : BaseUnityPlugin
     {
@@ -117,7 +118,7 @@ namespace MirrorReadout
                 ok++;
             }
             catch (Exception e) { Log.LogError("GetFinalStrengthForObject hook failed: " + e.Message); }
-            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.8.2: " + ok + "/3 hooks; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
+            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.9.0: " + ok + "/3 hooks, unassigned cannons " + CannonTargets.Init(h) + "/" + CannonTargets.Hooks + "; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
                 (Physics.Realistic ? ", " + AreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per mirror, " + ShadeAreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per shade" : ""));
 
             PlanetLight.Init(Config, Log);
@@ -186,6 +187,7 @@ namespace MirrorReadout
                 }
                 SpaceMirrorOrShadeFacility.MirrorTargetInfo t = null;
                 foreach (var x in __instance.Targets) { if (x != null && (ObjectInfo)x.target == __0) { t = x; break; } }
+                if (t == null && Plugin.IsCannon(__instance.facilityDescriptor)) { __result = 0; return false; }   // 1.9.0: no longer aimed here
                 if (t == null) return true; // let the game log its own error
                 ObjectInfo at = __instance.ObjectInfoData != null ? __instance.ObjectInfoData.ObjectInfo : null;
                 if (at == null) return true;
@@ -247,6 +249,8 @@ namespace MirrorReadout
         {
             if (Plugin.IsCannon(__instance)) CannonModel.Ensure(__instance);
             var f = __2 as SpaceMirrorOrShadeFacility;
+            // 1.9.0: a cannon not built yet starts unassigned, so the game's "warms the body it would orbit" row does not apply
+            if (f == null && __result != null && Plugin.IsCannon(__instance)) __result.RemoveAll(r => r.Item1 == Key);
             if (f == null || __result == null) return;
             try
             {
@@ -254,10 +258,10 @@ namespace MirrorReadout
                 var targets = f.Targets;
                 if (targets == null || targets.Count == 0) return;
                 int row = __result.FindIndex(r => r.Item1 == Key);
-                if (row < 0) return;
+                bool cannon = Plugin.IsCannon(f.facilityDescriptor);
+                if (row < 0 && !cannon) return;   // the game writes no row when the default row has no target (unassigned cannons)
                 // 1.6.2: one row per body that has units aimed at it, "Temp. change for Titan (2 cannons)" and the
                 // expected change only; the sunlight share went to the log. The game's own row (first target only) is replaced.
-                bool cannon = Plugin.IsCannon(f.facilityDescriptor);
                 var rows = new List<ValueTuple<string, string>>();
                 var seen = new HashSet<ObjectInfo>();
                 foreach (var t in targets)
@@ -270,8 +274,10 @@ namespace MirrorReadout
                     rows.Add((Label(oi, t.allocatedCount, cannon), Value(delta)));
                     Report(f, oi, t.allocatedCount, strength, delta);
                 }
+                long idle = CannonTargets.Unassigned(f);
+                if (idle > 0) rows.Add((CannonTargets.Text, "<color=white>" + idle + "</color> " + (idle == 1 ? "cannon" : "cannons")));
                 if (rows.Count == 0) return;   // nothing aimed: keep the game's row
-                __result.RemoveAt(row);
+                if (row >= 0) __result.RemoveAt(row); else row = __result.Count;
                 __result.InsertRange(row, rows);
             }
             catch (Exception e) { if (warned++ < 3) Plugin.Log.LogWarning("Mirror readout skipped: " + e); }

@@ -47,7 +47,7 @@ namespace MirrorReadout
                 "Needs the Solar Cannon building (Teddit). false = never convert.");
             Revert = c.Bind("Convert", "RevertCannonsToMirrors", false,
                 "Before you remove this mod: true = when a game loads, every Solar Cannon you own (built or being built) becomes a base-game orbital mirror " +
-                "with the same count and aim; save the game afterwards. That game is also never converted to cannons again. Works with either Physics.Model.");
+                "with the same count and aim (unassigned ones aim at the body they orbit, the base game's rule); save the game afterwards. That game is also never converted to cannons again. Works with either Physics.Model.");
             Done = c.Bind("Convert", "Done", "",
                 "Games already converted (company|start date=in-game date of the conversion), kept by the mod. A save older than that date is converted again; " +
                 "delete a game's entry to convert it again.");
@@ -118,6 +118,7 @@ namespace MirrorReadout
                 foreach (var f in facs)
                 {
                     if (f == null || f.facilityDescriptor == null || f.facilityDescriptor.ID != Plugin.CannonId) continue;
+                    CannonTargets.RestoreDefault(f as SpaceMirrorOrShadeFacility);   // 1.9.0: the base game has no unassigned mirrors
                     var tr = Traverse.Create(f);
                     tr.Field("facilityDescriptor").SetValue(md);
                     tr.Field("productionItemType").SetValue(md);
