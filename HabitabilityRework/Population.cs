@@ -10,7 +10,8 @@
 //   food         = years the stockpile lasts / FoodYears (5), capped at 1; 1 whenever intake covers use;
 //                  the game's negative term when the stockpile is empty and the colony is short;
 //   habitability = (score - 50) / 50, clamped -1..1 (the score the game shows: this mod's colony score under
-//                  [Habitability] Model Realistic, the game's otherwise).
+//                  [Habitability] Model Realistic, the game's otherwise). 2.6.0: asked for directly; ObjectInfo makes a new
+//                  HabitabilityParameters object at every update, so its Result was mostly the game's own score.
 // Comm-sat bonus, the player-only rule and the minimum population stay the game's.
 
 using System;
@@ -91,7 +92,8 @@ namespace HabitabilityRework
 
                 // habitability
                 var o = oidObject(__instance);
-                double score = o != null && o.HabitabilityParameters != null ? o.HabitabilityParameters.Result : 50;
+                double game = o != null && o.HabitabilityParameters != null ? VanillaResult(o.HabitabilityParameters) : 50, score = game;
+                if (HabOn && o != null) { Env e; double own = ColonyOf(__instance, out e).score; if (!double.IsNaN(own)) score = own; }
                 double hab = Math.Max(-1, Math.Min(1, (score - Plugin.PopHabZero.Value) / Math.Max(1, Plugin.PopHabFull.Value - Plugin.PopHabZero.Value)));
 
                 double rate = (housing + food + hab) / 3.0 * Plugin.PopMaxRate.Value;
@@ -102,10 +104,10 @@ namespace HabitabilityRework
 
                 if (inYearTick && Plugin.PopLog.Value)
                     Plugin.Log.LogInfo(string.Format(CultureInfo.InvariantCulture,
-                        "population growth {0}: {1:0} people, {2:0.00}%/yr = {3:0.0} births | housing {4:0.00} ({5:0} free of {6}), food {7:0.00} ({8}), habitability {9:0.00} (score {10:0}), comm-sats x{11:0.000}",
+                        "population growth {0}: {1:0} people, {2:0.00}%/yr = {3:0.0} births | housing {4:0.00} ({5:0} free of {6}), food {7:0.00} ({8}), habitability {9:0.00} (score {10:0}, the game's {12:0}), comm-sats x{11:0.000}",
                         SafeName(o), pop, pop > 0 ? births / pop * 100 : 0, births, housing, free, cap, food,
                         net >= 0 ? "intake covers use" : stock > 1e-6 ? years.ToString("0.0", CultureInfo.InvariantCulture) + " yr of supply" : "EMPTY, short " + (-net).ToString("0.00", CultureInfo.InvariantCulture) + "/day",
-                        hab, score, accum));
+                        hab, score, accum, game));
                 return false;
             }
             catch (Exception e)

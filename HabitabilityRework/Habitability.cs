@@ -854,7 +854,7 @@ namespace HabitabilityRework
                     {
                         colonyLogged[o] = popNow;
                         Plugin.Log.LogInfo(string.Format(CultureInfo.InvariantCulture, "habitability colony {0}: {1:0} people, habitability {2:0}, supply {3:0.00}/day (x{4:0.##} of the game's base)",
-                            SafeName(o), popNow, hp.Result, __result, mult / Math.Max(1e-9, used) * Plugin.SupplyMult.Value) + (podNote.TryGetValue(__instance, out var pn) ? pn : ""));
+                            SafeName(o), popNow, ColonyOf(__instance, out var env).score, __result, mult / Math.Max(1e-9, used) * Plugin.SupplyMult.Value) + (podNote.TryGetValue(__instance, out var pn) ? pn : ""));
                     }
                 }
             }
