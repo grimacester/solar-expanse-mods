@@ -167,8 +167,7 @@ namespace HabitabilityRework
             if (tip != null)
                 tip.CustomTextFromCode = "<size=14><font=\"Oxanium-Medium SDF\"><b><color=white>WATER</color></b></font></size>\n\n" +
                     "Liquid water: " + Tinted(level, Mt(now) + ", " + F(100 * SeaShare(ratio), "0") + "% sea") +
-                    "\nIdeal: " + Mt(ideal) + ", 71% sea like Earth" +
-                    "\nAgricultural Complex: " + Mt(FarmWaterMin * ideal) + " to " + Mt(FarmWaterMax * ideal);
+                    "\nIdeal: " + Mt(ideal) + ", 71% sea like Earth";
             SetIcon(elem, AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.water, level);
         }
 
