@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Load Climate Fix 1.0.0 - BepInEx 5 plugin for Solar Expanse (part of the Bug Fixes bundle and of Realistic Climate).
+// Load Climate Fix 1.1.0 - BepInEx 5 plugin for Solar Expanse (part of the Bug Fixes bundle and of Realistic Climate).
 // Problem: loading a save changes the climate. Europa was saved at 18 C and came back at -53 C.
 // Cause (build 0.26.12.2.15): ObjectInfo.AfterLoadState runs preWarmInitCalculationsPerObject (15) climate steps for every
 // body, and each one really moves vapour, water and ice (HabitabilityParametersNew.UpdateDepositStates), a month's worth,
@@ -8,6 +8,7 @@
 // Fix: for a body whose climate has been running (the save holds its saturation pressures), work out temperature and
 // pressure once from the saved air and water, and move nothing. The next monthly step goes on from there. The saved
 // temperature is the starting point, because the game does not save temperatureWithAtmosphereOld.
+// 1.1.0: worlds under 0.08 m/s2 (Mimas, Phobos, asteroids) get a real temperature instead of a fixed 0 or -130 C (SmallWorlds.cs).
 // Bodies without a saved climate (new games) keep the game's own steps.
 using System;
 using BepInEx;
@@ -20,7 +21,7 @@ using Manager;
 
 namespace LoadClimateFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.loadclimatefix", "Load Climate Fix", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.loadclimatefix", "Load Climate Fix", "1.1.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.loadclimatefix";
@@ -39,12 +40,13 @@ namespace LoadClimateFix
             started = true;
             Log = Logger;
             enabledCfg = Config.Bind("General", "Enabled", true, "Loading a save keeps every body's air, water and ice as saved. false = the game's own behaviour: about 15 months of rain, freezing and evaporation on every load.");
+            bool small = SmallWorlds.Patch(new Harmony(HarmonyId), Log, Config.Bind("General", "SmallWorldTemperatures", true, "Moons and asteroids with very low gravity get a temperature from their distance to the star, their mirrors and their shades. false = the game's fixed 0 C (moons) or -130 C (asteroids)."));
             try
             {
                 var m = AccessTools.Method(typeof(ObjectInfo), "Manager.ISaveStateDataProvider.AfterLoadState");
                 if (m == null || mUpdate == null) { Log.LogError("Load Climate Fix: the game's load step was not found, nothing changed"); return; }
                 new Harmony(HarmonyId).Patch(m, prefix: new HarmonyMethod(typeof(Plugin), nameof(Pre)) { priority = Priority.First }, finalizer: new HarmonyMethod(typeof(Plugin), nameof(Fin)));
-                Log.LogInfo("Load Climate Fix 1.0.0 active" + (enabledCfg.Value ? "" : ", switched off in config"));
+                Log.LogInfo("Load Climate Fix 1.1.0 active" + (enabledCfg.Value ? "" : ", switched off in config") + "; small world temperatures: " + small);
             }
             catch (Exception e) { Log.LogError("Load Climate Fix hook failed: " + e.Message); }
         }
