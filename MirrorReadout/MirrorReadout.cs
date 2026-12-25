@@ -9,6 +9,7 @@
 // HabitabilityClass::mirrorsAndShadesInfluenceEstimationIterationsCount passes of
 // HabitabilityParametersNew::UpdateTemperature on a copy of the target's parameters. "Without" is done by
 // setting this target's allocatedCount to 0 for the calculation, then putting it back.
+// 1.10.0: a world with more shades than it needs uses only as many as needed to hold the ideal temperature (AutoShade.cs).
 // 1.9.1: orbital mirrors always light the body they orbit, no targeting button (MirrorLock.cs).
 // 1.9.0: Solar Cannons without a target are "Unassigned" and heat nothing, instead of the body they orbit (CannonTargets.cs).
 // 1.8.2: worlds 10% brighter overall (Earth 1.1x the game's look, setting EarthBrightness).
@@ -54,7 +55,7 @@ using UnityEngine;
 
 namespace MirrorReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.9.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.10.0")]
     [BepInDependency(OldStationKeeping, BepInDependency.DependencyFlags.SoftDependency)] // so it loads first when present
     public class Plugin : BaseUnityPlugin
     {
@@ -119,7 +120,7 @@ namespace MirrorReadout
                 ok++;
             }
             catch (Exception e) { Log.LogError("GetFinalStrengthForObject hook failed: " + e.Message); }
-            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.9.1: " + ok + "/3 hooks, unassigned cannons " + CannonTargets.Init(h) + "/" + CannonTargets.Hooks + ", mirror lock " + MirrorLock.Init(Config, h) + "/" + MirrorLock.Hooks + "; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
+            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.10.0: " + ok + "/3 hooks, unassigned cannons " + CannonTargets.Init(h) + "/" + CannonTargets.Hooks + ", mirror lock " + MirrorLock.Init(Config, h) + "/" + MirrorLock.Hooks + ", shade control " + (AutoShade.Init(Config, h) ? "1/1" : "0/1") + "; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
                 (Physics.Realistic ? ", " + AreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per mirror, " + ShadeAreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per shade" : ""));
 
             PlanetLight.Init(Config, Log);
@@ -174,16 +175,15 @@ namespace MirrorReadout
         internal static bool Prefix(SpaceMirrorOrShadeFacility __instance, ObjectInfo __0, ref double? __result)
         {
             MirrorConvert.Check(__instance);   // 1.7.0: converts only with Realistic; the revert switch works with either model
-            if (!Realistic || __0 == null) return true;
+            if (__0 == null || __instance.facilityDescriptor == null || (!Realistic && __instance.IsMirror())) return true;
             try
             {
                 if (__instance.facilityDescriptor == null) return true;
                 if (__instance.facilityDescriptor.specialAbilityParameter < 0)
                 {
                     // shade: blocks its area out of the body's sunlit disc (it sits between the body and the Sun)
-                    double rKm = __0.Radius / 1000.0;
-                    if (rKm <= 0) return true;
-                    __result = Math.Min(0.99, __instance.Enabled * Plugin.ShadeAreaKm2.Value / (Math.PI * rKm * rKm));
+                    // 1.10.0: only as many as the world needs (AutoShade.cs)
+                    __result = AutoShade.Strength(__instance, __0);
                     return false;
                 }
                 SpaceMirrorOrShadeFacility.MirrorTargetInfo t = null;
@@ -255,7 +255,7 @@ namespace MirrorReadout
             if (f == null || __result == null) return;
             try
             {
-                if (!f.IsMirror()) return;
+                if (!f.IsMirror()) { AutoShade.AddRow(f, __result, __result.FindIndex(r => r.Item1 == Key)); return; }
                 var targets = f.Targets;
                 if (targets == null || targets.Count == 0) return;
                 int row = __result.FindIndex(r => r.Item1 == Key);

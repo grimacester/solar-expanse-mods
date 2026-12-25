@@ -178,6 +178,44 @@ namespace RealisticClimate
             return st;
         }
 
+        // 1.19.1: Realistic Mirrors and Shades 1.10.0+ uses only as many shades as hold the ideal temperature (its AutoShade class).
+        static Func<ObjectInfo, double> shadeLimit, shadeGoal;
+        static bool shadeLooked;
+        static double ShadeLimit(ObjectInfo o, out double goal)
+        {
+            goal = double.NaN;
+            if (!shadeLooked)
+            {
+                shadeLooked = true;
+                try
+                {
+                    var t = AccessTools.TypeByName("MirrorReadout.AutoShade");
+                    if (t != null)
+                    {
+                        shadeLimit = AccessTools.MethodDelegate<Func<ObjectInfo, double>>(AccessTools.Method(t, "Limit"));
+                        shadeGoal = AccessTools.MethodDelegate<Func<ObjectInfo, double>>(AccessTools.Method(t, "Goal"));
+                    }
+                }
+                catch (Exception e) { shadeLimit = null; Plugin.Log.LogWarning("water forecast: shade control not readable: " + e.Message); }
+            }
+            if (shadeLimit == null || shadeGoal == null) return -1;
+            goal = shadeGoal(o);
+            return goal > 2 ? shadeLimit(o) : -1;
+        }
+
+        // Settle, with shades that adjust themselves: the goal temperature if they can hold it with this much water, else where it
+        // settles with all of them (too hot) or none (too cold). sun = sunlight without shades.
+        static WaterState SettleShaded(WaterCase k, double T, double W, double sun, double shadeMax, double goal)
+        {
+            if (!(shadeMax > 0)) return Settle(k, T, W);
+            WaterState st;
+            k.c.S = sun;
+            if (WaterStep(k, goal, W, out st) < goal) return Settle(k, T, W);
+            k.c.S = sun * (1 - shadeMax);
+            if (WaterStep(k, goal, W, out st) > goal) return Settle(k, T, W);
+            return st;
+        }
+
         static string BuildWaterSection(ObjectInfo o)
         {
             if (IsSun(o)) return null;
@@ -210,10 +248,11 @@ namespace RealisticClimate
             sb.Append("Air holds up to ").Append(Mass(cap)).Append(" of vapour at ").Append(F(T + minK, "0")).Append("°C (has ").Append(Mass(vapNow)).Append(")\n");
 
             double have = vapNow + liqNow + iceNow;
+            double goal, shadeMax = ShadeLimit(o, out goal), sun = hp.shadesStrength < 1 ? k.c.S / (1 - hp.shadesStrength) : k.c.S;
             foreach (double mt in Plugin.ReleaseAmounts())
             {
                 double add = mt * 1e6, W = have + add;
-                var st = Settle(k, T, W);
+                var st = SettleShaded(k, T, W, sun, shadeMax, goal);
                 if (double.IsNaN(st.T)) continue;
                 double v = W > 0 ? st.vapour / W : 0, l = W > 0 ? st.liquid / W : 0, i = W > 0 ? st.ice / W : 0;
                 string verdict = v >= 0.9 ? "<color=#ff7a6b>all vapour</color>" : l >= 0.5 ? "<color=#7fd67f>stays liquid</color>"
