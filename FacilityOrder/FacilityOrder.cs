@@ -1,5 +1,7 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Facility Order 1.5.0 - BepInEx 5 plugin for Solar Expanse.
+// Facility Order 1.6.0 - BepInEx 5 plugin for Solar Expanse.
+// 1.6.0: one-time projects (such as the super greenhouse gas project) come right after the modules, before
+// the population buildings. A project is a terraforming building with no upkeep, power, crew or off switch.
 // 1.5.0: group order, modules-first and the per-building log are config options (BepInEx\config).
 // 1.4.0: buildings under construction or waiting for resources are no longer re-sorted by group. Their
 // order is the build order (being built first, then the resource queue), and sorting them broke
@@ -13,7 +15,7 @@
 // facility's group is logged once to BepInEx\LogOutput.log for checking.
 // The planet/station page lists facilities and modules in the order they were built, so every
 // body looks different. This sorts that list the same way everywhere (default order, configurable):
-//   1 Automated modules (construction equipment first, then the rest by the groups below)
+//   1 Automated modules (construction equipment first, then the rest by the groups below), then one-time projects
 //   2 Habitation  3 Power  4 Surface transport (mass drivers, rails, launch facilities)
 //   5 Research labs  6 Hydroponics / food  7 Vehicle assembly  8 Mining  9 Production  10 Everything else
 //   11 Terraforming (magnetic field generators, mirrors/shades, terraforming facilities), always last
@@ -39,13 +41,13 @@ using Game.UI.Windows.Windows;
 
 namespace FacilityOrder
 {
-    [BepInPlugin("com.grimacester.solarexpanse.facilityorder", "Facility Order", "1.5.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.facilityorder", "Facility Order", "1.6.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.facilityorder";
         static ManualLogSource Log;
         static bool started;
-        static FieldInfo fMine, fSorting, fRefOut, fItemRes;
+        static FieldInfo fMine, fSorting, fRefOut, fItemRes, fWorkers;
         static readonly Dictionary<FacilityBaseDescriptor, int> groupCache = new Dictionary<FacilityBaseDescriptor, int>();
         static readonly HashSet<string> FoodIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "id_resource_supply", "id_resource_realfood", "id_resource_algaefood" };
         static readonly string[] FoodWords = { "hydroponic", "greenhouse", "farm", "food", "algae" };
@@ -61,7 +63,7 @@ namespace FacilityOrder
         static readonly string[] KindNames = { "construction", "habitation", "-", "power", "transport", "research", "food", "assembly", "mining", "production", "other" };
         const string DefaultOrder = "construction,habitation,power,transport,research,food,assembly,mining,production,other";
         static readonly int[] rank = new int[11];
-        static bool modulesFirst = true, verbose;
+        static bool modulesFirst = true, projectsEarly = true, verbose;
 
         void Awake()
         {
@@ -70,8 +72,9 @@ namespace FacilityOrder
             started = true;
             Log = Logger;
             // 1.5.0: the group order, the modules-first split and the per-building log are config options.
-            string order = Config.Bind("Order", "Groups", DefaultOrder, "Group order for finished buildings, comma separated. Names: " + string.Join(", ", KindNames) + ". Groups left out go after the listed ones. Terraforming is always last.").Value;
+            string order = Config.Bind("Order", "Groups", DefaultOrder, "Group order for finished buildings, comma separated. Names: " + string.Join(", ", KindNames) + ". Groups left out go after the listed ones. Terraforming is always last, except one-time projects (see ProjectsAfterModules).").Value;
             modulesFirst = Config.Bind("Order", "ModulesFirst", true, "Show station / automated modules before ground facilities").Value;
+            projectsEarly = Config.Bind("Order", "ProjectsAfterModules", true, "Show one-time projects (terraforming buildings with no upkeep, power, crew or off switch) right after the modules. Off: they stay last with the other terraforming buildings").Value;
             verbose = Config.Bind("Debug", "LogGroups", false, "Write each building's group to the BepInEx log once").Value;
             for (int i = 0; i < rank.Length; i++) rank[i] = 40 + i;
             int pos = 0;
@@ -83,6 +86,8 @@ namespace FacilityOrder
             }
             fMine = AccessTools.Field(typeof(FacilityBaseDescriptor), "resourcesToMine");
             fSorting = AccessTools.Field(typeof(FacilityBaseDescriptor), "sortingShop");
+            fWorkers = AccessTools.Field(typeof(FacilityBaseDescriptor), "needWorkersToWork");
+            if (fWorkers == null) Log.LogWarning("needWorkersToWork not found (game updated?); one-time projects stay last");
             fRefOut = AccessTools.Field(typeof(RefinerData), "output");
             fItemRes = AccessTools.Field(AccessTools.TypeByName("Data.ScriptableObject.RefinerData+RefineryDataItem"), "resource");
             var target = AccessTools.Method(typeof(ObjectInfoWindow), "RefreshFacilityList");
@@ -91,7 +96,7 @@ namespace FacilityOrder
             var setData = AccessTools.Method(typeof(Game.UI.Windows.Elements.ObjectInfoElements.UIFacilityList), "SetData", new[] { typeof(List<Facility>) });
             if (setData != null) new Harmony(HarmonyId).Patch(setData, postfix: new HarmonyMethod(typeof(Plugin).GetMethod("SetDataPost", BindingFlags.Static | BindingFlags.NonPublic)));
             else Log.LogWarning("UIFacilityList.SetData not found; tile positions not fixed");
-            if (replaced == 1) Log.LogInfo("Facility Order 1.5.1 active");
+            if (replaced == 1) Log.LogInfo("Facility Order 1.6.0 active");
             else Log.LogWarning("Facility Order: expected 1 sort step, found " + replaced + " (game updated?)");
         }
 
@@ -151,10 +156,19 @@ namespace FacilityOrder
             int g;
             if (groupCache.TryGetValue(d, out g)) return g;
             int k = Kind(d);
-            g = IsTerraform(d) ? 900 : (modulesFirst && d.facilityType != FacilityBaseDescriptor.EFacilityType.Module ? 100 : 0) + (k >= 0 && k < rank.Length ? rank[k] : 50);
+            // modules are 0-50 when they come first, ground facilities 100-150; projects go in between
+            g = projectsEarly && IsProject(d) ? (modulesFirst ? 90 : -1) : IsTerraform(d) ? 900 : (modulesFirst && d.facilityType != FacilityBaseDescriptor.EFacilityType.Module ? 100 : 0) + (k >= 0 && k < rank.Length ? rank[k] : 50);
             groupCache[d] = g;
             if (verbose && groupCache.Count <= 300) Log.LogInfo("Group " + g + " shop " + Shop(d) + " type " + d.facilityType + " ability " + (int)d.specialAbilityFacilityNew + " : " + d.ID);
             return g;
+        }
+
+        // Built once and then left alone: nothing to pay, power, staff or switch off.
+        static bool IsProject(FacilityBaseDescriptor d)
+        {
+            return d.facilityType == FacilityBaseDescriptor.EFacilityType.Terraformation
+                && !d.CanBeTurnedOff && d.MaintenanceCostPerDay == 0 && d.EnergyConsumption == 0
+                && fWorkers != null && Convert.ToInt32(fWorkers.GetValue(d)) == 0;
         }
 
         static bool IsTerraform(FacilityBaseDescriptor d)
