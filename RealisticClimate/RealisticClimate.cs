@@ -36,6 +36,7 @@
 // To force a gas to evaporate, the mod stores a huge saturation pressure for it before the game's condensation step
 // (the game lets a stored value fall only 10% per update, so the gas share goes to 100%) and removes it after.
 // 1.2.6: GASES section in the Pressure tooltip, each gas by volume and mass (GasList.cs).
+// 1.18.2: worlds under 0.08 m/s2 (Mimas, Phobos, asteroids) get a real temperature; the game left them at 0 or -130 C (TinyWorlds.cs).
 // 1.18.1: each super greenhouse gas project adds 15% less heat trapping than the one before; same total for ten.
 // 1.18.0: super greenhouse gas projects: a one-time building, up to 10 per body, warms it for good (SuperGas.cs, building in TedditMods\BoschReactor).
 // 1.17.0: worlds too small to hold an atmosphere cannot be given one (SmallWorlds.cs).
@@ -76,7 +77,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.18.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.18.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -248,7 +249,7 @@ namespace RealisticClimate
                 "Each further project adds this share of what the one before added. 1 = all projects alike. In reality the first would do far more of the work.");
             SuperGasMax = Config.Bind("SuperGas", "MaxProjects", 10,
                 "Projects that count on one body. The building's own limit (10) is in facilities.yaml.");
-            Config.SettingChanged += (s, e) => { Climate.Reload(); Climate.ReloadSwing(); Phases.Apply(); };
+            Config.SettingChanged += (s, e) => { Climate.Reload(); Climate.ReloadSwing(); Climate.tinyRev++; Phases.Apply(); };
             Climate.Reload();
             Climate.ReloadSwing();
 
@@ -295,11 +296,12 @@ namespace RealisticClimate
                 ok++;
             }
             catch (Exception e) { Log.LogError("Pressure tooltip hook failed: " + e); }
+            Climate.PatchTiny(h, ref ok);
             Climate.PatchChemistry(h, ref ok);
             Climate.PatchBosch(h, ref ok);
             Climate.PatchSuperGas(h, ref ok);
             SmallWorlds.Patch(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.18.1: " + ok + " hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.18.2: " + ok + " hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + " (shades and mirrors " + SwingLight.Value + ")" + "; air needs escape speed " + (SmallWorldsOn.Value ? MinEscape.Value.ToString("0.##", CultureInfo.InvariantCulture) + " km/s" : "any") + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);
