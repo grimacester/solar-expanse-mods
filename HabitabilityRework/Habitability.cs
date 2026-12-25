@@ -508,7 +508,7 @@ namespace HabitabilityRework
 
         // Gear needed to work outdoors: the worst single need wins.
         // Gear needed to work outdoors, by need: 0 pressure, 1 air (O2/CO2), 2 temperature.
-        // 2.5.2 (Frank): a light frost needs a winter coat and a hot day summer clothes, not special gear (was 0 and 30).
+        // 2.5.2 (playtest): a light frost needs a winter coat and a hot day summer clothes, not special gear (was 0 and 30).
         // 35 C is about skin temperature: hotter air no longer cools the body.
         internal const double ColdNightC = -10, HotDayC = 35;
         internal static double GearPart(Env e, int part, out string why)

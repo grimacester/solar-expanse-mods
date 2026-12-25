@@ -140,7 +140,7 @@ namespace HabitabilityRework
         // Green in normal clothes; red where only heated suits or heavy cooling suits help.
         internal static int TempLevel(double c) { return c < -60 || c > 80 ? 0 : c < ColdNightC || c > HotDayC ? 1 : 2; }
 
-        // Frank 2026-12-25: red = full pressure suit, yellow = a counterpressure suit is enough, green = neither.
+        // Playtest 2026-12-25: red = full pressure suit, yellow = a counterpressure suit is enough, green = neither.
         // From 0.15 to 0.35 atm people may still need an oxygen mask; the tooltip's note says so.
         internal static int PressLevel(double atm)
         {

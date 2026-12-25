@@ -5,7 +5,7 @@
 //   standing on the body are the gas. No upkeep, nothing extra in the save; without this mod the buildings and their warming are gone.
 // Scale, tuned for play: the first project adds [SuperGas] FirstProjectTau of optical depth, each later one 15% less (NextProjectShare), up to MaxProjects. All ten = 2.5,
 //   about 3 kg/m2 of the best mix on the curve tau = 0.56 ln(1 + u / 0.03), fitted to Marinova, McKay and Hashimoto 2005 (Mars: 1 Pa
-//   warms by ~38 K; doses above 1 Pa are extrapolated). On that curve the first of ten equal doses does 41% of the work and the last 2%; here 19% and 4% (Frank: diminishing, but milder than real).
+//   warms by ~38 K; doses above 1 Pa are extrapolated). On that curve the first of ten equal doses does 41% of the work and the last 2%; here 19% and 4% (design choice: diminishing, but milder than real).
 // Works on any body with a surface; no body names. It cannot be started on giants or on worlds too small to hold an atmosphere (SmallWorlds).
 using System;
 using System.Collections.Generic;
