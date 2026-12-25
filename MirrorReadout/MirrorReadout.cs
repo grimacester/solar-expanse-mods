@@ -9,6 +9,7 @@
 // HabitabilityClass::mirrorsAndShadesInfluenceEstimationIterationsCount passes of
 // HabitabilityParametersNew::UpdateTemperature on a copy of the target's parameters. "Without" is done by
 // setting this target's allocatedCount to 0 for the calculation, then putting it back.
+// 1.10.1: the mirror tooltip says a mirror can only light the body it orbits (with MirrorsStayHome on).
 // 1.10.0: a world with more shades than it needs uses only as many as needed to hold the ideal temperature (AutoShade.cs).
 // 1.9.1: orbital mirrors always light the body they orbit, no targeting button (MirrorLock.cs).
 // 1.9.0: Solar Cannons without a target are "Unassigned" and heat nothing, instead of the body they orbit (CannonTargets.cs).
@@ -55,7 +56,7 @@ using UnityEngine;
 
 namespace MirrorReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.10.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.10.1")]
     [BepInDependency(OldStationKeeping, BepInDependency.DependencyFlags.SoftDependency)] // so it loads first when present
     public class Plugin : BaseUnityPlugin
     {
@@ -120,7 +121,7 @@ namespace MirrorReadout
                 ok++;
             }
             catch (Exception e) { Log.LogError("GetFinalStrengthForObject hook failed: " + e.Message); }
-            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.10.0: " + ok + "/3 hooks, unassigned cannons " + CannonTargets.Init(h) + "/" + CannonTargets.Hooks + ", mirror lock " + MirrorLock.Init(Config, h) + "/" + MirrorLock.Hooks + ", shade control " + (AutoShade.Init(Config, h) ? "1/1" : "0/1") + "; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
+            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.10.1: " + ok + "/3 hooks, unassigned cannons " + CannonTargets.Init(h) + "/" + CannonTargets.Hooks + ", mirror lock " + MirrorLock.Init(Config, h) + "/" + MirrorLock.Hooks + ", shade control " + (AutoShade.Init(Config, h) ? "1/1" : "0/1") + "; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
                 (Physics.Realistic ? ", " + AreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per mirror, " + ShadeAreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per shade" : ""));
 
             PlanetLight.Init(Config, Log);
@@ -249,6 +250,8 @@ namespace MirrorReadout
         internal static void Postfix(FacilityBaseDescriptor __instance, Facility __2, List<ValueTuple<string, string>> __result)
         {
             if (Plugin.IsCannon(__instance)) CannonModel.Ensure(__instance);
+            // 1.10.1: mirrors that stay home say so
+            if (__result != null && __instance != null && __instance.ID == Plugin.MirrorId && MirrorLock.On && !__result.Exists(x => x.Item1 == MirrorLock.AimLabel)) __result.Add((MirrorLock.AimLabel, MirrorLock.AimText));
             var f = __2 as SpaceMirrorOrShadeFacility;
             // 1.9.0: a cannon not built yet starts unassigned, so the game's "warms the body it would orbit" row does not apply
             if (f == null && __result != null && Plugin.IsCannon(__instance)) __result.RemoveAll(r => r.Item1 == Key);

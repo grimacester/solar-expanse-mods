@@ -38,6 +38,10 @@ namespace MirrorReadout
             catch (Exception e) { Plugin.Log.LogError("Mirror lock, hook " + post + " failed: " + e.Message); return 0; }
         }
 
+        // 1.10.1: the mirror tooltip says where its light goes.
+        internal static bool On { get { return on != null && on.Value && Physics.Realistic; } }
+        internal const string AimLabel = "Aim", AimText = "<color=white>Only the body it orbits</color>";
+
         static void Warn(Exception e) { if (warned++ < 5) Plugin.Log.LogWarning("Mirror lock: " + e.Message); }
 
         // A mirror stack (no shade, no cannon) with the game's default row on its own body.
