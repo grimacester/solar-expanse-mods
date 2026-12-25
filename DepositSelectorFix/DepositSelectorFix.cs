@@ -1,5 +1,6 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Deposit Selector Fix 1.3.0 - BepInEx 5 plugin for Solar Expanse.
+// Deposit Selector Fix 1.4.0 - BepInEx 5 plugin for Solar Expanse.
+// 1.4.0: right-click a resource (deposit list or stored goods) to stop mining it on that body, new deposits included; again to resume (MineSwitch.cs).
 // 1.3.0: choices survive a save file that was edited or repaired outside the game (Deposit Selector throws them away when the
 // file's checksum changed), and a chosen deposit that vanishes and comes back (a gas that runs out for a while) stays chosen;
 // un-selecting the last deposit works after loading a save too (1.2.x looked at a list Deposit Selector had replaced).
@@ -27,7 +28,7 @@ using Game.UI.Windows.Elements.ObjectInfoElements;
 
 namespace DepositSelectorFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.depositselectorfix", "Deposit Selector Fix", "1.3.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.depositselectorfix", "Deposit Selector Fix", "1.4.0")]
     [BepInDependency("local.depositselector", BepInDependency.DependencyFlags.HardDependency)]
     public class Plugin : BaseUnityPlugin
     {
@@ -57,6 +58,7 @@ namespace DepositSelectorFix
             var fManual = sel == null ? null : AccessTools.Field(sel, "ManualResources");
             manualField = fManual;
             KeepChoices.Patch(h, t, sel, Logger);
+            bool rightClick = MineSwitch.Patch(h, t, sel, Logger);
             bool autoBack = false;
             if (click != null && mOwner != null && mIsSel != null && mResKey != null && fManual != null)
             {
@@ -65,7 +67,7 @@ namespace DepositSelectorFix
             }
             else Logger.LogWarning("Deposit Selector click logic not found (mod updated?); none-selected still means none mined");
             Log = Logger;
-            Logger.LogInfo("Deposit Selector Fix 1.3.0 active: " + replaced + " deposit-list reads made null-safe in Deposit Selector's save; none selected = normal mining: " + autoBack);
+            Logger.LogInfo("Deposit Selector Fix 1.4.0 active: " + replaced + " deposit-list reads made null-safe in Deposit Selector's save; none selected = normal mining: " + autoBack + "; right-click stops mining a resource: " + rightClick);
         }
 
         static BepInEx.Logging.ManualLogSource Log;
@@ -94,19 +96,7 @@ namespace DepositSelectorFix
                 foreach (var r in rows)
                     if (r != null && r.ObservedData != null && r.ResourceType == __0.ResourceType && (bool)mIsSel.Invoke(null, new object[] { body, r.ObservedData }))
                     { if (logs++ < 20) Log.LogInfo("Deposit click on " + body.ObjectName + ": " + key + " still has a deposit selected"); return; }
-                manualResources.Remove(key);
-                // 1.2.0: the game mines a resource only through a row marked SelectedToMine; 1.1.0 cleared
-                // them all, which stopped the mines. Restore the game's own state: one explored deposit of
-                // that resource marked (the first explored one, as the game does when exploring).
-                RowExploredResourcesData pick = null;
-                foreach (var r in rows)
-                {
-                    if (r == null || r.ResourceType != __0.ResourceType) continue;
-                    r.SelectedToMine = false;
-                    if (pick == null && r.ObservedData != null && r.ExploredFullyOrPreliminary) pick = r;
-                }
-                if (pick != null) pick.SelectedToMine = true;
-                owner.ClearResourceDepositsCaches();
+                MineSwitch.NormalMining(owner, __0.ResourceType);
                 if (logs++ < 20) Log.LogInfo("No " + key + " deposit selected: back to normal mining");
             }
             catch (Exception e) { if (logs++ < 20) Log.LogWarning("Deposit auto-reset skipped: " + (e.InnerException ?? e).Message); }
@@ -240,6 +230,24 @@ namespace DepositSelectorFix
                 if (adopted++ < 20) log.LogInfo("Deposit choice kept: " + __0.ObjectName + " " + kind);
             }
             catch (Exception e) { if (warned++ < 5) log.LogWarning("Deposit choice not checked: " + e.Message); }
+        }
+
+        // A chosen deposit of this resource that may be gone at the moment.
+        internal static bool Remembers(ObjectInfo body, ScriptableObjectScripts.ResourceDefinition res)
+        {
+            if (kinds.Count == 0) return false;
+            var head = body.id + ":" + res.ID + ":";
+            foreach (var k in kinds) if (k.StartsWith(head, StringComparison.Ordinal)) return true;
+            return false;
+        }
+
+        // Also drops the choices read from the save: they go by place in the list, which a new deposit can take over.
+        internal static void Forget(ObjectInfo body, ScriptableObjectScripts.ResourceDefinition res)
+        {
+            var head = body.id + ":" + res.ID + ":";
+            kinds.RemoveWhere(k => k.StartsWith(head, StringComparison.Ordinal));
+            var saved = fSaved == null ? null : Set(fSaved);
+            if (saved != null) saved.RemoveWhere(k => (Kind(k) ?? "").StartsWith(head, StringComparison.Ordinal));
         }
 
         // The player's click decides again for that resource on that body.
