@@ -9,6 +9,7 @@
 // HabitabilityClass::mirrorsAndShadesInfluenceEstimationIterationsCount passes of
 // HabitabilityParametersNew::UpdateTemperature on a copy of the target's parameters. "Without" is done by
 // setting this target's allocatedCount to 0 for the calculation, then putting it back.
+// 1.11.0: mirrors and Solar Cannons ease off too, one control with the shades, and the tooltips say how many are used and wasted (AutoShade.cs).
 // 1.10.1: the mirror tooltip says a mirror can only light the body it orbits (with MirrorsStayHome on).
 // 1.10.0: a world with more shades than it needs uses only as many as needed to hold the ideal temperature (AutoShade.cs).
 // 1.9.1: orbital mirrors always light the body they orbit, no targeting button (MirrorLock.cs).
@@ -56,7 +57,7 @@ using UnityEngine;
 
 namespace MirrorReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.10.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.11.0")]
     [BepInDependency(OldStationKeeping, BepInDependency.DependencyFlags.SoftDependency)] // so it loads first when present
     public class Plugin : BaseUnityPlugin
     {
@@ -121,7 +122,7 @@ namespace MirrorReadout
                 ok++;
             }
             catch (Exception e) { Log.LogError("GetFinalStrengthForObject hook failed: " + e.Message); }
-            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.10.1: " + ok + "/3 hooks, unassigned cannons " + CannonTargets.Init(h) + "/" + CannonTargets.Hooks + ", mirror lock " + MirrorLock.Init(Config, h) + "/" + MirrorLock.Hooks + ", shade control " + (AutoShade.Init(Config, h) ? "1/1" : "0/1") + "; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
+            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.11.0: " + ok + "/3 hooks, unassigned cannons " + CannonTargets.Init(h) + "/" + CannonTargets.Hooks + ", mirror lock " + MirrorLock.Init(Config, h) + "/" + MirrorLock.Hooks + ", light control " + (AutoShade.Init(Config, h) ? "1/1" : "0/1") + "; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
                 (Physics.Realistic ? ", " + AreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per mirror, " + ShadeAreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per shade" : ""));
 
             PlanetLight.Init(Config, Log);
@@ -179,12 +180,11 @@ namespace MirrorReadout
             if (__0 == null || __instance.facilityDescriptor == null || (!Realistic && __instance.IsMirror())) return true;
             try
             {
-                if (__instance.facilityDescriptor == null) return true;
                 if (__instance.facilityDescriptor.specialAbilityParameter < 0)
                 {
                     // shade: blocks its area out of the body's sunlit disc (it sits between the body and the Sun)
-                    // 1.10.0: only as many as the world needs (AutoShade.cs)
-                    __result = AutoShade.Strength(__instance, __0);
+                    // 1.10.0: only as many as the world needs (AutoShade.Ease, after this)
+                    __result = AutoShade.ShadeStrength(__instance, __0);
                     return false;
                 }
                 SpaceMirrorOrShadeFacility.MirrorTargetInfo t = null;
@@ -247,7 +247,7 @@ namespace MirrorReadout
         // tooltips rebuild every frame; keep each result for a second
         static readonly Dictionary<string, KeyValuePair<float, double>> cache = new Dictionary<string, KeyValuePair<float, double>>();
 
-        internal static void Postfix(FacilityBaseDescriptor __instance, Facility __2, List<ValueTuple<string, string>> __result)
+        internal static void Postfix(FacilityBaseDescriptor __instance, ObjectInfo __1, Facility __2, List<ValueTuple<string, string>> __result)
         {
             if (Plugin.IsCannon(__instance)) CannonModel.Ensure(__instance);
             // 1.10.1: mirrors that stay home say so
@@ -255,10 +255,16 @@ namespace MirrorReadout
             var f = __2 as SpaceMirrorOrShadeFacility;
             // 1.9.0: a cannon not built yet starts unassigned, so the game's "warms the body it would orbit" row does not apply
             if (f == null && __result != null && Plugin.IsCannon(__instance)) __result.RemoveAll(r => r.Item1 == Key);
+            if (f == null && __2 == null && __result != null && __result.Exists(r => r.Item1 == Key)) __result.AddRange(AutoShade.BuildRows(__instance, __1));
             if (f == null || __result == null) return;
             try
             {
-                if (!f.IsMirror()) { AutoShade.AddRow(f, __result, __result.FindIndex(r => r.Item1 == Key)); return; }
+                if (!f.IsMirror())
+                {
+                    int at = __result.FindIndex(r => r.Item1 == Key);
+                    if (f.Targets != null && f.Targets.Count > 0 && f.Targets[0] != null) __result.InsertRange(at < 0 ? __result.Count : at + 1, AutoShade.Rows(f, f.Targets[0].target, false));
+                    return;
+                }
                 var targets = f.Targets;
                 if (targets == null || targets.Count == 0) return;
                 int row = __result.FindIndex(r => r.Item1 == Key);
@@ -276,6 +282,7 @@ namespace MirrorReadout
                     double strength = f.GetFinalStrengthForObject(oi) ?? 0;
                     double delta = Delta(f, t, oi);
                     rows.Add((Label(oi, t.allocatedCount, cannon), Value(delta)));
+                    rows.AddRange(AutoShade.Rows(f, oi, cannon));   // 1.11.0: how many of them it uses, and how many are wasted
                     Report(f, oi, t.allocatedCount, strength, delta);
                 }
                 long idle = CannonTargets.Unassigned(f);

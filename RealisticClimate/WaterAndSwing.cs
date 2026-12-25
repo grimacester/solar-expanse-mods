@@ -178,40 +178,37 @@ namespace RealisticClimate
             return st;
         }
 
-        // 1.19.1: Realistic Mirrors and Shades 1.10.0+ uses only as many shades as hold the ideal temperature (its AutoShade class).
-        static Func<ObjectInfo, double> shadeLimit, shadeGoal;
-        static bool shadeLooked;
-        static double ShadeLimit(ObjectInfo o, out double goal)
+        // 1.19.1: Realistic Mirrors and Shades uses only as many shades as hold the ideal temperature; 1.19.2: mirrors and cannons too
+        // (its AutoShade class, 1.11.0+). SunRange: least and most sunlight it can give (1 = bare sunlight), and the temperature it holds.
+        static Func<ObjectInfo, double[]> sunRange;
+        static bool sunLooked;
+        static double[] SunRange(ObjectInfo o)
         {
-            goal = double.NaN;
-            if (!shadeLooked)
+            if (!sunLooked)
             {
-                shadeLooked = true;
+                sunLooked = true;
                 try
                 {
                     var t = AccessTools.TypeByName("MirrorReadout.AutoShade");
-                    if (t != null)
-                    {
-                        shadeLimit = AccessTools.MethodDelegate<Func<ObjectInfo, double>>(AccessTools.Method(t, "Limit"));
-                        shadeGoal = AccessTools.MethodDelegate<Func<ObjectInfo, double>>(AccessTools.Method(t, "Goal"));
-                    }
+                    var m = t != null ? AccessTools.Method(t, "SunRange") : null;
+                    if (m != null) sunRange = AccessTools.MethodDelegate<Func<ObjectInfo, double[]>>(m);
                 }
-                catch (Exception e) { shadeLimit = null; Plugin.Log.LogWarning("water forecast: shade control not readable: " + e.Message); }
+                catch (Exception e) { sunRange = null; Plugin.Log.LogWarning("water forecast: light control not readable: " + e.Message); }
             }
-            if (shadeLimit == null || shadeGoal == null) return -1;
-            goal = shadeGoal(o);
-            return goal > 2 ? shadeLimit(o) : -1;
+            var r = sunRange != null ? sunRange(o) : null;
+            return r != null && r.Length == 3 && r[2] > 2 ? r : null;
         }
 
-        // Settle, with shades that adjust themselves: the goal temperature if they can hold it with this much water, else where it
-        // settles with all of them (too hot) or none (too cold). sun = sunlight without shades.
-        static WaterState SettleShaded(WaterCase k, double T, double W, double sun, double shadeMax, double goal)
+        // Settle, with shades, mirrors and cannons that adjust themselves: the goal temperature if they can hold it with this much
+        // water, else where it settles with the least (too hot) or the most (too cold) light. sun = bare sunlight.
+        static WaterState SettleHeld(WaterCase k, double T, double W, double sun, double[] range)
         {
-            if (!(shadeMax > 0)) return Settle(k, T, W);
+            if (range == null) return Settle(k, T, W);
             WaterState st;
-            k.c.S = sun;
+            double goal = range[2];
+            k.c.S = sun * range[1];
             if (WaterStep(k, goal, W, out st) < goal) return Settle(k, T, W);
-            k.c.S = sun * (1 - shadeMax);
+            k.c.S = sun * range[0];
             if (WaterStep(k, goal, W, out st) > goal) return Settle(k, T, W);
             return st;
         }
@@ -248,11 +245,12 @@ namespace RealisticClimate
             sb.Append("Air holds up to ").Append(Mass(cap)).Append(" of vapour at ").Append(F(T + minK, "0")).Append("°C (has ").Append(Mass(vapNow)).Append(")\n");
 
             double have = vapNow + liqNow + iceNow;
-            double goal, shadeMax = ShadeLimit(o, out goal), sun = hp.shadesStrength < 1 ? k.c.S / (1 - hp.shadesStrength) : k.c.S;
+            var range = hp.shadesStrength < 1 && hp.mirrorsStrength >= 0 ? SunRange(o) : null;
+            double sun = range != null ? k.c.S / ((1 + hp.mirrorsStrength) * (1 - hp.shadesStrength)) : k.c.S;
             foreach (double mt in Plugin.ReleaseAmounts())
             {
                 double add = mt * 1e6, W = have + add;
-                var st = SettleShaded(k, T, W, sun, shadeMax, goal);
+                var st = SettleHeld(k, T, W, sun, range);
                 if (double.IsNaN(st.T)) continue;
                 double v = W > 0 ? st.vapour / W : 0, l = W > 0 ? st.liquid / W : 0, i = W > 0 ? st.ice / W : 0;
                 string verdict = v >= 0.9 ? "<color=#ff7a6b>all vapour</color>" : l >= 0.5 ? "<color=#7fd67f>stays liquid</color>"
