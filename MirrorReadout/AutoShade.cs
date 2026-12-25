@@ -2,12 +2,14 @@
 // 1.11.0: shades, mirrors and Solar Cannons together hold the ideal temperature (1.10.0: shades only).
 // 1.12.0: the tooltips judge by whole units (green = the right number, yellow = too many or too few), count on the need after the steam
 // has rained out (asks Realistic Climate), and a world can be put on full power (FullPower.cs).
+// 1.13.0: where a world needs shades, mirrors no longer turn away: they light the night side (EvenOut.cs) and shades cancel their heat,
+// but only as far as the shades there can. x stays the sunlight as a whole, so the ideal temperature always comes first.
 // Whole units are a coarse control: Mercury is too hot with 16 shades and freezes over with 17. When a world has more switched on
 // than it needs, only as many as needed take effect, fractions included (the rest are turned edge-on), so the average temperature stays
 // at the game's ideal (the top of its temperature curve). Nothing is switched off or unassigned: the enabled slider and the cannon
 // targets are the most the world may use, and the tooltip says how much of that it uses and what is wasted.
-// One number per world decides about all three, so they cannot work against each other: x = 0 is bare sunlight, x > 0 is added light
-// with every shade open, x < 0 is shading with every mirror and cannon turned away. Mirrors come before cannons, because cannons can be
+// One number per world decides about all three, so they cannot work against each other: x = 0 is bare sunlight, x > 0 is added light,
+// x < 0 is less light. Mirrors come before cannons, because cannons can be
 // sent somewhere else.
 // Worked out once per climate update (monthly), before the game's own temperature step, by asking the climate model that is running
 // (the game's or Realistic Climate's) on a copy, so it fits every world, air and sunlight:
@@ -108,7 +110,7 @@ namespace MirrorReadout
         // Per kind: what everything that is switched on would block or add, and how many units that is.
         static double[] Total(ObjectInfo o, long[] units = null)
         {
-            var sum = new double[3];
+            var sum = new double[4];   // 3: the part of the mirrors that sits at another planet and so lights the day side
             var set = o.SpaceMirrorsAndShadesTargetingThisObject;
             if (set == null || set.Count == 0) return sum;
             bool was = raw;
@@ -125,11 +127,18 @@ namespace MirrorReadout
                     if (!(v > 0) || double.IsInfinity(v)) continue;
                     int k = Kind(f.facilityDescriptor);
                     sum[k] += v;
+                    if (k == Mirror && !AtHome(f, o)) sum[3] += v;
                     if (units != null) units[k] += n;
                 }
             }
             finally { raw = was; }
             return sum;
+        }
+
+        static bool AtHome(SpaceMirrorOrShadeFacility f, ObjectInfo o)
+        {
+            var at = f.ObjectInfoData != null ? f.ObjectInfoData.ObjectInfo : null;
+            return at != null && Physics.Root(at) == Physics.Root(o);
         }
 
         // GetFinalStrengthForObject, for the game's sums and for everyone who reads them (day/night swing, planet light).
@@ -218,6 +227,15 @@ namespace MirrorReadout
         static double[] At(double x, double[] total, bool shades, bool light)
         {
             var use = new[] { All, All, All };
+            if (shades && light && x < total[Mirror] && !(total[3] > 0) && EvenOut.On)
+            {
+                // mirrors add light by night, shades take the same off again: (1 + mirrors) x (1 - shades) = the sunlight wanted
+                double sun = 1 + x, most = sun / (1 - Math.Min(MaxShade, total[Shade])) - 1;   // more than this the shades cannot cancel
+                use[Mirror] = Math.Min(total[Mirror], Math.Max(Math.Max(0, x), Math.Min(EvenOut.Share, most)));
+                use[Shade] = Math.Max(0, 1 - sun / (1 + use[Mirror]));
+                use[Cannon] = 0;
+                return use;
+            }
             if (shades) use[Shade] = Math.Max(0, -x);
             if (light)
             {
@@ -457,6 +475,24 @@ namespace MirrorReadout
             var use = At(p.later, total, ShadesOn, LightOn);
             for (int k = 0; k < 3; k++) if (units[k] > 0 && total[k] > 0 && !double.IsInfinity(use[k])) text += (text == "" ? "" : ", ") + Count(use[k] / total[k] * units[k]) + " " + Many[k];
             return text == "" ? "" : "; once the vapour settles " + text;
+        }
+
+        // ---- for Habitability Rework's temperature tooltip ----
+
+        // Could shades plus mirrors even out day and night here, and is the player not using both yet? Only on worlds that are warm
+        // enough without added light, and only when both can be built.
+        public static bool CouldEvenOut(ObjectInfo o)
+        {
+            try
+            {
+                if (o == null || !ShadesOn || !LightOn || !EvenOut.On || FullPower.On(o) || !EvenOut.Unlocked()) return false;
+                var total = Total(o);
+                if (total[Shade] > 0 && total[Mirror] > 0) return false;
+                Plan p;
+                if (plans.TryGetValue(o, out p) && !double.IsNaN(p.need)) return p.need <= 0;
+                return total[Mirror] + total[Cannon] <= 0 && o.HabitabilityParameters.temperature >= AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.temperature.maxInput;
+            }
+            catch (Exception e) { Warn("evening out", e); return false; }
         }
 
         // ---- for Realistic Climate's water forecast ----

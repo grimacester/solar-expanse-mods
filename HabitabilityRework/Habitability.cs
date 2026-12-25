@@ -915,6 +915,7 @@ namespace HabitabilityRework
                 }
                 else
                 {
+                    AddEvenHints(__instance, o, e);
                     AddNote(__instance, "temperature", TempNote(e));
                     AddNote(__instance, "composition", AirNote(e));
                     AddNote(__instance, "pressure", PressureNote(e));

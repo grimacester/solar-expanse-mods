@@ -410,6 +410,33 @@ namespace RealisticClimate
             return double.IsNaN(f) || double.IsInfinity(f) ? 1 : closer * Math.Min(1, f);
         }
 
+        // 1.21.0, for Habitability Rework's temperature tooltip: the day/night swing with this much more of a gas in the air, as a share of
+        // today's (0.9 = 10% smaller). 1 where gas changes nothing or the world cannot hold it.
+        public static double SwingWithGas(ObjectInfo o, string gas, double atm)
+        {
+            var hp = o != null && !IsSun(o) ? o.HabitabilityParameters : null;
+            if (hp == null || !Plugin.Realistic || !Plugin.DaySwing.Value || !(hp.gravity > 0) || !SmallWorlds.HoldsAir(o)) return 1;
+            if (GiantHeat(o, hp, null, hp.pressure).HasValue) return 1;
+            double T = hp.temperature - AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.temperature.minKelwin, Mg = GasMolar(gas), rot = o.RotationPeriod;
+            if (!(T > 1) || !(Mg > 0) || !(rot > 0)) return 1;
+            double P = hp.pressure, mass = o.CurrentAtmosphereMass, M = o.CurrentAtmosphereMolarMass;
+            double perAtm = P > 1e-6 && mass > 0 ? mass / P : o.DesiredPressure > 0 ? o.IdealAtmosphereMass / o.DesiredPressure : 0;
+            if (!(perAtm > 0)) return 1;
+            if (!(mass > 0) || !(M > 0)) { mass = 0; M = 29; }
+            double add = atm * perAtm, M2 = (mass + add) / (mass / M + add / Mg), day = SolarDay(o, rot);
+            double now = Math.Min(1, Damping(T, P, hp.gravity, M / 1000, o.RadiusKM, day) / dEarth), then = Math.Min(1, Damping(T, P + atm, hp.gravity, M2 / 1000, o.RadiusKM, day) / dEarth);
+            return now > 0 && !double.IsNaN(then) ? then / now : 1;
+        }
+
+        static readonly Dictionary<string, double> gasMolar = new Dictionary<string, double>();
+        static double GasMolar(string gas)
+        {
+            double m;
+            if (gasMolar.TryGetValue(gas, out m)) return m;
+            foreach (var r in Resources.FindObjectsOfTypeAll<ResourceDefinition>()) if (r != null && ResId(r) == gas && r.TerraformationInfo.resourceMolarMass > 0) return gasMolar[gas] = r.TerraformationInfo.resourceMolarMass;
+            return 0;
+        }
+
         static double SolarDay(ObjectInfo o, double rot)
         {
             double? cached;
