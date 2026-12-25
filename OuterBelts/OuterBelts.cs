@@ -13,6 +13,8 @@
 // Save safety: the asteroids are saved under the game's own Outer Belt group (same orbit), and moved into the new
 // groups when the save loads. A save made with this mod still loads after the mod is removed: the asteroids stay,
 // listed under Outer Belt.
+// 1.6.4: a body that wears a moon's surface no longer copies that moon's sea, clouds and air (a terraformed Callisto
+// put an ocean on 2002 MS4), and every body has materials of its own, so city lights and water no longer show on others.
 // 1.6.3: a named body used as a space elevator counterweight is not marked discovered (its label would come back).
 // 1.6.2: never creates bodies while a save is about to load (loading a second save in one session put 20 extra bodies on ids the save uses).
 // 1.6.1: no more 55-70 ms hitch every 10 s: the search window and the region rings are looked up once, not again and again.
@@ -35,7 +37,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.6.3")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.6.4")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -316,6 +318,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             var m1 = o.viewLOD1 != null ? o.viewLOD1.sharedMaterial : null;
             fMatPlanet.SetValue(o, m0);
             fMatLod1.SetValue(o, m1);
+            OwnLook(o);
             try { if (updateLights != null) updateLights.Invoke(o, null); }
             catch (Exception e) { if (warned++ < 3) Plugin.Log.LogWarning("city lights for " + o.idTranslation + ": " + (e.InnerException ?? e).Message); }
             if (lightsLogged++ < 30)
@@ -381,6 +384,45 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             catch (Exception e) { Plugin.Log.LogWarning("bottom bar icon redraw skipped: " + e.Message); }
         }
 
+        // The sea, plants, clouds and air of a body are numbers on its material (ObjectInfo.UpdateWaterVisualization and friends).
+        // A copied material brings the other world's numbers, and the game only writes a body's own ones when its climate
+        // changes, which never happens on an airless rock. So clear them and let the game write this body's own at once.
+        static readonly string[] worldState = { "_WaterIntensity", "_VegetationIntensity", "_CloudsIntensity", "_FacilitiesLights" }; // the gas amounts are rewritten every month anyway
+        static readonly MethodInfo[] drawOwn = new[] { "UpdateWaterVisualization", "UpdateCloudVisualization", "UpdateAtmosphereVisualization" }
+            .Select(n => AccessTools.Method(typeof(ObjectInfo), n)).ToArray();
+        static void OwnLook(ObjectInfo o)
+        {
+            string had = "";
+            foreach (var r in new[] { o.viewRener, o.viewLOD1, o.viewLOD2 })
+            {
+                if (r == null) continue;
+                foreach (var m in r.sharedMaterials)
+                {
+                    if (m == null) continue;
+                    foreach (var p in worldState)
+                    {
+                        if (!m.HasProperty(p)) continue;
+                        float v = m.GetFloat(p);
+                        if (v > 0.01f && p != "_FacilitiesLights" && r == o.viewRener) had += " " + p.Substring(1) + " " + v.ToString("0.00");
+                        m.SetFloat(p, 0f);
+                    }
+                }
+            }
+            if (o.viewRener != null && o.viewRener.sharedMaterial != null && o.HabitabilityParameters != null)
+                foreach (var d in drawOwn)
+                {
+                    try { if (d != null) d.Invoke(o, null); }
+                    catch (Exception e) { if (warned++ < 3) Plugin.Log.LogWarning("own look of " + o.idTranslation + ": " + (e.InnerException ?? e).Message); }
+                }
+            if (had != "") Plugin.Log.LogInfo(o.idTranslation + ": cleared from the copied surface:" + had);
+        }
+
+        // Copies, so that no two bodies share a material; the light layer of Realistic Mirrors and Shades belongs to the other body.
+        static Material[] OwnMaterials(Renderer src)
+        {
+            return src.sharedMaterials.Where(m => m == null || !m.name.StartsWith("PlanetLight", StringComparison.Ordinal)).Select(m => m == null ? null : new Material(m)).ToArray();
+        }
+
         // Big named bodies: surface of a cratered grey/brown moon (fixed per body), lightly tinted and shifted so it is not an obvious copy.
         static readonly Dictionary<string, string> donorFor = new Dictionary<string, string> {
             { "ORCUS", "Charon" }, { "SALACIA", "Umbriel" }, { "2002 MS4", "Callisto" }, { "VARDA", "Oberon" },
@@ -404,10 +446,14 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             foreach (var pair in new[] { (donor.viewRener, o.viewRener), (donor.viewLOD1 ?? donor.viewRener, o.viewLOD1), (donor.viewLOD2 ?? donor.viewLOD1 ?? donor.viewRener, o.viewLOD2) })
             {
                 if (pair.Item1 == null || pair.Item2 == null) continue;
-                var mats = pair.Item1.sharedMaterials.Select(m => m == null ? null : new Material(m)).ToArray();
+                var before = pair.Item2.sharedMaterial;
+                var mats = OwnMaterials(pair.Item1);
                 foreach (var m in mats)
                 {
                     if (m == null) continue;
+                    // a moon under mirrors has its own city lights switched off by Realistic Mirrors and Shades: keep Ceres's colour then
+                    if (m.HasProperty("_LightsColor") && m.GetVector("_LightsColor") == Vector4.zero && before != null && before.HasProperty("_LightsColor"))
+                        m.SetVector("_LightsColor", before.GetVector("_LightsColor"));
                     if (m.HasProperty("_Color")) m.color = m.color * tint;
                     if (m.HasProperty("_MainTex")) m.mainTextureOffset = m.mainTextureOffset + shift;
                 }
@@ -731,7 +777,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             if (src == null || dst == null) return;
             var sf = src.GetComponent<MeshFilter>(); var df = dst.GetComponent<MeshFilter>();
             if (sf != null && df != null && sf.sharedMesh != null) df.sharedMesh = sf.sharedMesh;
-            dst.sharedMaterials = src.sharedMaterials;
+            dst.sharedMaterials = OwnMaterials(src);
         }
 
         // A switched-off group stays registered (saves that hold its bodies must load) but leaves the search list once it is empty.
