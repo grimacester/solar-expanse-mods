@@ -508,6 +508,9 @@ namespace HabitabilityRework
 
         // Gear needed to work outdoors: the worst single need wins.
         // Gear needed to work outdoors, by need: 0 pressure, 1 air (O2/CO2), 2 temperature.
+        // 2.5.2 (Frank): a light frost needs a winter coat and a hot day summer clothes, not special gear (was 0 and 30).
+        // 35 C is about skin temperature: hotter air no longer cools the body.
+        internal const double ColdNightC = -10, HotDayC = 35;
         internal static double GearPart(Env e, int part, out string why)
         {
             double kPa = e.P * Atm / 1000, g = 0; string w0 = "none";
@@ -538,9 +541,9 @@ namespace HabitabilityRework
                 if (e.Tmax > 100) { if (e.Tmin < 60) need(40, "work only at night (heat)"); else need(100, "too hot to go outside"); }
                 else if (e.Tmax > 80) need(35, "heavy cooling suit");
                 else if (e.Tmax > 45) need(25, "cooling suit");
-                else if (e.Tmax > 30) need(8, "cooling vest");
+                else if (e.Tmax > HotDayC) need(8, "cooling vest");
                 if (e.Tmin < -60) { if (e.P >= 0.1) need(30, "heated cold suit"); else need(8, "cold-weather gear"); }
-                else if (e.Tmin < 0) need(8, "cold-weather gear");
+                else if (e.Tmin < ColdNightC) need(8, "cold-weather gear");
             }
             why = w0;
             return g;
