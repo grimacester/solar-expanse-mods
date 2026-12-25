@@ -36,6 +36,7 @@
 // To force a gas to evaporate, the mod stores a huge saturation pressure for it before the game's condensation step
 // (the game lets a stored value fall only 10% per update, so the gas share goes to 100%) and removes it after.
 // 1.2.6: GASES section in the Pressure tooltip, each gas by volume and mass (GasList.cs).
+// 1.19.0: [Terraforming] ExtraProjects switches the Bosch Reactor and super greenhouse gas project off (techs locked, no new builds; nothing built is removed). Projects.cs.
 // 1.18.3: the real temperatures of worlds under 0.08 m/s2 (1.18.2) moved to Load Climate Fix 1.1.0, which ships with this mod and with Bug Fixes.
 // 1.18.1: each super greenhouse gas project adds 15% less heat trapping than the one before; same total for ten.
 // 1.18.0: super greenhouse gas projects: a one-time building, up to 10 per body, warms it for good (SuperGas.cs, building in TedditMods\BoschReactor).
@@ -77,7 +78,7 @@ using UnityEngine;
 
 namespace RealisticClimate
 {
-    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.18.3")]
+    [BepInPlugin("com.grimacester.solarexpanse.realisticclimate", "Realistic Climate", "1.19.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -90,6 +91,7 @@ namespace RealisticClimate
         internal static ConfigEntry<bool> DaySwing, SwingLight, WaterTooltip, GasTooltip;
         internal static ConfigEntry<double> VolcanicHeat, BoschFullAtm, BoschStopKPa, BoschSootQuality, SuperGasFirst, SuperGasShare;
         internal static ConfigEntry<int> SuperGasMax;
+        internal static ConfigEntry<bool> ExtraProjects;
         internal static ConfigEntry<bool> Chemistry;
         internal static ConfigEntry<double> ChemistrySpeed;
         internal static ConfigEntry<string> SolarDays, ReleaseMt;
@@ -247,6 +249,9 @@ namespace RealisticClimate
                 "Optical depth the first super greenhouse gas project adds to its world. With the default share, ten projects add 2.5, about 3 kg of the best fluorine gas mix per square metre. For scale: all of Earth's greenhouse gases and clouds are about 0.8 in this model.");
             SuperGasShare = Config.Bind("SuperGas", "NextProjectShare", 0.85,
                 "Each further project adds this share of what the one before added. 1 = all projects alike. In reality the first would do far more of the work.");
+            ExtraProjects = Config.Bind("Terraforming", "ExtraProjects", true,
+                "The terraforming projects this mod adds (they need Teddit): the Bosch Reactor and the super greenhouse gas project, real techniques within the game's technology. " +
+                "false = their techs are locked and new ones cannot be built. Nothing is removed: finished techs stay finished, and buildings already standing stay and keep working; scrap them in game to be rid of them.");
             SuperGasMax = Config.Bind("SuperGas", "MaxProjects", 10,
                 "Projects that count on one body. The building's own limit (10) is in facilities.yaml.");
             Config.SettingChanged += (s, e) => { Climate.Reload(); Climate.ReloadSwing(); Phases.Apply(); };
@@ -299,8 +304,9 @@ namespace RealisticClimate
             Climate.PatchChemistry(h, ref ok);
             Climate.PatchBosch(h, ref ok);
             Climate.PatchSuperGas(h, ref ok);
+            Climate.PatchProjects(h, ref ok);
             SmallWorlds.Patch(h, ref ok);
-            Log.LogInfo("Realistic Climate 1.18.3: " + ok + " hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
+            Log.LogInfo("Realistic Climate 1.19.0: " + ok + " hooks; air chemistry " + (Chemistry.Value ? "x" + ChemistrySpeed.Value.ToString("0.##", CultureInfo.InvariantCulture) : "off") + "; model " + Model.Value + "; dynamic albedo " + DynamicAlbedo.Value +
                 "; giants keep gases " + GiantsKeepGases.Value + " (thaw " + GiantsThaw.Value + "); real boiling points " + RealBoiling.Value +
                 "; critical temperatures " + CriticalPoint.Value + "; saturation follows temperature " + SaturationNow.Value + "; rain speed x" + RainSpeed.Value +
                 "; realistic day/night swing " + DaySwing.Value + " (shades and mirrors " + SwingLight.Value + ")" + "; air needs escape speed " + (SmallWorldsOn.Value ? MinEscape.Value.ToString("0.##", CultureInfo.InvariantCulture) + " km/s" : "any") + "; water tooltip " + WaterTooltip.Value + "; gas tooltip " + GasTooltip.Value);
