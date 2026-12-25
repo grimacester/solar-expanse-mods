@@ -93,7 +93,8 @@ namespace CapturedMoons
         // Remember the home group before the game moves a body (a second move clears parentObjectInfoGropup).
         static void ChangePre(ObjectInfo __0)
         {
-            try { if (__0 != null && __0.parentObjectInfoGropup != null && !homeGroup.ContainsKey(__0.id)) homeGroup[__0.id] = __0.parentObjectInfoGropup; }
+            ObjectInfoGroups g;   // a stored group that is gone belongs to a save loaded earlier in this session
+            try { if (__0 != null && __0.parentObjectInfoGropup != null && (!homeGroup.TryGetValue(__0.id, out g) || g == null)) homeGroup[__0.id] = __0.parentObjectInfoGropup; }
             catch { }
         }
 
@@ -123,6 +124,17 @@ namespace CapturedMoons
             if (list != null) foreach (var e in list) if (e != null) ids.Add(Traverse.Create(e).Field("objectInfoToChangeID").GetValue<int>());
             movedCache = ids; movedFrame = Time.frameCount;
             return ids;
+        }
+
+        // Position of each moved body in that record (its latest move): the order of capture, the same after every load.
+        internal static Dictionary<int, int> CaptureOrder()
+        {
+            var d = new Dictionary<int, int>(); int i = 0;
+            var mgr = Mgr();
+            var change = mgr == null ? null : Traverse.Create(mgr).Field("inGameChangeSystemData").GetValue();
+            var list = change == null ? null : Traverse.Create(change).Field("listChangeParent").GetValue() as IEnumerable;
+            if (list != null) foreach (var e in list) { if (e != null) d[Traverse.Create(e).Field("objectInfoToChangeID").GetValue<int>()] = i; i++; }
+            return d;
         }
 
         static ObjectInfoGroups Home(ObjectInfo o)

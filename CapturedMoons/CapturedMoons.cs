@@ -31,6 +31,7 @@
 // 1.6.1: sizes in between (player: exaggerated some, but never larger than the body it orbits). Drawn size = real size ratio to
 //        the power SizeCurve (0.5: a body a quarter as wide is drawn half as wide). The game's equally drawn moons follow the
 //        same curve, and so does a body captured around a planet that has a bigger moon. Models only ever shrink. cfg [Look].
+// 1.7.0: all bodies captured around one planet or moon share one plane and one direction, each on its own orbit (SharedOrbits.cs).
 // 1.2.2: a body used up as a space elevator counterweight, or destroyed, leaves the popup at once (and stays out on load).
 using System;
 using System.Collections.Generic;
@@ -45,7 +46,7 @@ using Game.Info;
 
 namespace CapturedMoons
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.6.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.7.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -112,12 +113,13 @@ namespace CapturedMoons
             }
             catch (Exception e) { Log.LogWarning("Captured Moons: destroy hook failed: " + e.Message); }
             BeltSlots.Setup(h, Config);
+            SharedOrbits.Setup(h, Config);
             if (n == 2) Log.LogInfo("Captured Moons active; moon orbits listed for: "
                 + (allMoonOrbits ? "every moon" : (orbitMoons.Count > 0 ? string.Join(", ", orbitMoons.ToArray()) : "none")));
             else Log.LogWarning("Captured Moons: only " + n + "/2 hooks found (game updated?)");
         }
 
-        static bool Captured(ObjectInfo o)
+        internal static bool Captured(ObjectInfo o)
         {
             if (o == null) return false;
             switch (o.objectTypes)
@@ -128,7 +130,7 @@ namespace CapturedMoons
         }
 
         // 1.2.2: gone from play: used as a space elevator counterweight, or destroyed (impact, scrap).
-        static bool Gone(ObjectInfo o)
+        internal static bool Gone(ObjectInfo o)
         {
             if (o == null) return true;
             try { return o.IsUseInSpaceElevator || o.IsInGameDestroy; }
@@ -152,7 +154,7 @@ namespace CapturedMoons
         }
 
         // The body's own orbit object (type Orbit), not a space station or interstellar yard, which are Orbit-type too.
-        static bool IsPlainOrbit(ObjectInfo o)
+        internal static bool IsPlainOrbit(ObjectInfo o)
         {
             return o != null && o.objectTypes == EObjectTypes.Orbit && !o.InterstellarConstructionFacilityOrSpaceStationConstructionFacility;
         }
@@ -214,7 +216,7 @@ namespace CapturedMoons
             if (logged++ < 20) Log.LogInfo((__0 != null ? __0.ObjectName : "?") + " now orbits " + (__1 != null ? __1.ObjectName : "?") + "; redrawing the bottom bar");
             Redraw(__0);
             BeltSlots.Captured(__0);
-            if (sizeOn && Captured(__0)) captives.Add(__0);
+            if (Captured(__0)) { captives.Add(__0); SharedOrbits.Soon(); }
             if (placeFix && Captured(__0) && __1 != null && (__1.objectTypes == EObjectTypes.Moons || (__1.parentObjectInfo != null && __1.parentObjectInfo.objectTypes == EObjectTypes.Moons)))
                 pending[__0] = Time.realtimeSinceStartup + 1f;
         }
@@ -286,8 +288,8 @@ namespace CapturedMoons
             pendingAfter[a] = Time.realtimeSinceStartup + 2f;
             circling[a] = Vector3.zero;
         }
-        static float orbitSpeed, orbitRadii;
-        static float DrawnRadius(ObjectInfo moon, ObjectInfo skip)
+        internal static float orbitSpeed, orbitRadii;
+        internal static float DrawnRadius(ObjectInfo moon, ObjectInfo skip)
         {
             float best = 0f;
             foreach (var rd in moon.GetComponentsInChildren<Renderer>())
@@ -307,6 +309,7 @@ namespace CapturedMoons
                 try
                 {
                     if (a == null || a.gameObject == null) { circling.Remove(a); continue; }
+                    if (SharedOrbits.Handles(a)) { circling[a] = Vector3.zero; continue; }
                     var moon = a.parentObjectInfo;
                     while (moon != null && moon.objectTypes != EObjectTypes.Moons) moon = moon.parentObjectInfo;
                     if (moon == null || moon.parentObjectInfo == null) { circling.Remove(a); continue; }
@@ -336,7 +339,7 @@ namespace CapturedMoons
             return m;
         }
         // Drawn radius of a body's own model, whatever way it is turned.
-        static float ModelRadius(Renderer r)
+        internal static float ModelRadius(Renderer r)
         {
             var mf = r == null ? null : r.GetComponent<MeshFilter>();
             if (mf == null || mf.sharedMesh == null) return 0f;
@@ -472,6 +475,7 @@ namespace CapturedMoons
         void LateUpdate()
         {
             Circle();
+            SharedOrbits.Tick(captives);
             if (pendingAfter.Count == 0) return;
             foreach (var kv in pendingAfter.ToList())
             {
