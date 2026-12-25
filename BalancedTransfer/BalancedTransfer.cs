@@ -1,4 +1,9 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
+// 2.4.3: the Optimal / Balanced / Current lines are there as soon as step 5 opens. The game opens step 5 with its
+// "leave soon" flag on, and those plans were skipped, so the lines stayed empty (and the plan stayed on the game's
+// own pick) until you clicked BALANCED. The first plan now gets the Balanced pick too, in regular missions as well.
+// Also: the plot stores speeds in the solver's units, not km/s (about 3.5 times the real figure). The dV shown was too
+// high, and the fuel cap and the ship's delta-v limit were too strict; all three now use the game's own conversion.
 // 2.4.1: a Fastest route never gets the Balanced pick, even when a Balanced route links the same two bodies.
 // 2.4.0: moon <-> planet (moon case) and orbit legs show one Flight line; no Optimal/Balanced pick (the plot doesn't apply there).
 // 2.3.0: sails and constant-thrust ships (no transfer plot) show one Flight line with their real plan, and no Optimal/Balanced pick is applied to them.
@@ -53,7 +58,7 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace BalancedTransfer
 {
-    [BepInPlugin("com.grimacester.solarexpanse.balancedtransfer", "Balanced Transfer", "2.4.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.balancedtransfer", "Balanced Transfer", "2.4.3")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.balancedtransfer";
@@ -100,7 +105,7 @@ namespace BalancedTransfer
             n += Hook(h, AccessTools.Method(typeof(PlanCyclicalMissionWindow), "SetMode"), "SetModePost", false);
             n += Hook(h, AccessTools.Method(typeof(PlanCyclicalMissionWindow), "OnClickSchedule"), "SchedulePre", true);
             n += Hook(h, AccessTools.Method(typeof(SpaceCraftCyclicalMissionController), "TryPlanCycleMission"), "ReplanPre", true);
-            Log.LogInfo("Balanced Transfer 2.4.2 active: " + n + "/7 hooks, fuel cap " + cfgMult.Value + "x, " + routes.Count + " Balanced routes");
+            Log.LogInfo("Balanced Transfer 2.4.3 active: " + n + "/7 hooks, fuel cap " + cfgMult.Value + "x, " + routes.Count + " Balanced routes");
         }
 
         int Hook(Harmony h, MethodBase target, string name, bool prefix)
@@ -269,17 +274,22 @@ namespace BalancedTransfer
 
         // ---------- the pick ----------
         // __0 isPlayer, __1 randomBestOption, __2 tryFastAsPossible, __3 tryFixWrongThrust, __4 parameter
-        static void MyInitPost(DeltaVPicker __instance, bool __0, bool __1, bool __2, PMMissionParameter __4)
+        static void MyInitPost(DeltaVPicker __instance, bool __0, bool __1, bool __2, bool __3, PMMissionParameter __4)
         {
             // 2.2.0: the game re-plans every later cyclic leg in the background with TryFastAsPossible = true
             // (its "leave soon, cheapest" pick), whatever the route's transfer type; 2.1.6's log showed
             // fast=True on every background plan, which is why Balanced never applied after the first leg.
-            // Background plans of Balanced routes now get the Balanced pick too. In the planner, Fastest
-            // (fast=True) is still left to the game.
+            // Background plans of Balanced routes now get the Balanced pick too.
+            // 2.4.3: in the planner fast=True only means "step 5 was just opened" (ActiveTabNew sets it; the Optimal
+            // button clears it; the Fastest button never comes through here), so the first plan is handled as well.
             if (busy || __instance == null || __4 == null || !__0 || __1) return;
             bool fc = false;
             try { var t0 = fTab(__instance); fc = t0 != null && t0.PlanMissionWindow != null && t0.PlanMissionWindow.ForCode; } catch { }
-            if (__2 && !(fc && cfgAuto.Value && RouteIsBalanced(__4))) return;
+            if (__2 && fc && !(cfgAuto.Value && RouteIsBalanced(__4))) return;
+            bool fast = __2 && fc, opening = __2 && !fc, placed = false;
+            // The game also plans during the earlier steps (cargo limits use it): those keep its own pick.
+            if (opening && !OnFlightPlan(__instance)) return;
+            if (!fc) lastPicks.Remove(__instance);   // never show the previous plan's numbers
             busy = true;
             try
             {
@@ -289,7 +299,7 @@ namespace BalancedTransfer
                 if (grid == null) return;
                 var tab = fTab(__instance);
                 bool forCode = fc;
-                bool use = forCode ? RouteIsBalanced(__4) : uiBalanced;
+                bool use = forCode ? RouteIsBalanced(__4) : uiBalanced && !CyclicFastest(tab);
 
                 // Fuel comparison by the rocket equation on the plot's delta-v: fuel ~ e^(dv/ve) - 1 for the
                 // same ship and cargo, so the ratio to the optimal pick needs only dv and the exhaust speed.
@@ -298,7 +308,11 @@ namespace BalancedTransfer
                 try { ve = __4.SC.GetTypeSpaceCraft().GetExhaustV(__4.FlyCompany); } catch { }
                 int nx = grid.xIntervals + 1, ny = grid.yIntervals + 1;
                 float mi = __instance.MinI, mj = __instance.MinJ;
-                double gamePickDv = grid.GetData((int)Math.Round(mi), (int)Math.Round(mj));
+                // The first plan sits on the game's "leave soon" cell: measure from the cheapest cell, as the Optimal button does.
+                if (opening) { __instance.SetPosition(mi, mj); placed = true; }
+                var DV = Kms(__4, tab, grid);
+                if (DV == null) return;
+                double gamePickDv = DV((int)Math.Round(mi), (int)Math.Round(mj));
                 double dv0 = gamePickDv;
                 var opt = Read(__4, tab); opt.dv = gamePickDv; opt.ratio = 1;
                 // Sails (exhaust 1) and mass drivers (3) burn no propellant worth balancing: leave them to the game.
@@ -308,28 +322,29 @@ namespace BalancedTransfer
                 for (int i = 0; i < nx; i++)
                     for (int j = 0; j < ny; j++)
                     {
-                        double v = grid.GetData(i, j);
+                        double v = DV(i, j);
                         if (double.IsNaN(v) || double.IsInfinity(v) || v <= 0) continue;
                         cells.Add(i * ny + j); if (v > maxV) maxV = v; if (v < minV) minV = v;
                     }
                 if (cells.Count < 2) return;
                 // With fast=True the game's cell is its "leave soon" pick, not the cheapest; measure fuel
                 // against the cheapest cell on the plot instead.
-                if (__2) { dv0 = minV; opt.ratio = Math.Exp(Math.Min(700, gamePickDv / ve)) - 1; }
-                // Units: plot and exhaust speed may be m/s or km/s; bring both to m/s.
-                double sGrid = 1, sVe = 1;   // both km/s (the planner shows km/s; Nike logs exhaust 2000)
-                double vE = ve * sVe;
-                Func<double, double> fuel = v => Math.Exp(Math.Min(700, v * sGrid / vE)) - 1;
+                if (fast) { dv0 = minV; opt.ratio = Math.Exp(Math.Min(700, gamePickDv / ve)) - 1; }
+                double vE = ve;   // km/s, like DV
+                Func<double, double> fuel = v => Math.Exp(Math.Min(700, v / vE)) - 1;
                 double f0 = fuel(dv0), k = Math.Max(1.0, cfgMult.Value);
-                if (__2 && f0 > 0) opt.ratio = opt.ratio / f0;
+                if (fast && f0 > 0) opt.ratio = opt.ratio / f0;
                 fuelRef[__instance] = new[] { vE, f0 };
-                if (logged < 3) Log.LogInfo("Units: optimal dv " + dv0 + " (grid x" + sGrid + "), exhaust " + ve + " (x" + sVe + ")");
+                if (logged < 3) Log.LogInfo("Units: optimal dv " + dv0.ToString("0.0") + " km/s, exhaust " + ve + " km/s");
 
                 // Within the fuel cap: earliest arrival (grid y), then earliest departure, then least dv.
                 // Never past what the ship can do with the propellant on the slider (2.1.1 picked 105 km/s
                 // for a Nike with 72 km/s effective delta-v).
                 double eff = 0;
                 try { var pk = fPork(__instance); if (pk != null) eff = pk.EffectiveDeltaVOld; } catch { }
+                // The game sets the fuel to 0 as step 5 opens, so its figure is 0 or the previous ship's here.
+                // In the background nothing refreshes it at all, so it can be another ship's.
+                if (opening || forCode) eff = LoadedDeltaV(__4, ve, opening);
                 double dvCap = eff > dv0 ? eff * 0.98 : double.MaxValue;
                 // In the background the ship's delta-v must be known, or the game's own pick is kept:
                 // a leg the ship cannot fly would stall the route.
@@ -342,8 +357,8 @@ namespace BalancedTransfer
                     dvCap = gamePickDv;
                     if (logAuto++ < 40) Log.LogInfo("[auto] ship delta-v on board " + eff + " km/s; Balanced capped at the game's pick " + gamePickDv.ToString("0.0") + " km/s");
                 }
-                var order = cells.Where(c => { double v = grid.GetData(c / ny, c % ny); return v <= dvCap && fuel(v) <= k * f0; })
-                                 .OrderBy(c => c % ny).ThenBy(c => c / ny).ThenBy(c => grid.GetData(c / ny, c % ny)).Take(12).ToList();
+                var order = cells.Where(c => { double v = DV(c / ny, c % ny); return v <= dvCap && fuel(v) <= k * f0; })
+                                 .OrderBy(c => c % ny).ThenBy(c => c / ny).ThenBy(c => DV(c / ny, c % ny)).Take(12).ToList();
                 int oi = -1, oj = -1;
                 Pick bal = null;
                 foreach (var c in order)
@@ -351,20 +366,69 @@ namespace BalancedTransfer
                     __instance.SetPosition(c / ny, c % ny);
                     var p = Read(__4, tab);
                     if (!p.ok) continue;
-                    p.dv = grid.GetData(c / ny, c % ny); p.ratio = fuel(p.dv) / f0;
+                    p.dv = DV(c / ny, c % ny); p.ratio = fuel(p.dv) / f0;
                     bal = p; oi = c / ny; oj = c % ny; break;
                 }
                 if (bal == null) bal = opt;
 
                 lastPicks[__instance] = new[] { opt, bal };
                 if (use && oi >= 0) __instance.SetPosition(oi, oj);
+                else if (opening) GamePick(__instance, __3);
                 else __instance.SetPosition(mi, mj);   // the game's own optimal cell
+                placed = false;
                 if (forCode ? logAuto++ < 40 : logged++ < 30)
-                    Log.LogInfo((forCode ? "[auto] " : "") + "Optimal: " + Describe(opt) + " | Balanced: " + Describe(bal) + (use ? " (Balanced used)" : " (Optimal used)"));
+                    Log.LogInfo((forCode ? "[auto] " : opening ? "[step 5 opened, ship " + eff.ToString("0") + " km/s] " : "") + "Optimal: " + Describe(opt) + " | Balanced: " + Describe(bal) + (use ? " (Balanced used)" : " (Optimal used)"));
                 if (!forCode && cfgReadout.Value) Readout.Attach(__instance, fPork(__instance), __4, tab);
             }
             catch (Exception e) { Log.LogWarning("Balanced pick skipped: " + e.Message); }
-            finally { busy = false; }
+            finally
+            {
+                if (placed) try { GamePick(__instance, __3); } catch { }   // nothing picked: back to where the game was
+                busy = false;
+            }
+        }
+
+        // The cell the game itself picks when step 5 opens (the end of DeltaVPicker.MyInit).
+        static readonly AccessTools.FieldRef<DeltaVPicker, float> fI2 = AccessTools.FieldRefAccess<DeltaVPicker, float>("minI2");
+        static readonly AccessTools.FieldRef<DeltaVPicker, float> fJ2 = AccessTools.FieldRefAccess<DeltaVPicker, float>("minJ2");
+        static readonly AccessTools.FieldRef<DeltaVPicker, float> fI3 = AccessTools.FieldRefAccess<DeltaVPicker, float>("minI3");
+        static readonly AccessTools.FieldRef<DeltaVPicker, float> fJ3 = AccessTools.FieldRefAccess<DeltaVPicker, float>("minJ3");
+        static void GamePick(DeltaVPicker p, bool thrust) { if (thrust) p.SetPosition(fI3(p), fJ3(p)); else p.SetPosition(fI2(p), fJ2(p)); }
+
+        // Delta-v of the ship as loaded (PlanMissionWindow.Update's own formula); a full tank while no fuel is set yet.
+        static double LoadedDeltaV(PMMissionParameter par, double ve, bool orFull)
+        {
+            try
+            {
+                double dry = (double)par.SC.GetMass() + par.CargoAll.CargoCurrent, fuel = par.CargoAll.cargoFuel.cargoMassPotencjal;
+                if (!(fuel > 0) && orFull) fuel = par.SC.GetTypeSpaceCraft().GetFuelCapacity(par.FlyCompany);
+                return dry > 0 && fuel > 0 ? (int)(ve * Math.Log((dry + fuel) / dry)) : 0;
+            }
+            catch { return 0; }
+        }
+
+        // A plot cell's delta-v in km/s, the way the planner shows it (GridClickedCustom, and gravity assist on the first column).
+        static Func<int, int, double> Kms(PMMissionParameter par, PMTabSchedule tab, DataGrid grid)
+        {
+            var lam = tab != null ? tab.LambertPorkchop : null;
+            if (lam == null) return null;
+            double one = lam.ConvertVelocity(1);
+            if (!(one > 0)) return null;
+            double first = 1;
+            try { if (par.GravityAssist) first = PMTabSchedule.ChangeDeltaVByGravityAssist(1, par.Start); } catch { }
+            return (i, j) => grid.GetData(i, j) * one * (i == 0 ? first : 1);
+        }
+
+        static bool OnFlightPlan(DeltaVPicker p)
+        {
+            try { var t = fTab(p); return t != null && t.PlanMissionWindow != null && t.PlanMissionWindow.CurrentStageWindow == PlanMissionWindow.EStageWindow.Schedule; }
+            catch { return false; }
+        }
+
+        static bool CyclicFastest(PMTabSchedule tab)
+        {
+            try { var c = tab != null ? tab.PlanMissionWindow as PlanCyclicalMissionWindow : null; var dd = c != null ? c.CycleMissionsDataData : null; return dd != null && dd.TransferType == ETransferType.Fastest; }
+            catch { return false; }
         }
 
         // Solar sails, ships flagged to skip the plot, and constant-thrust ships not set to burst fly a
@@ -430,7 +494,9 @@ namespace BalancedTransfer
                 int i = (int)Math.Round((p.dep - fDepS(picker)).TotalDays / ds * nx);
                 int j = (int)Math.Round((p.arr - fArrS(picker)).TotalDays / as_ * ny);
                 if (i < 0 || j < 0 || i > nx || j > ny) return p;
-                double v = grid.GetData(i, j);
+                var DV = Kms(par, tab, grid);
+                if (DV == null) return p;
+                double v = DV(i, j);
                 if (double.IsNaN(v) || double.IsInfinity(v) || v <= 0) return p;
                 p.dv = v;
                 p.ratio = (Math.Exp(Math.Min(700, v / r[0])) - 1) / r[1];
@@ -460,7 +526,7 @@ namespace BalancedTransfer
             DateTime now;
             try { now = MonoBehaviourSingleton<TimeController>.Instance.CurrentTime; } catch { now = p.dep; }
             string s = "wait " + Days(p.dep - now) + ", fly " + Days(p.arr - p.dep) + ", arrive in " + Days(p.arr - now);
-            if (p.dv > 0) s += ", dV " + (p.dv > 1000 ? p.dv / 1000 : p.dv).ToString("0.0") + " km/s";
+            if (p.dv > 0) s += ", dV " + p.dv.ToString("0.0") + " km/s";
             if (p.ratio > 0) s += ", fuel x" + p.ratio.ToString("0.0");
             return s;
         }
