@@ -112,7 +112,7 @@ namespace NoQueuePopup
         }
 
         // Best stock row per resource (the game's HaveResources accepts any one row that covers the price).
-        static Dictionary<ResourceDefinition, double> Stock(ObjectInfoData d)
+        internal static Dictionary<ResourceDefinition, double> Stock(ObjectInfoData d)
         {
             var s = new Dictionary<ResourceDefinition, double>();
             var rows = d.ListRowResourcesData;
@@ -226,7 +226,7 @@ namespace NoQueuePopup
             try { var o = fObjectInfo.GetValue(d) as Game.Info.ObjectInfo; return o == null ? "?" : o.ObjectName; } catch { return "?"; }
         }
 
-        static string ResName(ResourceDefinition def)
+        internal static string ResName(ResourceDefinition def)
         {
             try { return def.Name; } catch { return def == null ? "?" : def.ToString(); }
         }
@@ -270,17 +270,21 @@ namespace NoQueuePopup
             try
             {
                 var oi = fObjectInfo.GetValue(d) as Game.Info.ObjectInfo;
-                Game.Info.ObjectInfo other = null;
+                var others = new List<Game.Info.ObjectInfo>();
                 if (oi != null)
                 {
-                    if ((int)oi.objectTypes == 4) other = oi.parentObjectInfo;
-                    else if (oi.LowOrbitCustom != null) other = oi.LowOrbitCustom.GetObjectInfo();
+                    if ((int)oi.objectTypes == 4) others.Add(oi.parentObjectInfo);
+                    else if (StationDelivery.Enabled) others = StationDelivery.Sources(oi);
+                    if (others.Count == 0 && oi.LowOrbitCustom != null) others.Add(oi.LowOrbitCustom.GetObjectInfo());
                 }
-                var od = other == null ? null : other.GetObjectInfoData(As(fCompany.GetValue(d), MonoBehaviourSingleton<Manager.GameManager>.Instance.Player));
-                if (od != null)
+                for (int i = 0; i < others.Count; i++)
                 {
+                    var other = others[i];
+                    var od = other == null ? null : other.GetObjectInfoData(As(fCompany.GetValue(d), MonoBehaviourSingleton<Manager.GameManager>.Instance.Player));
+                    if (od == null) continue;
                     var os = Stock(od);
                     var there = Derive(unit, n, (def, v) => Math.Min(missing(def, v), os.TryGetValue(def, out double h) ? h : 0));
+                    if (there == null && i > 0) continue; // stations are listed only when they have some of it
                     lines.Add("On " + other.ObjectName + ": " + (there == null ? "none of it" : Fmt(there)));
                 }
             }
