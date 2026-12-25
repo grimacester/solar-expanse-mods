@@ -156,10 +156,11 @@ namespace MirrorReadout
         // Before the cannons become base-game mirrors: give the default row its body back (Convert.cs, RevertAll).
         internal static void RestoreDefault(SpaceMirrorOrShadeFacility f)
         {
-            var d = f != null && f.Targets != null ? Idle(f) : null;
+            if (f == null || f.Targets == null) return;
+            foreach (var t in f.Targets.Skip(1)) if (t != null) t.isDefault = false;   // full power ticks (FullPower.cs): the base game would lock these rows
+            var d = Idle(f);
             var home = d != null && Body(d) == null && f.ObjectInfoData != null && f.ObjectInfoData.ObjectInfo != null ? f.ObjectInfoData.ObjectInfo.ParentObjectInfo : null;
             if (home == null) return;
-            foreach (var t in f.Targets.Skip(1)) if (t != null) t.isDefault = false;   // full power ticks (FullPower.cs)
             foreach (var t in f.Targets.Skip(1).Where(t => Body(t) == home).ToList())
             {
                 d.mirrorsCount += t.mirrorsCount; d.allocatedCount += t.allocatedCount;
@@ -222,7 +223,7 @@ namespace MirrorReadout
         {
             try
             {
-                if (__0 != null && __0.isDefault && Body(__0) == null) __instance.TargetSearchField.Input1.SetTextWithoutNotify(Text);
+                if (__0 != null && __0.isDefault && Body(__0) == null && !FullPower.HasBox(__instance)) __instance.TargetSearchField.Input1.SetTextWithoutNotify(Text);
             }
             catch (Exception e) { Warn("row", e); }
         }

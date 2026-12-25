@@ -77,6 +77,9 @@ namespace MirrorReadout
             catch (Exception e) { Warn("window", e); }
         }
 
+        // Only aimed rows have the box; a ticked one without a target yet is not the Unassigned row.
+        internal static bool HasBox(MirrorTargetRow row) { return row.TrashButton.transform.parent.Find("FullPower") != null; }
+
         // The row has free room between the number and the delete button, which sits at the right edge outside the row's layout.
         static void Box(MirrorTargetRow row, bool on)
         {
