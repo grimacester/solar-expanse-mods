@@ -79,7 +79,15 @@ namespace HabitabilityRework
         {
             if (paramIcon == null) paramIcon = AccessTools.Field(elem.GetType(), "icon");
             var icon = paramIcon != null ? paramIcon.GetValue(elem) as UnityEngine.UI.Image : null;
-            if (icon != null && p != null && p.gradient != null) icon.color = p.gradient.Evaluate(level == 2 ? 1f : level == 1 ? 0.668f : 0f); // the game's own three colors
+            // The game's gradients are three flat steps (red, yellow, green) whose edges differ per meter: take the step itself.
+            // 2.1.0-2.4.1 evaluated the gradient right on the yellow edge and got green for gravity, pressure and oxygen.
+            var keys = p != null && p.gradient != null ? p.gradient.colorKeys : null;
+            if (icon != null && keys != null && keys.Length > 0)
+            {
+                var c = keys[Math.Min(level, keys.Length - 1)].color;
+                c.a = 1; // the green key is stored with alpha 0
+                icon.color = c;
+            }
         }
 
         static object Elem(UIBasicInfoHabitabilityParameters ui, string field, out ShowToolTip tip)
@@ -132,6 +140,38 @@ namespace HabitabilityRework
         // Green in normal clothes; red where only heated suits or heavy cooling suits help.
         internal static int TempLevel(double c) { return c < -60 || c > 80 ? 0 : c < 0 || c > 30 ? 1 : 2; }
 
+        // Frank 2026-12-25: red = full pressure suit, yellow = a counterpressure suit is enough, green = neither.
+        // From 0.15 to 0.35 atm people may still need an oxygen mask; the tooltip's note says so.
+        internal static int PressLevel(double atm)
+        {
+            double kPa = atm * Atm / 1000;
+            return kPa < 6.3 || atm > 30 ? 0 : kPa < 15 || atm > NarcosisAtm ? 1 : 2;
+        }
+        // The radiation tooltip's own words: harmless, within worker limits, anything worse.
+        internal static int DoseLevel(double mSv) { return mSv < 2.4 ? 2 : mSv < 20 ? 1 : 0; }
+
+        // Share of the surface under water for a water amount in "ideal" units (the game's ideal is Earth's ocean per surface area, 71% there).
+        internal static double SeaShare(double ratio) { return 1 - Math.Exp(-1.238 * Math.Max(0, ratio)); }
+        // Green is the Agricultural Complex's own range (0.3-1.2 of the ideal); red is next to no sea, or next to no land.
+        const double FarmWaterMin = 0.3, FarmWaterMax = 1.2;
+        internal static int WaterLevel(double ratio) { return ratio < 0.03 || ratio > 3 ? 0 : ratio < FarmWaterMin || ratio > FarmWaterMax ? 1 : 2; }
+
+        static void SetWater(UIBasicInfoHabitabilityParameters ui, ObjectInfo o)
+        {
+            ShowToolTip tip;
+            var elem = Elem(ui, "water", out tip);
+            double ideal = o.IdealWaterAmount, now = o.CurrentWaterAmount;
+            if (elem == null || !(ideal > 0)) return;
+            double ratio = now / ideal;
+            int level = WaterLevel(ratio);
+            if (tip != null)
+                tip.CustomTextFromCode = "<size=14><font=\"Oxanium-Medium SDF\"><b><color=white>WATER</color></b></font></size>\n\n" +
+                    "Liquid water: " + Tinted(level, Mt(now) + ", " + F(100 * SeaShare(ratio), "0") + "% sea") +
+                    "\nIdeal: " + Mt(ideal) + ", 71% sea like Earth" +
+                    "\nAgricultural Complex: " + Mt(FarmWaterMin * ideal) + " to " + Mt(FarmWaterMax * ideal);
+            SetIcon(elem, AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.water, level);
+        }
+
         static string GText(double g) { return F(g, g >= 0.1 || g <= 0 ? "0.00" : "0.000") + "<color=#707070>g</color>"; }
 
         static void SetGravity(UIBasicInfoHabitabilityParameters ui, Env e, bool spinStation, HashSet<string> done)
@@ -168,7 +208,8 @@ namespace HabitabilityRework
                     "Average: " + t(e.Tmean) + "\nMinimum: " + t(e.Tmin) + "\nMaximum: " + t(e.Tmax) +
                     "\nIdeal: " + F(set.maxInput, "0") + "<color=#707070>°C</color>" + (water >= 0 ? old.Substring(water) : "");
             }
-            SetIcon(elem, set, TempLevel(e.Tmean));
+            string w; double gear = GearPart(e, 2, out w);
+            SetIcon(elem, set, Math.Min(TempLevel(e.Tmean), gear <= 0 ? 2 : gear < 30 ? 1 : 0)); // never green when days or nights cost habitability
         }
 
         const string RcGases = "<link=\"rcgases\">"; // where Realistic Climate's GASES list starts
@@ -179,8 +220,7 @@ namespace HabitabilityRework
             ShowToolTip tip;
             var elem = Elem(ui, "pressure", out tip);
             if (elem == null) return;
-            string w; double v = GearPart(e, 0, out w);
-            int level = v <= 0 ? 2 : v <= 20 ? 1 : 0; // no gear / a mask / a suit or worse
+            int level = PressLevel(e.P);
             if (tip != null)
             {
                 string old = tip.CustomTextFromCode ?? "";

@@ -897,6 +897,7 @@ namespace HabitabilityRework
                 SetTemperature(__instance, e);
                 SetOxygen(__instance, o, e);
                 SetPressure(__instance, o, e);
+                SetWater(__instance, o);
                 Housing hb; var pl = Player();
                 ReadyScore(pl != null ? o.GetObjectInfoData(pl) : null, e, done, out hb);
                 if (hb == Housing.Cloud)
@@ -1091,16 +1092,16 @@ namespace HabitabilityRework
                     if (!(wt > 0)) continue;
                     hit += wt * RadHit(a, (Housing)i); w += wt;
                     worstIn = Math.Max(worstIn, a.indoor); if ((Housing)i != Housing.Cloud) outd = a.outdoor;
-                    lines += "Indoors (" + HousingLabel((Housing)i) + "): " + Dose(a.indoor) + "\n";
+                    lines += "Indoors (" + HousingLabel((Housing)i) + "): " + DoseTint(a.indoor) + "\n";
                 }
                 hit = w > 0 ? hit / w : 0;
-                sb.Append(e.station ? "Outside the hull (spacewalks only): " : "Outdoors: ").Append(Dose(outd)).Append('\n').Append(lines).Append('\n');
+                sb.Append(e.station ? "Outside the hull (spacewalks only): " : "Outdoors: ").Append(DoseTint(outd)).Append('\n').Append(lines).Append('\n');
                 sc.outdoor = outd;
             }
             else
             {
-                sb.Append(e.station ? "Outside the hull (spacewalks only): " : "Outdoors: ").Append(Dose(sc.outdoor)).Append('\n');
-                sb.Append("Indoors").Append(h == Housing.Surface || h == Housing.Station ? "" : " (" + HousingLabel(h) + ")").Append(": ").Append(Dose(sc.indoor)).Append("\n\n");
+                sb.Append(e.station ? "Outside the hull (spacewalks only): " : "Outdoors: ").Append(DoseTint(sc.outdoor)).Append('\n');
+                sb.Append("Indoors").Append(h == Housing.Surface || h == Housing.Station ? "" : " (" + HousingLabel(h) + ")").Append(": ").Append(DoseTint(sc.indoor)).Append("\n\n");
                 hit = RadHit(sc, h); worstIn = sc.indoor;
             }
             sc.indoor = worstIn;
@@ -1114,9 +1115,8 @@ namespace HabitabilityRework
             if (tip != null) tip.CustomTextFromCode = sb.ToString();
             try
             {
-                var icon = paramIcon != null ? paramIcon.GetValue(elem) as UnityEngine.UI.Image : null;
                 var mag = AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.magnetosphere;
-                if (icon != null && mag != null) icon.color = mag.GetColor(DosePen(sc.indoor) * 2);
+                SetIcon(elem, mag, Math.Min(DoseLevel(sc.indoor), hit >= 0.5 ? 1 : 2)); // where people live; never green when it costs habitability
             }
             catch { }
         }
@@ -1134,6 +1134,7 @@ namespace HabitabilityRework
             }
         }
 
+        static string DoseTint(double mSv) { return Tinted(DoseLevel(mSv), Dose(mSv)); }
         static string Dose(double mSv)
         {
             return mSv >= 1000 ? F(mSv / 1000, mSv >= 10000 ? "0" : "0.0") + " Sv/yr" : F(mSv, mSv >= 10 ? "0" : "0.0") + " mSv/yr";

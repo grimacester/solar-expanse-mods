@@ -4,6 +4,7 @@
 // radiation dose, the gear needed outdoors, confinement, explosive air, volcanism), scored per kind of housing, and it
 // drives supply use and population growth. Ships with the Teddit data (teddit.json + yaml in the same folder) that adds
 // magnetic shields, lava-tube and floating cities, gravity countermeasures and water recycling.
+// 2.5.0: yellow icons really are yellow; radiation and water in color; short water tooltip; pressure icon by suit, temperature icon never green when it costs.
 // 2.4.1: the 2.4.0 bonus was never added; now it is, and the tech lists it.
 // 2.4.0: Biological Machines raises Agricultural Complex output by 80% (FarmTech.cs).
 // 2.3.0: gravity (natural, adjusted, ideal) and temperature tooltips in the same short style, with colors.
@@ -32,7 +33,7 @@ using UnityEngine;
 
 namespace HabitabilityRework
 {
-    [BepInPlugin("com.grimacester.solarexpanse.habitabilityrework", "Habitability Rework", "2.4.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.habitabilityrework", "Habitability Rework", "2.5.0")]
     [BepInDependency("com.grimacester.solarexpanse.realisticclimate", BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
@@ -96,7 +97,7 @@ namespace HabitabilityRework
             OxygenMeter = Config.Bind("Habitability", "BreathableOxygenMeter", true,
                 "The composition icon and tooltip show the oxygen's own pressure (breathable from 16 to 50 kPa) and the tons still needed, instead of the game's 19.5% share of the air. Needs Model = Realistic and Tooltip = true.");
             PressureMeter = Config.Bind("Habitability", "ComfortPressureMeter", true,
-                "The pressure icon turns green where people need no pressure gear (0.35 to 3 atm, as the score counts it), instead of only near 1 atm. Needs Model = Realistic and Tooltip = true.");
+                "The pressure icon is red where people need a full pressure suit, yellow where a counterpressure suit is enough or the air is too dense, green from 0.15 to 3 atm; the tooltip gives 0.35 atm as plenty. Needs Model = Realistic and Tooltip = true.");
             PopModel = Config.Bind("Population", "GrowthModel", "Habitability",
                 "Habitability: yearly growth = (housing + food + habitability) / 3 x MaxRate. Housing is the game's own term; food = years the stockpile " +
                 "lasts / FoodYears (1 whenever intake covers use; negative when empty and short, as in the game); habitability = (score - HabitabilityZero) / " +
@@ -128,7 +129,7 @@ namespace HabitabilityRework
             Hab.PatchHab(h, ref ok);
             Hab.PatchPopulation(h, ref ok);
             FarmTech.Patch(h, ref ok);
-            Log.LogInfo("Habitability Rework 2.4.1: " + ok + " hooks; habitability " + HabModel.Value + ", supply x" +
+            Log.LogInfo("Habitability Rework 2.5.0: " + ok + " hooks; habitability " + HabModel.Value + ", supply x" +
                 SupplyMult.Value.ToString("0.##", CultureInfo.InvariantCulture) + ", population growth " + PopModel.Value +
                 " (max " + (PopMaxRate.Value * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%/yr)");
         }
