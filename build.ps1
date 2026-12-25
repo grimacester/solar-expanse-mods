@@ -22,7 +22,7 @@ if (-not (Test-Path $Csc)) { throw "C# compiler not found at $Csc (see README, B
 $m = "$Game\Solar Expanse_Data\Managed"
 $b = "$Game\BepInEx\core"
 $refs = @("$b\BepInEx.dll", "$b\0Harmony.dll", "$m\Assembly-CSharp.dll", "$m\UnityEngine.dll", "$m\UnityEngine.CoreModule.dll",
-          "$m\UnityEngine.UI.dll", "$m\UnityEngine.UIModule.dll", "$m\Unity.TextMeshPro.dll", "$m\UnityEngine.InputLegacyModule.dll", "$m\UnityEngine.IMGUIModule.dll", "$m\UnityEngine.AssetBundleModule.dll", "$m\Sirenix.Serialization.dll", "$m\Sirenix.Utilities.dll", "$m\Sirenix.OdinInspector.Attributes.dll", "$m\Sirenix.Serialization.Config.dll", "$m\netstandard.dll") | ? { Test-Path $_ }
+          "$m\UnityEngine.UI.dll", "$m\UnityEngine.UIModule.dll", "$m\Unity.TextMeshPro.dll", "$m\UnityEngine.InputLegacyModule.dll", "$m\UnityEngine.IMGUIModule.dll", "$m\UnityEngine.AssetBundleModule.dll", "$m\Sirenix.Serialization.dll", "$m\Newtonsoft.Json.dll", "$m\Sirenix.Utilities.dll", "$m\Sirenix.OdinInspector.Attributes.dll", "$m\Sirenix.Serialization.Config.dll", "$m\netstandard.dll") | ? { Test-Path $_ }
 $r = $refs | % { "/r:`"$_`"" }
 $repoUrl = 'https://github.com/grimacester/solar-expanse-mods'
 $utf8 = New-Object Text.UTF8Encoding $false
