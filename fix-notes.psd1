@@ -4,7 +4,7 @@
   StationIdFix            = 'a new station never gets the ID of a station that still exists.'
   StationRemovalRedirect  = 'scrapping a station no longer loses its routes and the ships flying there.'
   StationSolarFix         = 'loading a save no longer adds another hidden solar panel to every station.'
-  TransmitterFix          = 'power transmitter percentages are shares of its capacity, and the body counts only the power really sent.'
+  TransmitterFix          = 'power transmitter percentages are shares of its capacity, and the body counts only the power really sent; switched-off receivers are marked in the target list, and the row for the transmitter''s own body can be removed.'
   CyclicFailReason        = '"Cyclical mission could not be created" now says which route and leg failed, and why.'
   CyclicFastestFix        = 'later legs of routes set to Fastest really fly fast; routes waiting for cargo load in turn and leave 10 t of each cargo resource at the pickup body; a surface-to-orbit route whose launch building was replaced switches to the launcher that is there, with a notification.'
   FleetLaunchFix          = 'ships that flew in a fleet no longer get stuck at launch, and cyclic route ships are no longer lent out or stranded.'

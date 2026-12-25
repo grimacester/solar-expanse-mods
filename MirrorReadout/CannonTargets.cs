@@ -198,7 +198,7 @@ namespace MirrorReadout
         {
             try
             {
-                var idle = Ours(___facility) ? Idle(___facility) : null;
+                var idle = Ours(___facility) || MirrorLock.Applies(___facility) ? Idle(___facility) : null;   // mirrors: back to the body they orbit
                 if (idle != null && __0.TargetInfo != idle) idle.mirrorsCount += Math.Max(0, __0.TargetInfo.mirrorsCount);
             }
             catch (Exception e) { Warn("remove", e); }

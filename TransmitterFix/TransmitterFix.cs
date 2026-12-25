@@ -9,9 +9,12 @@
 //   - a target's percentage is always of the transmitter's full capacity (1 % = 10 of 1,000);
 //   - the body counts only the planned draw (capacity x the sum of the target percentages) as used;
 //   - if the body can't cover that, every target is cut back in proportion.
+// 1.1.0: a target without a working receiver (removed or switched off) no longer counts as used power, and no longer puts the
+//   whole transmitter back on the game's rule; the energy transfer window (TargetWindow.cs).
 // To remove: delete the plugin folder.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using BepInEx;
 using BepInEx.Logging;
 using HarmonyLib;
@@ -20,12 +23,12 @@ using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
 
 namespace TransmitterFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.transmitterfix", "Transmitter Fix", "1.0.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.transmitterfix", "Transmitter Fix", "1.1.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.transmitterfix";
         static bool started;
-        static ManualLogSource Log;
+        internal static ManualLogSource Log;
         static int logs;
 
         void Awake()
@@ -42,20 +45,33 @@ namespace TransmitterFix
             var xfer = AccessTools.Method(typeof(EnergyTransferFacility), "TransferEnergyStatic");
             if (max != null) { h.Patch(max, postfix: new HarmonyMethod(typeof(Plugin), "MaxPost")); n++; }
             if (xfer != null) { h.Patch(xfer, prefix: new HarmonyMethod(typeof(Plugin), "TransferPre")); n++; }
-            Log.LogInfo("Transmitter Fix 1.0.2 active: " + n + "/2 hooks");
+            bool window = Config.Bind("General", "TargetWindow", true, "Energy transfer window: the row for the transmitter's own body or orbit can be changed and removed, and targets whose receiver is switched off say so.").Value;
+            Log.LogInfo("Transmitter Fix 1.1.0 active: " + n + "/2 hooks, target window " + (window ? TargetWindow.Init(h) + "/" + TargetWindow.Hooks + " hooks" : "off"));
         }
 
-        static double RatioSum(IEnergyTransferFacilityOrModule t)
+        // The receiver a target's power goes to: the one the game remembers, unless it is off and another one there works. Null = none works.
+        static Facility Working(Facility from, EnergyTransferFacility.TransferTargetInfo ti)
+        {
+            var r = ti.receiverFacility as Facility;
+            if (r == null || r.Enabled <= 0)
+            {
+                r = TargetWindow.Receivers(TargetWindow.Body(ti), from.Company).FirstOrDefault(f => f.Enabled > 0);
+                if (r != null) ti.receiverFacility = (IEnergyReceiverFacilityOrModule)r;
+            }
+            return r != null && r.facilityDescriptor != null && r.facilityDescriptor.energyProductionData != null ? r : null;
+        }
+
+        static double RatioSum(Facility f, IEnergyTransferFacilityOrModule t)
         {
             double s = 0;
             var list = t.Targets;
-            if (list != null) foreach (var x in list) if (x != null && x.ratio > 0) s += x.ratio;
+            if (list != null) foreach (var x in list) if (x != null && x.ratio > 0 && Working(f, x) != null) s += x.ratio;
             return Math.Min(1.0, s);
         }
 
         // Full rated draw the game counts for this transmitter, and what it should count instead.
         static double FullDraw(Facility f) { return f.facilityDescriptor.EnergyConsumption * f.Enabled; }
-        static double PlannedDraw(Facility f, IEnergyTransferFacilityOrModule t) { return FullDraw(f) * RatioSum(t); }
+        static double PlannedDraw(Facility f, IEnergyTransferFacilityOrModule t) { return FullDraw(f) * RatioSum(f, t); }
 
         static bool Counts(Facility f)
         {
@@ -89,8 +105,6 @@ namespace TransmitterFix
                 var t = __0 as IEnergyTransferFacilityOrModule;
                 if (t == null || __0.facilityDescriptor == null || __0.facilityDescriptor.energyProductionData == null) return true;
                 if (!(__0.facilityDescriptor.energyProductionData.powerTransferParameter > 0)) return true;
-                // A target whose receiver isn't looked up yet: let the game run this tick (it finds and keeps it).
-                if (t.Targets != null) foreach (var ti0 in t.Targets) if (ti0 != null && ti0.ratio > 0 && ti0.receiverFacility == null && ti0.target != null) return true;
                 t.EnergyProductionPrev = __1;
                 double cap = t.TransferCapacity;
                 // Power left on the body after everything else, plus this transmitter's own planned draw.
@@ -104,9 +118,9 @@ namespace TransmitterFix
                     foreach (var ti in t.Targets)
                     {
                         if (ti == null || ti.ratio <= 0) continue;
+                        var rfac = Working(__0, ti);
+                        if (rfac == null) continue;
                         var rcv = ti.receiverFacility;
-                        var rfac = rcv as Facility;
-                        if (rcv == null || rfac == null || rfac.facilityDescriptor == null || rfac.facilityDescriptor.energyProductionData == null) continue;
                         double room = rfac.Enabled * rfac.facilityDescriptor.energyProductionData.powerTransferParameter - rcv.PowerReceived;
                         double want = Math.Max(0, Math.Min(cap * ti.ratio, room));
                         if (want <= 0) continue;
