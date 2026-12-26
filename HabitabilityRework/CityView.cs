@@ -42,7 +42,7 @@ namespace HabitabilityRework
         static float scanned = -99f;
         static Light sun;
 
-        static readonly int PPlanet = Shader.PropertyToID("_FCPlanet"), PLight = Shader.PropertyToID("_FCLight"), PClock = Shader.PropertyToID("_FCClock"),
+        static readonly int PPlanet = Shader.PropertyToID("_FCPlanet"), PLight = Shader.PropertyToID("_FCLight"), PClock = Shader.PropertyToID("_FCClock"), PRoot = Shader.PropertyToID("_FCRoot"), PAhead = Shader.PropertyToID("_FCAhead"),
             PCities = Shader.PropertyToID("_Cities"), PCount = Shader.PropertyToID("_CityCount"), PSun = Shader.PropertyToID("SystemCenterPosition");
 
         class City { public Transform t; public GameObject[] near, far; public bool isFar; }
@@ -272,7 +272,7 @@ namespace HabitabilityRework
             var planet = new Vector4(mid.x, mid.y, mid.z, g.radius);
             var light = new Vector4(lampLight, RenderSettings.ambientLight.grayscale, g.width, g.air);
             var clock = new Vector4(Mathf.Repeat(Time.unscaledTime, 3600f), g.flow, g.flow * 0.25f, 0);
-            foreach (var m in g.mats) { m.SetVector(PPlanet, planet); m.SetVector(PLight, light); m.SetVector(PClock, clock); }
+            foreach (var m in g.mats) { m.SetVector(PRoot, root.position); m.SetVector(PAhead, ahead); m.SetVector(PPlanet, planet); m.SetVector(PLight, light); m.SetVector(PClock, clock); }
         }
 
         static bool Drawn(Renderer r) { return r != null && r.enabled && !r.forceRenderingOff && r.gameObject.activeInHierarchy; }

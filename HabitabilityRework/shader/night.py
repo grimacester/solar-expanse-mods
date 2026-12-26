@@ -9,7 +9,7 @@ warm, amber, cool = np.array([1, .80, .55]), np.array([1, .62, .30]), np.array([
 # windows: cells of 16 x 32 pixels in the lower half; homes light one to four windows together
 lum = a.mean(2)
 for r in range(32):
-    busy, c = rng.uniform(.25, .55), 0
+    busy, c = rng.uniform(.12, .28), 0
     while c < 128:
         n = int(rng.integers(1, 5)); lit = rng.random() < busy
         if lit:
@@ -32,13 +32,13 @@ def lamps(y0, y1, x0, x1, mask, gap, power, pool):
     return len(keep)
 pk = a[:1024, :1024]
 path = (pk[..., 0] > .50) & (abs(pk[..., 0] - pk[..., 1]) < .08) & (pk[..., 2] > .42)
-print('park lamps', lamps(0, 1024, 0, 1024, path, 58, .8, 24))
+print('park lamps', lamps(0, 1024, 0, 1024, path, 84, .8, 24))
 # roofs: a lamp here and there
 for x0, y0, x1, y1 in [(1045, 22, 1512, 488), (1560, 22, 2028, 488), (1045, 535, 1512, 1000)]:
     m = np.zeros((y1 - y0, x1 - x0), bool); m[40:-40, 40:-40] = True
-    lamps(y0, y1, x0, x1, m, 190, .45, 45)
+    lamps(y0, y1, x0, x1, m, 280, .45, 45)
 # streets between the rows
 st = np.zeros((190, 512), bool); st[95, 20::4] = True
-lamps(768, 958, 1536, 2048, st, 60, 2.2, 34)
-e[768:958, 1536:2048] += .10 * warm
+lamps(768, 958, 1536, 2048, st, 110, 2.2, 34)
+e[768:958, 1536:2048] += .05 * warm
 Image.fromarray((np.clip(e, 0, 1) * 255).astype(np.uint8)).save(out)
