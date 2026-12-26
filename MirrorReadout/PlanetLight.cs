@@ -9,7 +9,7 @@
 //   mirrors   light the whole night side but a dark sliver from pole to pole, MirrorNightHours wide (1.14.0). With MirrorsBehind off: the
 //             part next to the day/night line, fading out MirrorReachDegrees past it (long dusk, short night);
 //             (1.8.1: city lights fade out where mirrors light the ground);
-//             as bright, next to the day side, as the light they give is next to the day side's light (1.15.0);
+//             as bright, next to the day side, as the light they give is next to the day side's light (1.15.1);
 //             what they add beyond evening out day and night brightens both sides.
 // Amounts come from the game's own numbers (mirrorsStrength, shadesStrength, DistanceToSunInAU). Display only.
 using System;
@@ -166,7 +166,7 @@ namespace MirrorReadout
             if (m.mainObjectInfoSun != null && m.mainObjectInfoSun.StarType != null && m.mainObjectInfoSun.StarType.luminosity > 0) lum = m.mainObjectInfoSun.StarType.luminosity;
             double d = Math.Max(o.DistanceToSunInAU, 0.02), s = lum / (d * d);
             double all = hp != null ? Good(hp.mirrorsStrength) : 0, shades = hp != null ? Math.Min(1, Good(hp.shadesStrength)) : 0;
-            double cannons = all > 0 ? Math.Min(all, CannonShare(o)) : 0, mirrors = all - cannons;
+            double cannons = all > 0 ? Math.Min(all, DayShare(o)) : 0, mirrors = all - cannons;
 
             double dist = Earth.Value * Math.Max(0.02, Math.Min(2, Math.Pow(s, Contrast.Value)));
             // mirrors work against a day side that cannons already light, as in Realistic Climate's swing
@@ -175,33 +175,45 @@ namespace MirrorReadout
             day = Math.Min(day, MaxDay.Value);
             float lamp = sun != null ? sun.intensity : 0.8f, amb = RenderSettings.ambientLight.grayscale;
             if (sun != null) { float x = Vector3.Distance(sun.transform.position, o.transform.position) / sun.range; lamp /= 1 + 25 * x * x; }
-            // 1.15.0: in proportion. night = light the mirrors give the night side / light the day side gets (after shades, with cannons). At 1 the two
-            // halves look equally bright: a lit half seen face on averages 0.7 of its brightest spot. Up to 1.14.0 a few mirrors looked far too strong.
+            // 1.15.1: what the mirrors really give, no taste added. mirrors = their area / the body's disc x how much more sunlight they catch (Physics.Strength,
+            // the number the climate uses). night = the night side's light / the day side's (after shades, with cannons), both spread over half a globe.
             double night = mirrors / ((1 + cannons) * Math.Max(0.05, 1 - shades));
-            double mir = lamp * day * 0.7 * (night <= 1 ? night : Math.Sqrt(night));
+            // Spread evenly, it is night / 2 of the light at noon, where the Sun stands overhead. The game draws in screen (gamma) values, in which half
+            // the light is not half the number, so the sum is done in light and turned back. amb = the glow the game gives every night side.
+            double glow = Math.Pow(amb, Gamma), noon = Math.Pow(amb + lamp * day, Gamma) - glow;
+            double mir = Math.Pow(glow + noon * night / 2, 1 / Gamma) - amb;
             mir = Math.Min(mir, lamp * 0.8 * MaxDay.Value);
 
             Set(b, b.a, amb, lamp, (float)day, (float)mir);
             Set(b, b.b, amb, lamp, (float)day, (float)mir);
             if (all > 0 || shades > 0)
             {
-                string line = "sunlight " + F(s) + " of Earth's, cannons +" + F(cannons * 100) + "%, mirrors +" + F(mirrors * 100) + "%, shades -" + F(shades * 100) + "%: day side x" + F(Math.Round(day, 2)) + ", night side gets " + F(Math.Round(night * 100, 1)) + "% of the day side's light, drawn " + F(Math.Round(mir, 3));
+                string line = "sunlight " + F(s) + " of Earth's, cannons and far mirrors +" + F(cannons * 100) + "%, mirrors +" + F(mirrors * 100) + "%, shades -" + F(shades * 100) + "%: day side x" + F(Math.Round(day, 2)) + ", night side gets " + F(Math.Round(night * 100, 1)) + "% of the day side's light, drawn " + F(Math.Round(mir, 3));
                 if (line != b.logged) { b.logged = line; Log.LogInfo("Planet light " + o.ObjectName + ": " + line); }
             }
         }
 
         // Mirrors (share of the body's sunlight) that bring the night side to 75% of the day side: same number as Realistic Climate's swing.
         const double EvenShare = 0.75;
+        const double Gamma = 2.2;   // screen value ^ this = light
 
         static double Good(double v) { return double.IsNaN(v) || double.IsInfinity(v) || v < 0 ? 0 : v; }
 
-        static double CannonShare(ObjectInfo o)
+        // Light that lands on the day side: solar cannons, and mirrors in another planet's system, which shine from about the Sun's side. Same rule as
+        // Realistic Climate's swing.
+        static double DayShare(ObjectInfo o)
         {
             double sum = 0;
             foreach (var id in o.SpaceMirrorsAndShadesTargetingThisObject)
             {
                 var f = (object)id != null ? id.Object as SpaceMirrorOrShadeFacility : null;
-                if (f != null && Plugin.IsCannon(f.facilityDescriptor)) sum += Good(f.GetFinalStrengthForObject(o) ?? 0);
+                if (f == null || f.facilityDescriptor == null) continue;
+                if (!Plugin.IsCannon(f.facilityDescriptor))
+                {
+                    var at = f.ObjectInfoData != null ? f.ObjectInfoData.ObjectInfo : null;
+                    if (f.facilityDescriptor.specialAbilityParameter < 0 || at == null || Physics.Root(at) == Physics.Root(o)) continue; // shade, or a mirror at home
+                }
+                sum += Good(f.GetFinalStrengthForObject(o) ?? 0);
             }
             return sum;
         }
