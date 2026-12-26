@@ -6,7 +6,8 @@
 @{
   SolarExpanseBugFixes      = 'RouteSaveFix', 'StationIdFix', 'StationRemovalRedirect', 'StationSolarFix', 'TransmitterFix', 'CyclicFailReason',
                               'CyclicFastestFix', 'FleetLaunchFix', 'DeltaVGuard', 'AsteroidMassFix', 'CapturedDistanceFix', 'ElevatorLoadFix',
-                              'ContractStationRetarget', 'YearTickFix', 'DropRingFix', 'LoadClimateFix', 'RouteEditFix', 'DepletionTimeFix'
+                              'ContractStationRetarget', 'YearTickFix', 'DropRingFix', 'LoadClimateFix', 'RouteEditFix', 'DepletionTimeFix',
+                              'SlowExitFix'
   SolarExpanseCompatPatches = 'DepositSelectorFix', 'TedditOrbitFix', 'StationReceiverFix', 'LagFix', 'UXTweaksTrim', 'TransmitterFix'
 
   BalancedTransfer  = 'BalancedTransfer', 'CyclicFastestFix', 'CyclicFailReason', 'DeltaVGuard'      # cyclic legs, planner delta-v

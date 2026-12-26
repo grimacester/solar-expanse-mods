@@ -29,6 +29,7 @@ On the Steam Workshop as one item: [Bug Fixes](https://steamcommunity.com/shared
 | **Load Climate Fix** | Loading a save ran about 15 months of rain, freezing and evaporation on every body at once, with no game time passing, so a body that was warming up or cooling down came back with another climate (Europa: saved at 18 °C, loaded at -53 °C). Air, water and ice now stay as saved. Moons and asteroids with very low gravity also show a real temperature (from their distance to the star, mirrors and shades) instead of a fixed 0 or -130 °C. |
 | **Route Edit Fix** | Editing a surface-to-orbit route listed the company's shared orbital pod next to the route's own ("2 pods"), came up with nothing selected and an empty cargo list and lost the launchers and the name. An edited route now opens as it is. |
 | **Depletion Time Fix** | The time left and use per day in a resource's tooltip jumped around for supplies and power plant fuel, by many months where farms nearly cover what people eat: the game shows one clock tick as one day, and ticks are not all one day long. The numbers are now per full day. Stocks and real use are unchanged. |
+| **Slow Exit Fix** | After a long session the game hung for 10 to 40 seconds when you closed it. It keeps every finished flight until you quit, then searches the whole scene once for each of them. It now searches once. After 4.4 game years with about 900 flights, taking the game down went from 25 seconds to 1. The save is written before this and is not touched. |
 | **Contract Station Retarget** | A contract objective "on your space station" stayed tied to the station you built for it; if that station was scrapped or destroyed, the contract could never be finished. The objective moves to another of your stations at the same body (same type first), or goes back to "build a station". |
 
 ### Fixes that ship in several mods
@@ -49,7 +50,7 @@ On the Workshop, each feature mod also carries the fixes above that touch the sa
 | Load Climate Fix | Realistic Climate |
 | Route Edit Fix | Mass Driver Cap, Catapult Cadence, Mission Names |
 | Transmitter Fix | Compatibility Patches (with Station Receiver Fix) |
-| Station ID Fix, Station Removal Redirect, Station Solar Fix, Contract Station Retarget, Drop Ring Fix | Bug Fixes only |
+| Station ID Fix, Station Removal Redirect, Station Solar Fix, Contract Station Retarget, Drop Ring Fix, Slow Exit Fix | Bug Fixes only |
 
 To switch one of the shared fixes off, use its config file, not the game's Mods menu: the menu switches off one copy, and another copy then loads. Set `Enabled = false` under `[General]` (Captured Distance Fix, Elevator Load Fix and Year Tick Fix have their own switches under `[Fix]`).
 
