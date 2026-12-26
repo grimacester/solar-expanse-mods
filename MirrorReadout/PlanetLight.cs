@@ -9,6 +9,7 @@
 //   mirrors   light the whole night side but a dark sliver from pole to pole, MirrorNightHours wide (1.14.0). With MirrorsBehind off: the
 //             part next to the day/night line, fading out MirrorReachDegrees past it (long dusk, short night);
 //             (1.8.1: city lights fade out where mirrors light the ground);
+//             as bright, next to the day side, as the light they give is next to the day side's light (1.15.0);
 //             what they add beyond evening out day and night brightens both sides.
 // Amounts come from the game's own numbers (mirrorsStrength, shadesStrength, DistanceToSunInAU). Display only.
 using System;
@@ -174,14 +175,17 @@ namespace MirrorReadout
             day = Math.Min(day, MaxDay.Value);
             float lamp = sun != null ? sun.intensity : 0.8f, amb = RenderSettings.ambientLight.grayscale;
             if (sun != null) { float x = Vector3.Distance(sun.transform.position, o.transform.position) / sun.range; lamp /= 1 + 25 * x * x; }
-            double mir = lamp * dist * 0.7 * Math.Sqrt(Math.Min(1, share / EvenShare)) * (1 + extra);
+            // 1.15.0: in proportion. night = light the mirrors give the night side / light the day side gets (after shades, with cannons). At 1 the two
+            // halves look equally bright: a lit half seen face on averages 0.7 of its brightest spot. Up to 1.14.0 a few mirrors looked far too strong.
+            double night = mirrors / ((1 + cannons) * Math.Max(0.05, 1 - shades));
+            double mir = lamp * day * 0.7 * (night <= 1 ? night : Math.Sqrt(night));
             mir = Math.Min(mir, lamp * 0.8 * MaxDay.Value);
 
             Set(b, b.a, amb, lamp, (float)day, (float)mir);
             Set(b, b.b, amb, lamp, (float)day, (float)mir);
             if (all > 0 || shades > 0)
             {
-                string line = "sunlight " + F(s) + " of Earth's, cannons +" + F(cannons * 100) + "%, mirrors +" + F(mirrors * 100) + "%, shades -" + F(shades * 100) + "%: day side x" + F(Math.Round(day, 2)) + ", mirror light " + F(Math.Round(mir, 2));
+                string line = "sunlight " + F(s) + " of Earth's, cannons +" + F(cannons * 100) + "%, mirrors +" + F(mirrors * 100) + "%, shades -" + F(shades * 100) + "%: day side x" + F(Math.Round(day, 2)) + ", night side gets " + F(Math.Round(night * 100, 1)) + "% of the day side's light, drawn " + F(Math.Round(mir, 3));
                 if (line != b.logged) { b.logged = line; Log.LogInfo("Planet light " + o.ObjectName + ": " + line); }
             }
         }

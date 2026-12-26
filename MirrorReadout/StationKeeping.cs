@@ -30,6 +30,7 @@
 // so a level-of-detail swap or a hidden mesh no longer flips the ring count.
 // 1.14.0: the mirror ring floats behind the body, on the side away from the Sun, instead of on the day/night line, so its light
 // falls on the night side (MirrorBehind.cs works out how far). Ring size, spacing and turning are as before; the tilt follows.
+// 1.15.0: half as far behind, and the rings form a dome: outer rings sit nearer the body.
 // 1.6.6: where the body has the game's planet sphere, only that is measured. Tilted Worlds draws magnetic field lines as meshes under
 // the body ('GPU field line', 32x Mercury's radius); measured as the body, they blew the models up and flung them out of view.
 // LogModelMoves is off unless switched on.
@@ -881,10 +882,10 @@ namespace MirrorStationKeeping
                     double backRadii = 0;
                     if (behind)
                     {
-                        // 1.14.0: all rings side by side at one distance; an outer mirror's beam passes in front of the rings inside it
-                        double w = DesignSize(__instance, k) / ob.visR, gap = w * Mathf.Max(1f, Plugin.Spacing.Value);
-                        backRadii = MirrorBehind.Radii(BodyOf(parent, Model(__instance)), ob.visR, baseRadii, RingR(baseRadii, gap, ringsUsed - 1), w);
-                        ringZ = (float)(-backRadii * ob.visR);
+                        // 1.15.0: a dome, outer rings nearer the body; an outer mirror's beam passes in front of the rings inside it
+                        double w = DesignSize(__instance, k) / ob.visR, gap = w * Mathf.Max(1f, Plugin.Spacing.Value), last = RingR(baseRadii, gap, ringsUsed - 1);
+                        backRadii = MirrorBehind.Radii(BodyOf(parent, Model(__instance)), ob.visR, baseRadii, last, w);
+                        ringZ = (float)((MirrorBehind.Rise(ringRadii, baseRadii, last) - backRadii) * ob.visR);
                     }
                     else if (known && !cannon && Plugin.MirrorRingStagger.Value > 0f)
                     {
