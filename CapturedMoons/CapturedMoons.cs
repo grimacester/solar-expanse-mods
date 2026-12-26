@@ -32,6 +32,7 @@
 //        the power SizeCurve (0.5: a body a quarter as wide is drawn half as wide). The game's equally drawn moons follow the
 //        same curve, and so does a body captured around a planet that has a bigger moon. Models only ever shrink. cfg [Look].
 // 1.7.0: all bodies captured around one planet or moon share one plane and one direction, each on its own orbit (SharedOrbits.cs).
+// 1.8.0: the trash button also deletes mined-out small moons, contract asteroids and comets (Discard.cs).
 // 1.2.2: a body used up as a space elevator counterweight, or destroyed, leaves the popup at once (and stays out on load).
 using System;
 using System.Collections.Generic;
@@ -46,7 +47,7 @@ using Game.Info;
 
 namespace CapturedMoons
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.7.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.8.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -114,6 +115,7 @@ namespace CapturedMoons
             catch (Exception e) { Log.LogWarning("Captured Moons: destroy hook failed: " + e.Message); }
             BeltSlots.Setup(h, Config);
             SharedOrbits.Setup(h, Config);
+            Discard.Setup(h, Config);
             if (n == 2) Log.LogInfo("Captured Moons active; moon orbits listed for: "
                 + (allMoonOrbits ? "every moon" : (orbitMoons.Count > 0 ? string.Join(", ", orbitMoons.ToArray()) : "none")));
             else Log.LogWarning("Captured Moons: only " + n + "/2 hooks found (game updated?)");
@@ -407,7 +409,7 @@ namespace CapturedMoons
             plainMoons.Clear();
             var mgr = UnityEngine.Object.FindObjectOfType<Manager.ObjectInfoManager>();
             if (mgr == null || mgr.allObjectInfos == null) return;
-            var moons = mgr.allObjectInfos.Where(o => o != null && o.objectTypes == EObjectTypes.Moons && FirstRadius(o) > 0f && o.RadiusKM > 0f).ToList();
+            var moons = mgr.allObjectInfos.Where(o => o != null && o.objectTypes == EObjectTypes.Moons && !Gone(o) && FirstRadius(o) > 0f && o.RadiusKM > 0f).ToList();
             if (moons.Count < 3) return;
             // The size most moons share. Luna and Charon have a size of their own, larger, and keep it.
             float common = moons.GroupBy(o => Mathf.Round(FirstRadius(o) * 50f)).OrderByDescending(g => g.Count()).First().Average(o => FirstRadius(o));
@@ -526,7 +528,7 @@ namespace CapturedMoons
         {
             try
             {
-                if (!Captured(__instance) || Manager.LoadSaveManager.OnExtractAllFromSaveData) return;
+                if ((!Captured(__instance) && __instance.objectTypes != EObjectTypes.Moons) || Manager.LoadSaveManager.OnExtractAllFromSaveData) return;
                 Log.LogInfo(__instance.ObjectName + " destroyed; redrawing the bottom bar");
                 Redraw(__instance);
             }
