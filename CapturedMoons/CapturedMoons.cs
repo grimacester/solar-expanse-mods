@@ -33,6 +33,7 @@
 //        same curve, and so does a body captured around a planet that has a bigger moon. Models only ever shrink. cfg [Look].
 // 1.7.0: all bodies captured around one planet or moon share one plane and one direction, each on its own orbit (SharedOrbits.cs).
 // 1.8.0: the trash button also deletes mined-out small moons, contract asteroids and comets (Discard.cs).
+// 1.8.1: captured moons keep outside a planet's mirrors, shades and cannons (1.7.0 only did so around moons), so mirrors behind the planet have room.
 // 1.2.2: a body used up as a space elevator counterweight, or destroyed, leaves the popup at once (and stays out on load).
 using System;
 using System.Collections.Generic;
@@ -47,7 +48,7 @@ using Game.Info;
 
 namespace CapturedMoons
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.8.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.8.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;

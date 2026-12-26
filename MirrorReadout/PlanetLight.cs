@@ -6,7 +6,8 @@
 // multiplies the picture by (light wanted / light the game gave):
 //   day side  EarthBrightness (1.8.2) x (sunlight by distance)^Contrast  x (1 - ShadeDimming x shades)  x (1 + cannons)^CannonBrightness
 //             (same power as distance by default: a world lit by cannons looks like one getting that much sunlight; 1.8.1)
-//   mirrors   light the night side next to the day/night line and fade out MirrorReachDegrees past it (long dusk, short night);
+//   mirrors   light the whole night side but a dark sliver from pole to pole, MirrorNightHours wide (1.14.0). With MirrorsBehind off: the
+//             part next to the day/night line, fading out MirrorReachDegrees past it (long dusk, short night);
 //             (1.8.1: city lights fade out where mirrors light the ground);
 //             what they add beyond evening out day and night brightens both sides.
 // Amounts come from the game's own numbers (mirrorsStrength, shadesStrength, DistanceToSunInAU). Display only.
@@ -28,7 +29,7 @@ namespace MirrorReadout
     static class PlanetLight
     {
         static ConfigEntry<bool> On;
-        static ConfigEntry<float> Earth, Contrast, ShadeDimming, Cannon, Boost, MaxDay, MirrorReach;
+        static ConfigEntry<float> Earth, Contrast, ShadeDimming, Cannon, Boost, MaxDay, MirrorReach, NightHours;
         static ManualLogSource Log;
         static Shader shader;
         static int next, warned, added;
@@ -41,7 +42,7 @@ namespace MirrorReadout
         static Light sun;
 
         static readonly int Amb = Shader.PropertyToID("_Amb"), SunLight = Shader.PropertyToID("_SunLight"), Day = Shader.PropertyToID("_Day"),
-            Mirror = Shader.PropertyToID("_Mirror"), ReachCos = Shader.PropertyToID("_ReachCos"), CityMode = Shader.PropertyToID("_CityMode"),
+            Mirror = Shader.PropertyToID("_Mirror"), ReachCos = Shader.PropertyToID("_ReachCos"), NightAxis = Shader.PropertyToID("_NightAxis"), NightWidth = Shader.PropertyToID("_NightWidth"), CityMode = Shader.PropertyToID("_CityMode"),
             Fac = Shader.PropertyToID("_FacilitiesLights"), RimP = Shader.PropertyToID("_RimPower"), RimC = Shader.PropertyToID("_RimColor"),
             Pre = Shader.PropertyToID("_PredefinedLights"), Col = Shader.PropertyToID("_ColonizeLights"), Dis = Shader.PropertyToID("_DissolveTexture"),
             DisT = Shader.PropertyToID("_DissolveTiling"), LCol = Shader.PropertyToID("_LightsColor"),
@@ -62,8 +63,10 @@ namespace MirrorReadout
             Boost = cfg.Bind("Planet light", "ExtraLightBoost", 0.35f, new ConfigDescription(
                 "How much brighter extra light makes a world: +this for every doubling of its sunlight by mirrors, beyond what evens out day and night. Solar cannons have CannonBrightness.", new AcceptableValueRange<float>(0f, 2f)));
             MaxDay = cfg.Bind("Planet light", "MaxDayBrightness", 1.9f, new ConfigDescription("Brightest a day side gets, compared with the game's look. Very bright areas start to glow.", new AcceptableValueRange<float>(1f, 5f)));
+            NightHours = cfg.Bind("Planet light", "MirrorNightHours", 1f, new ConfigDescription(
+                "Mirrors behind the planet light its night side, except a dark sliver from pole to pole around midnight, so every place still gets a short night. This is how long it stays fully dark, in hours of a 24-hour day; dusk and dawn come on top. 0 = no dark sliver.", new AcceptableValueRange<float>(0f, 10f)));
             MirrorReach = cfg.Bind("Planet light", "MirrorReachDegrees", 55f, new ConfigDescription(
-                "How far past the day/night line orbital mirrors light the surface. 55 = a long dusk and dawn and about 5 hours of real night on Mars; 90 = no dark night at all.", new AcceptableValueRange<float>(5f, 90f)));
+                "Only with mirrors drawn on the day/night line (MirrorsBehind off): how far past that line they light the surface. 55 = a long dusk and dawn and about 5 hours of real night on Mars; 90 = no dark night at all.", new AcceptableValueRange<float>(5f, 90f)));
             try
             {
                 using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("planetlight.bundle"))
@@ -75,7 +78,7 @@ namespace MirrorReadout
                     if (bundle != null) { shader = bundle.LoadAllAssets<Shader>().FirstOrDefault(); bundle.Unload(false); }
                 }
                 ready = shader != null && shader.isSupported;
-                if (ready) Log.LogInfo("Planet light: shader loaded; distance contrast " + F(Contrast.Value) + ", shade dimming " + F(ShadeDimming.Value) + ", mirrors reach " + F(MirrorReach.Value) + " degrees into the night");
+                if (ready) Log.LogInfo("Planet light: shader loaded; distance contrast " + F(Contrast.Value) + ", shade dimming " + F(ShadeDimming.Value));
                 else Log.LogError("Planet light: shader " + (shader == null ? "did not load" : "not supported by this graphics card") + ", planets keep the game's look");
             }
             catch (Exception e) { Log.LogError("Planet light failed to start: " + e); }
@@ -230,11 +233,26 @@ namespace MirrorReadout
             return true;
         }
 
+        // The axis this body's model turns around, as the game's RotateObject does it (Tilted Worlds tips that object, so its tilt counts).
+        // A body that does not turn: straight up from the map.
+        static Vector3 SpinAxis(Renderer r)
+        {
+            var spin = r != null ? r.GetComponentInParent<PlanetsScripts.RotateObject>() : null;
+            Vector3 a = spin != null ? spin.transform.rotation * spin.directionRotation : Vector3.forward;
+            return a.sqrMagnitude > 1e-6f ? a.normalized : Vector3.forward;
+        }
+
         static void Set(Body b, Layer l, float amb, float lamp, float day, float mirror)
         {
             if (l.mat == null || l.planet == null || l.skipped) return;
             l.mat.SetFloat(Amb, amb); l.mat.SetFloat(SunLight, lamp); l.mat.SetFloat(Day, day); l.mat.SetFloat(Mirror, mirror);
             l.mat.SetFloat(ReachCos, Mathf.Sin(MirrorReach.Value * Mathf.Deg2Rad));
+            bool behind = MirrorStationKeeping.MirrorBehind.On;
+            Vector3 axis = behind ? SpinAxis(l.rend) : Vector3.forward;
+            // half the night's width, then a dusk of 72 minutes (18 degrees) on each side; -1, -0.5 = no sliver at all
+            float half = NightHours.Value * 7.5f * Mathf.Deg2Rad;
+            l.mat.SetVector(NightAxis, new Vector4(axis.x, axis.y, axis.z, behind ? 1 : 0));
+            l.mat.SetVector(NightWidth, NightHours.Value > 0 ? new Vector4(half, half + 18f * Mathf.Deg2Rad) : new Vector4(-1f, -0.5f));
             l.mat.SetFloat(Fac, l.planet.GetFloat(Fac)); l.mat.SetFloat(RimP, l.planet.GetFloat(RimP)); l.mat.SetColor(RimC, l.planet.GetColor(RimC));
             l.mat.SetFloat(ClI, l.planet.GetFloat(ClI)); l.mat.SetFloat(ClR, l.planet.GetFloat(ClR)); l.mat.SetVector(ClC, l.planet.GetVector(ClC));
 

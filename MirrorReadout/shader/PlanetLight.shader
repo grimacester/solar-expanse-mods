@@ -11,6 +11,8 @@ Shader "Grimacester/PlanetLight"
 		_Day ("Day side multiplier", Float) = 1
 		_Mirror ("Mirror light at the day/night line", Float) = 0
 		_ReachCos ("Sine of the angle mirror light reaches past the line", Float) = 0.82
+		_NightAxis ("Mirrors behind the body: its spin axis (world), w = 1 on", Vector) = (0,0,1,0)
+		_NightWidth ("Half width of the dark sliver and where its soft edge ends (radians)", Vector) = (0.26,0.6,0,0)
 		_CityMode ("0 none, 1 colony lights, 2 fixed map", Float) = 0
 		_FacilitiesLights ("FacilitiesLights", Float) = 0
 		_RimPower ("RimPower", Float) = 0
@@ -33,7 +35,7 @@ Shader "Grimacester/PlanetLight"
 
 		float4 SystemCenterPosition; // set by the game every step: where its Sun is
 		float _Amb, _SunLight, _Day, _Mirror, _ReachCos, _CityMode, _FacilitiesLights, _RimPower, _CloudsIntensity, _CloudsRotation;
-		float4 _LightsColor, _RimColor, _CloudsColor, _DissolveTiling, _PredefinedLights_ST;
+		float4 _NightAxis, _NightWidth, _LightsColor, _RimColor, _CloudsColor, _DissolveTiling, _PredefinedLights_ST;
 		sampler2D _PredefinedLights, _ColonizeLights, _DissolveTexture, _Clouds;
 
 		struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; float3 wp : TEXCOORD1; float3 n : TEXCOORD2; float3 op : TEXCOORD3; float3 on : TEXCOORD4; };
@@ -73,8 +75,16 @@ Shader "Grimacester/PlanetLight"
 		}
 
 		// mirror light: strongest around the day/night line, fading into the day (the Sun takes over) and to nothing _ReachCos into the night
-		float MirrorLight (float ndl)
+		// With mirrors behind the body the whole night side is lit, except a dark sliver from pole to pole around midnight. It is bounded by
+		// two meridians, like a cat's eye, so every latitude turns through the same short night.
+		float MirrorLight (float ndl, float3 n, float3 toSun)
 		{
+			if (_NightAxis.w > 0.5)
+			{
+				float3 a = _NightAxis.xyz, s = toSun - a * dot(toSun, a), m = n - a * dot(n, a);
+				float fromMidnight = acos(clamp(-dot(s, m) / max(length(s) * length(m), 1e-5), -1, 1));
+				return _Mirror * (ndl > 0 ? 1 - ndl : 1) * smoothstep(_NightWidth.x, _NightWidth.y, fromMidnight);
+			}
 			float x = saturate(1 + ndl / max(_ReachCos, 0.01));
 			return _Mirror * (ndl > 0 ? 1 - ndl : x * x * (3 - 2 * x));
 		}
@@ -98,7 +108,7 @@ Shader "Grimacester/PlanetLight"
 				// the game's edge glow on the night side, as if it were light on a mid-grey surface, so it is not blown up
 				float rim = dot(_RimColor.rgb, 1.0 / 3) * pow(saturate(1 - dot(n, toEye)), max(_RimPower, 0.01)) * saturate(1 - 5 * ndl) / 0.35;
 				float now = _Amb + _SunLight * day + rim;
-				float want = _Amb + _SunLight * day * _Day + MirrorLight(ndl) + rim;
+				float want = _Amb + _SunLight * day * _Day + MirrorLight(ndl, n, toSun) + rim;
 				float3 f = want / max(now, 0.02);
 				// city lights the game drew glow by themselves: not multiplied
 				if (_LightsColor.a < 0.5) f = lerp(f, 1, City(i, ndl));
@@ -122,9 +132,10 @@ Shader "Grimacester/PlanetLight"
 			float4 frag (v2f i) : SV_Target
 			{
 				if (_LightsColor.a < 0.5) return 0;
-				float ndl = dot(normalize(i.n), normalize(SystemCenterPosition.xyz - i.wp));
+				float3 n = normalize(i.n), toSun = normalize(SystemCenterPosition.xyz - i.wp);
+				float ndl = dot(n, toSun);
 				float3 c = City(i, ndl);
-				float dark = 1 - smoothstep(0.02, 0.35, MirrorLight(ndl) / max(_SunLight, 0.01));
+				float dark = 1 - smoothstep(0.02, 0.35, MirrorLight(ndl, n, toSun) / max(_SunLight, 0.01));
 				return float4(c * c * _LightsColor.rgb * 0.5 * dark, 0);
 			}
 			ENDCG

@@ -2,7 +2,7 @@
 // Space shades and mirrors are drawn as models that circle the body they were built at, like any other orbital
 // facility. A shade belongs between the body and the sun and a mirror off to the side, so this holds them there:
 //  - shades sit on the sunward side of the body, as a hexagonal array facing the sun;
-//  - mirrors sit off to the side, MirrorAngle degrees from the sun line, in two arrays (one each side).
+//  - mirrors float in a ring behind the body (1.14.0), or on the day/night line (setting MirrorsBehind off).
 // The models keep their distance from the body and their orientation relative to it; only where they are on the
 // circle changes. Display only: the game's terraforming effect of shades and mirrors is untouched.
 //
@@ -28,6 +28,8 @@
 // it at the end of the list in whatever order Unity woke them, so the ring reshuffled each time. Ring and shade spacing now
 // come from the configured true size (MirrorSizeKm, ShadeSizeKm / FixedShadeUnits) instead of the meshes drawn that frame,
 // so a level-of-detail swap or a hidden mesh no longer flips the ring count.
+// 1.14.0: the mirror ring floats behind the body, on the side away from the Sun, instead of on the day/night line, so its light
+// falls on the night side (MirrorBehind.cs works out how far). Ring size, spacing and turning are as before; the tilt follows.
 // 1.6.6: where the body has the game's planet sphere, only that is measured. Tilted Worlds draws magnetic field lines as meshes under
 // the body ('GPU field line', 32x Mercury's radius); measured as the body, they blew the models up and flung them out of view.
 // LogModelMoves is off unless switched on.
@@ -104,6 +106,7 @@ namespace MirrorStationKeeping
             ShadeDistanceRadii = Config.Bind("Orbit", "ShadeDistanceRadii", 2.5f,
                 "Shade array distance sunward of the body, in body radii (0 = the game's own distance). A real shade sits at the Sun-body L1 point: "
                 + "Venus ~1,011,000 km = 167 radii, Mercury ~220,000 km = 90 radii. That far they are too small to see, so the default is a display distance.");
+            MirrorBehind.Bind(Config);
             MirrorOrbit = Config.Bind("Orbit", "MirrorOrbit", true,
                 "Mirrors fly a dawn-dusk polar orbit: the ring turns along the day/night line, so they never pass into the body's shadow.");
             OrbitClock = Config.Bind("Orbit", "OrbitClock", "Visual",
@@ -129,7 +132,7 @@ namespace MirrorStationKeeping
             ok += Try(h, "model lookup", () => h.CreateClassProcessor(typeof(LookupPatch)).Patch());
             Log.LogInfo("Station keeping: " + ok + "/3 hooks; shades " + Shades.Value + ", mirrors " + Mirrors.Value
                 + " at " + MirrorAngle.Value + " deg, one model per unit " + OnePerUnit.Value + " (shades " + (MaxShadeModels.Value > 0 ? "max " + MaxShadeModels.Value : "all") + ", mirrors " + (MirrorRings.Value > 0 ? "up to " + MirrorRings.Value + " rings" : "in as many rings as needed") + ")"
-                + (MirrorRing.Value ? ", mirrors in a terminator ring" : "") + (MirrorFaceSun.Value ? ", tilted to the Sun" : "") + (ShadeFaceSun.Value ? ", shades square to the Sun" : "") + ", mirrors at " + MirrorOrbitRadii.Value + " radii" + (MirrorOrbit.Value ? " orbiting (" + OrbitClock.Value + " clock)" : "") + ", shades at " + ShadeDistanceRadii.Value + " radii" + (TrueSize.Value ? ", true size: shades " + ShadeSizeKm.Value + " km, mirrors " + MirrorSizeKm.Value + " km" : ""));
+                + (MirrorBehind.On ? ", mirrors in a ring behind the body" : MirrorRing.Value ? ", mirrors in a terminator ring" : "") + (MirrorFaceSun.Value ? ", tilted to the Sun" : "") + (ShadeFaceSun.Value ? ", shades square to the Sun" : "") + ", mirrors at " + MirrorOrbitRadii.Value + " radii" + (MirrorOrbit.Value ? " orbiting (" + OrbitClock.Value + " clock)" : "") + ", shades at " + ShadeDistanceRadii.Value + " radii" + (TrueSize.Value ? ", true size: shades " + ShadeSizeKm.Value + " km, mirrors " + MirrorSizeKm.Value + " km" : ""));
         }
 
         static int Try(Harmony h, string what, Action a)
@@ -506,7 +509,7 @@ namespace MirrorStationKeeping
         static float CannonBase(Transform parent, BodyInfo ob, bool known, float mirrorBase)
         {
             float want = MirrorReadout.Plugin.CannonOrbitRadii.Value > 0f ? MirrorReadout.Plugin.CannonOrbitRadii.Value : 2.25f;
-            if (!known) return want;
+            if (!known || MirrorBehind.On) return want;   // 1.14.0: mirrors behind the body are not in the cannons' way
             Group mg;
             if (!groups.TryGetValue(((long)parent.GetInstanceID() << 3) | (long)Kind.Mirror, out mg) || mg.members.Count == 0) return want;
             double sz = Plugin.MirrorSizeKm.Value * ob.visR / Math.Max(1.0, ob.realKm) * Mathf.Max(1f, Plugin.Spacing.Value);
@@ -874,7 +877,16 @@ namespace MirrorStationKeeping
                     if (ringRadii <= 0f) ringRadii = baseRadii;
                     // 1.4.2: stagger the rings along the Sun line: inner back, middle on the terminator, outer forward, so beams aimed
                     // at the body pass beside the rings inside them instead of into them
-                    if (known && !cannon && Plugin.MirrorRingStagger.Value > 0f)
+                    bool behind = k == Kind.Mirror && known && MirrorBehind.On;
+                    double backRadii = 0;
+                    if (behind)
+                    {
+                        // 1.14.0: all rings side by side at one distance; an outer mirror's beam passes in front of the rings inside it
+                        double w = DesignSize(__instance, k) / ob.visR, gap = w * Mathf.Max(1f, Plugin.Spacing.Value);
+                        backRadii = MirrorBehind.Radii(BodyOf(parent, Model(__instance)), ob.visR, baseRadii, RingR(baseRadii, gap, ringsUsed - 1), w);
+                        ringZ = (float)(-backRadii * ob.visR);
+                    }
+                    else if (known && !cannon && Plugin.MirrorRingStagger.Value > 0f)
                     {
                         double sz = DesignSize(__instance, k) * Mathf.Max(1f, Plugin.Spacing.Value);
                         float mid = (ringsUsed - 1) * 0.5f, dk = ringNo - mid;   // 1.5.0: centred on the rings in use (1.4.2: on MirrorRings)
@@ -890,6 +902,8 @@ namespace MirrorStationKeeping
                         // 1.3.2: dawn-dusk polar orbit, the ring turns along the day/night line. 1.5.1: every ring turns at the
                         // same rate as the first, so the interleaved mirrors stay in step (outer rings move faster in km/s)
                         double rKm = ob.realKm * baseRadii;
+                        // 1.14.0: a ring held up by sunlight circles 1.41x slower than a free orbit at that distance (period ~ r^1.5)
+                        if (behind) rKm = ob.realKm * Math.Sqrt(backRadii * backRadii + baseRadii * baseRadii) * Math.Pow(2, 1 / 3.0);
                         double per;
                         phase = OrbitPhase(ob, rKm, out per);
                         ang += phase;

@@ -18,7 +18,9 @@ using BepInEx.Configuration;
 using HarmonyLib;
 using UnityEngine;
 using Data;
+using Game;
 using Game.Info;
+using Game.VisualizationScripts;
 
 namespace CapturedMoons
 {
@@ -189,10 +191,25 @@ namespace CapturedMoons
             if (log != t.log) { t.log = log; Plugin.Log.LogInfo(log); }
         }
 
+        static readonly AccessTools.FieldRef<ObjectInfo, Dictionary<Company, List<ObjectOnOrbit>>> fDrawn =
+            AccessTools.FieldRefAccess<ObjectInfo, Dictionary<Company, List<ObjectOnOrbit>>>("dictionaryObjectOnOrbit");
+
         // Farthest mirror, shade or cannon around this body (drawn units).
         static float Built(ObjectInfo host, float hostR)
         {
             float far = 0f;
+            // 1.8.1: the game's own list of what is drawn in this body's orbit. At a planet those models do not hang under its ObjectInfo,
+            // so the search below found them at moons only, and captured moons did not make room for a planet's mirrors.
+            Dictionary<Company, List<ObjectOnOrbit>> drawn = fDrawn(host);
+            if (drawn != null)
+                foreach (var list in drawn.Values)
+                    if (list != null)
+                        foreach (var m in list)
+                        {
+                            if (m == null || !m.gameObject.activeInHierarchy) continue;
+                            float d = Vector3.Distance(m.transform.position, host.transform.position);
+                            if (d < hostR * 10f) far = Mathf.Max(far, d);
+                        }
             var roots = new List<ObjectInfo> { host };
             roots.AddRange(host.mounsObjectInfo.Where(Plugin.IsPlainOrbit));
             foreach (var o in roots)
