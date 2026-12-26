@@ -10,7 +10,8 @@ Shader "Grimacester/FloatingCitySolid"
 		_MetallicGlossMap ("Metallic (R) Smoothness (A)", 2D) = "black" {}
 		_OcclusionMap ("Occlusion", 2D) = "white" {}
 		_EmissionMap ("Lit windows", 2D) = "black" {}
-		_Glow ("Window brightness at night", Float) = 1.2
+		_Glow ("Window brightness at night", Float) = 1.5
+		_CityFill ("Warm glow of the lit city on itself at night", Float) = 0
 		_ProcWindows ("Rough model only: made-up windows", Float) = 0
 	}
 	SubShader
@@ -21,7 +22,7 @@ Shader "Grimacester/FloatingCitySolid"
 		#include "FloatingCity.cginc"
 		#pragma target 3.0
 		sampler2D _MainTex, _BumpMap, _MetallicGlossMap, _OcclusionMap, _EmissionMap;
-		float4 _MainTex_ST, _Color; float _Glow, _ProcWindows;
+		float4 _MainTex_ST, _Color; float _Glow, _ProcWindows, _CityFill;
 		struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; float3 wp : TEXCOORD1; float3 n : TEXCOORD2; float4 t : TEXCOORD3; float3 op : TEXCOORD4; float4 col : COLOR; };
 		v2f vert (appdata_full v)
 		{
@@ -78,7 +79,9 @@ Shader "Grimacester/FloatingCitySolid"
 					float3 q = floor(i.op * float3(9, 14, 9));
 					win = (1 - i.col.a) * step(0.86, Hash(q.xy + q.z * 17.3)) * float3(1, 0.72, 0.42);
 				}
-				c += win * _Glow * (1 - day);
+				// from afar the single windows blur into a dim haze; keep the city as bright as the game's own city lights
+				win *= 1 + 0.9 * _CityFill * clamp(log2(max(length(fwidth(i.uv)) * 2048, 1)) - 2.6, 0, 3);
+				c += (win * _Glow + alb * float3(1, 0.78, 0.52) * 0.09 * _CityFill * occ) * (1 - day);
 				return float4(c, clear);
 			}
 			ENDCG

@@ -1,4 +1,4 @@
-// Unity editor script (rename to .cs, put in Assets\Editor of an empty Unity 2022.3.22f1 project; the shaders and FloatingCity.cginc go in Assets\City).
+// Unity editor script (rename to .cs, put in Assets\Editor of an empty Unity 2022.3.22f1 project; the shaders, FloatingCity.cginc and FloatingCityNight.png go in Assets\City).
 // Unity.exe -batchmode -quit -projectPath <project> -executeMethod BuildFloatingCity.Run -logFile <log>
 // Then copy <project>\Out\floatingcity_shaders.bundle to HabitabilityRework\embedded\. The model has its own bundle, floating_city.bundle.
 using System.IO;
@@ -14,10 +14,15 @@ public static class BuildFloatingCity
     {
         PlayerSettings.colorSpace = ColorSpace.Gamma;
         Directory.CreateDirectory("Out");
-        var names = Directory.GetFiles("Assets/City/", "*.shader").Select(p => p.Replace('\\', '/')).ToArray();
+        var names = Directory.GetFiles("Assets/City/", "*.shader").Concat(Directory.GetFiles("Assets/City/", "*.png")).Select(p => p.Replace('\\', '/')).ToArray();
+        foreach (var png in Directory.GetFiles("Assets/City/", "*.png"))   // FloatingCityNight.png, painted by night.py
+        {
+            var ti = (TextureImporter)AssetImporter.GetAtPath(png.Replace('\\', '/'));
+            ti.maxTextureSize = 2048; ti.mipmapEnabled = true; ti.anisoLevel = 8; ti.wrapMode = TextureWrapMode.Repeat; ti.textureCompression = TextureImporterCompression.Compressed; ti.SaveAndReimport();
+        }
         var made = BuildPipeline.BuildAssetBundles("Out", new[] { new AssetBundleBuild { assetBundleName = "floatingcity_shaders.bundle", assetNames = names } },
             BuildAssetBundleOptions.ChunkBasedCompression | BuildAssetBundleOptions.StrictMode, BuildTarget.StandaloneWindows64);
-        Debug.Log("CITY bundle " + (made != null ? new FileInfo("Out/floatingcity_shaders.bundle").Length + " bytes, " + names.Length + " shaders" : "FAILED"));
+        Debug.Log("CITY bundle " + (made != null ? new FileInfo("Out/floatingcity_shaders.bundle").Length + " bytes, " + names.Length + " files" : "FAILED"));
         return made != null;
     }
 }

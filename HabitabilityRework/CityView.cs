@@ -35,6 +35,7 @@ namespace HabitabilityRework
 
         static GameObject model;
         static Shader solid, glass, trail, lamp;
+        static Texture2D night;                                   // lit windows, streets and park paths
         static bool ready, wasOn;
         static float front;                         // where the model's first arm points, degrees from its own front
         static int next, warned;
@@ -74,13 +75,15 @@ namespace HabitabilityRework
             Fly = cfg.Bind("Floating city view", "DoubleClickToFlyThere", true, "Double-click a floating city to fly to it and look around. Click something else, pan or zoom far out to leave.");
             try
             {
-                foreach (var x in Bundle("floatingcity_shaders.bundle").OfType<Shader>())
+                var shaders = Bundle("floatingcity_shaders.bundle");
+                foreach (var x in shaders.OfType<Shader>())
                 {
                     if (x.name == "Grimacester/FloatingCitySolid") solid = x;
                     else if (x.name == "Grimacester/FloatingCityGlass") glass = x;
                     else if (x.name == "Grimacester/FloatingCityTrail") trail = x;
                     else if (x.name == "Grimacester/FloatingCityLamp") lamp = x;
                 }
+                night = shaders.OfType<Texture2D>().FirstOrDefault(t => t.name == "FloatingCityNight");
                 model = Bundle("floating_city.bundle").OfType<GameObject>().FirstOrDefault(g => g.name == "FloatingCity");
                 var pad = model != null ? model.GetComponentsInChildren<MeshRenderer>(true).FirstOrDefault(r => r.name == "City_Pad_0") : null;
                 if (pad != null) { var c = model.transform.InverseTransformPoint(Middle(pad)); front = Mathf.Atan2(c.x, c.z) * Mathf.Rad2Deg; }
@@ -425,6 +428,7 @@ namespace HabitabilityRework
                     if (src.HasProperty(t) && m.HasProperty(t) && src.GetTexture(t) != null) m.SetTexture(t, src.GetTexture(t));
                 if (!isGlass && src.HasProperty("_Color")) m.SetColor("_Color", src.GetColor("_Color"));
                 if (isGlass) m.SetFloat("_UseTex", src.HasProperty("_MainTex") && src.GetTexture("_MainTex") != null ? 1 : 0);
+                if (night != null && src.name.StartsWith("FC_Interior", StringComparison.Ordinal)) { m.SetTexture("_EmissionMap", night); m.SetFloat("_CityFill", 1); }   // city lights, painted for this model's texture layout
                 if (src.name.StartsWith("Rough_Interior", StringComparison.Ordinal)) m.SetFloat("_ProcWindows", 1);
             }
             shared[key] = m; g.mats.Add(m);
