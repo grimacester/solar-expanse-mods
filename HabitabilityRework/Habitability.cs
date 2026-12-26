@@ -358,6 +358,32 @@ namespace HabitabilityRework
             }
         }
 
+        // ---------- for CityView: how many stand on this world (all companies), and does its air carry them ----------
+        internal static long FloatingCities(ObjectInfo o)
+        {
+            long n = 0;
+            var all = o.ObjectsInfoData;
+            if (all == null || oidFacilities == null) return 0;
+            for (int i = 0; i < all.Count; i++)
+            {
+                var facs = all[i] != null ? oidFacilities(all[i]) : null;
+                if (facs == null) continue;
+                for (int k = 0; k < facs.Count; k++)
+                    if (facs[k] != null && facs[k].facilityDescriptor != null && facs[k].facilityDescriptor.ID == FacCloud) n += Math.Max(facs[k].Quantity, facs[k].Enabled);
+            }
+            return n;
+        }
+
+        internal static bool CitiesAfloat(ObjectInfo o, out float pressure)
+        {
+            var hp = o.HabitabilityParameters;
+            pressure = 0;
+            if (hp == null) return false;
+            var e = EnvOf(o, hp);
+            pressure = (float)e.P;
+            return e.cloudOk;
+        }
+
         // ---------- cloud cities: checked with the game's monthly climate update ----------
         static readonly Dictionary<ObjectInfo, DateTime> cloudWarned = new Dictionary<ObjectInfo, DateTime>();
         static NotificationData cloudNote;

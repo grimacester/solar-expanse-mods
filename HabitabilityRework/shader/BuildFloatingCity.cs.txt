@@ -1,0 +1,23 @@
+// Unity editor script (rename to .cs, put in Assets\Editor of an empty Unity 2022.3.22f1 project; the shaders and FloatingCity.cginc go in Assets\City).
+// Unity.exe -batchmode -quit -projectPath <project> -executeMethod BuildFloatingCity.Run -logFile <log>
+// Then copy <project>\Out\floatingcity_shaders.bundle to HabitabilityRework\embedded\. The model has its own bundle, floating_city.bundle.
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+
+public static class BuildFloatingCity
+{
+    public static void Run() { if (!Build()) EditorApplication.Exit(3); }
+
+    public static bool Build()
+    {
+        PlayerSettings.colorSpace = ColorSpace.Gamma;
+        Directory.CreateDirectory("Out");
+        var names = Directory.GetFiles("Assets/City/", "*.shader").Select(p => p.Replace('\\', '/')).ToArray();
+        var made = BuildPipeline.BuildAssetBundles("Out", new[] { new AssetBundleBuild { assetBundleName = "floatingcity_shaders.bundle", assetNames = names } },
+            BuildAssetBundleOptions.ChunkBasedCompression | BuildAssetBundleOptions.StrictMode, BuildTarget.StandaloneWindows64);
+        Debug.Log("CITY bundle " + (made != null ? new FileInfo("Out/floatingcity_shaders.bundle").Length + " bytes, " + names.Length + " shaders" : "FAILED"));
+        return made != null;
+    }
+}
