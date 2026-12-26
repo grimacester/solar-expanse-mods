@@ -1,5 +1,7 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// No Queue Popup 1.6.1 - BepInEx 5 plugin for Solar Expanse.
+// No Queue Popup 1.7.0 - BepInEx 5 plugin for Solar Expanse.
+// 1.7.0: a one-off mission can take a launch building that a cyclic route has booked; the route's shipment follows after it
+// (ManualFirst.cs; cfg [Missions] ManualBeforeRoutes). Dragging up from the surface with a space elevator has no limit either.
 // 1.6.1: the drag limit gives way to other mods that change it, and keeps the game's 100,000 t in a multiplayer session.
 // 1.6.0: dragging a resource between stations of one planet, or down to it, moves any amount at once instead of at
 // most 100,000 t (DragLimit.cs; cfg [Delivery] NoDragLimit).
@@ -38,7 +40,7 @@ using Game.UI.Windows.Windows;
 
 namespace NoQueuePopup
 {
-    [BepInPlugin("com.grimacester.solarexpanse.noqueuepopup", "No Queue Popup", "1.6.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.noqueuepopup", "No Queue Popup", "1.7.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.noqueuepopup";
@@ -59,13 +61,14 @@ namespace NoQueuePopup
             BuildSummary.Init(Config, Log, new Harmony(HarmonyId + ".summary"));
             StationDelivery.Init(Config, Log, new Harmony(HarmonyId + ".delivery"));
             DragLimit.Init(Config, Log, new Harmony(HarmonyId + ".draglimit"));
+            ManualFirst.Init(Config, Log, new Harmony(HarmonyId + ".manualfirst"));
             active = true;
             try
             {
                 var target = AccessTools.Method(typeof(ObjectInfoWindow), "FacilityListOnOnClickCreateFacilityPart1");
                 if (target == null) { Log.LogWarning("FacilityListOnOnClickCreateFacilityPart1 not found (game updated?); popup left on"); return; }
                 new Harmony(HarmonyId).Patch(target, transpiler: new HarmonyMethod(typeof(Plugin).GetMethod("Transpiler", BindingFlags.Static | BindingFlags.NonPublic)));
-                if (replaced == 1 && rest == 1) Log.LogInfo("No Queue Popup 1.6.1 active: confirmation skipped, " + rest + "/1 partial-order hook");
+                if (replaced == 1 && rest == 1) Log.LogInfo("No Queue Popup 1.7.0 active: confirmation skipped, " + rest + "/1 partial-order hook");
                 else Log.LogWarning("No Queue Popup: expected 1 popup call and 1 partial hook, got " + replaced + "/" + rest + " (game updated?)");
             }
             catch (Exception e) { Log.LogError("No Queue Popup failed to hook: " + e); }
