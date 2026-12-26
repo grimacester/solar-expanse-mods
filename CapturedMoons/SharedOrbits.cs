@@ -10,6 +10,9 @@
 //     Around a moon: the plane and direction in which that moon goes round its planet.
 //   Distance: in the order of capture (the game's own saved list), the first innermost, a new one always outside the earlier ones.
 //     Clear of mirrors, shades, cannons, stations and natural moons; the gap grows with the drawn sizes.
+//     1.9.0: and with their pull on each other. Two moons tug each other out of their orbits when they pass within a few of their (mutual) Hill
+//     radii, a x ((m1 + m2) / 3M)^(1/3), so heavy neighbours, or a light host, mean wider gaps. Real masses, from size at DensityKgM3: the game
+//     freezes a captured body's mass at a placeholder. Where the orbits would reach too far out, all gaps shrink alike, at most to the old ones.
 //   Speed: farther out is slower (Kepler). Never faster than FastestOrbit, so high game speeds do not turn it into flicker.
 using System;
 using System.Collections.Generic;
@@ -35,7 +38,10 @@ namespace CapturedMoons
 
         static readonly Dictionary<FakeObjectRotateAsRealObject, Lane> lanes = new Dictionary<FakeObjectRotateAsRealObject, Lane>();
         static readonly Dictionary<ObjectInfo, Track> tracks = new Dictionary<ObjectInfo, Track>();
-        static bool on; static float firstRadii, fastest, nextPlan; static int errs, round;
+        // gap between neighbours: at least this many mutual Hill radii, this share of the inner orbit, and this many times the two drawn radii
+        const float HillGap = 3.5f, ShareGap = 0.22f, SizeGap = 2.25f, FarthestRadii = 8f;   // 3.5: just enough for two moons to stay apart for good (2 x root 3)
+        const double DensityKgM3 = 1900;
+        static bool on; static float firstRadii, fastest, spacing, nextPlan; static int errs, round;
         static DateTime last;
 
         internal static void Setup(Harmony h, ConfigFile cfg)
@@ -43,6 +49,7 @@ namespace CapturedMoons
             bool want = cfg.Bind("Orbits", "SharedPlane", true, "Everything captured around one planet or moon circles it in one plane and one direction, each on its own orbit, newest outermost. Only changes how it is drawn. Off = the game's random orbits.").Value;
             firstRadii = Mathf.Clamp(cfg.Bind("Orbits", "FirstOrbitRadii", 3f, "Distance of the innermost captured body from a planet, in the planet's drawn radii. Moves out by itself when mirrors, shades or cannons reach that far.").Value, 1.7f, 20f);
             fastest = Mathf.Max(1f, cfg.Bind("Orbits", "FastestOrbit", 8f, "Shortest time in real seconds the innermost captured body takes for one orbit, however fast the game runs.").Value);
+            spacing = Mathf.Clamp(cfg.Bind("Orbits", "Spacing", 1f, "How far apart captured bodies circle. 1 = far enough that they would not pull each other out of their orbits, 0 = close together as before 1.9.0, 2 = twice the extra room.").Value, 0f, 3f);
             if (!want) return;
             try
             {
@@ -156,39 +163,84 @@ namespace CapturedMoons
             var taken = new List<Vector2>();
             foreach (var c in host.mounsObjectInfo)
             {
-                if (c == null || rocks.Contains(c) || Plugin.IsPlainOrbit(c) || Plugin.Captured(c)) continue;
+                if (c == null || Plugin.Gone(c) || rocks.Contains(c) || Plugin.IsPlainOrbit(c) || Plugin.Captured(c)) continue;
                 float half = Plugin.ModelRadius(c.viewRener);
                 foreach (var l in lanes.Values) if (l.host == c && l.seen == round) half = Mathf.Max(half, l.target + l.size);
                 taken.Add(new Vector2(Vector3.Distance(c.transform.position, host.transform.position), half));
             }
 
-            float r = 0f, prev = 0f; int n = 0;
-            var text = new List<string>();
-            foreach (var a in rocks)
+            var sizes = rocks.Select(a => { float x = Plugin.ModelRadius(a.viewRener); return x > 0f ? x : hostR * 0.05f; }).ToArray();
+            float start = moon && !pushed ? first : first + sizes[0], limit = Limit(host, moon, hostR), wide = spacing;
+            var orbits = Orbits(host, rocks, sizes, taken, start, first, wide);
+            while (wide > 0f && orbits[orbits.Length - 1] > limit)
             {
-                float size = Plugin.ModelRadius(a.viewRener);
-                if (size <= 0f) size = hostR * 0.05f;
-                if (n == 0) r = moon && !pushed ? first : first + size;
-                else r += Mathf.Max(first * 0.15f, 1.5f * (prev + size));
-                for (int guard = 0; guard < 200; guard++)
-                {
-                    float to = 0f;
-                    foreach (var o in taken) { float need = o.y + size + first * 0.08f; if (Mathf.Abs(r - o.x) < need) to = Mathf.Max(to, o.x + need * 1.001f); }
-                    if (to <= r) break;
-                    r = to;
-                }
-                prev = size;
+                wide = Mathf.Max(0f, wide - 0.1f);
+                orbits = Orbits(host, rocks, sizes, taken, start, first, wide);
+            }
+
+            var text = new List<string>();
+            for (int n = 0; n < rocks.Count; n++)
+            {
+                var a = rocks[n]; float r = orbits[n];
                 var fake = a.GetComponent<FakeObjectRotateAsRealObject>();
                 Lane l;
                 if (!lanes.TryGetValue(fake, out l) || l.host != host)
                     lanes[fake] = l = new Lane { rock = a, host = host, fake = fake, r = r, angle = Mathf.Repeat(n * 2.39996f, 2f * Mathf.PI) };   // golden angle: spread out
-                l.track = t; l.target = r; l.size = size; l.seen = round;
+                l.track = t; l.target = r; l.size = sizes[n]; l.seen = round;
                 if (n == 0) { t.r0 = r; t.period = Period(host, moon, r / hostR); }
                 text.Add(string.Format("{0} {1:0.00}", a.ObjectName, r / hostR));
-                n++;
             }
-            string log = string.Format("Shared orbits at {0}: {1}; plane from {2}; innermost {3:0.0} h per orbit", host.ObjectName, string.Join(", ", text.ToArray()) + " radii", how, t.period / 3600.0);
+            string log = string.Format("Shared orbits at {0}: {1}; plane from {2}; innermost {3:0.0} h per orbit{4}", host.ObjectName, string.Join(", ", text.ToArray()) + " radii", how, t.period / 3600.0, wide < spacing ? "; closer together to fit" : "");
             if (log != t.log) { t.log = log; Plugin.Log.LogInfo(log); }
+        }
+
+        // Drawn distance of every captured body, innermost first. wide = 0: only what keeps the models apart, 1: room for their pull on each other.
+        static float[] Orbits(ObjectInfo host, List<ObjectInfo> rocks, float[] sizes, List<Vector2> taken, float start, float first, float wide)
+        {
+            var at = new float[rocks.Count];
+            for (int n = 0; n < at.Length; n++)
+            {
+                float r = start, size = sizes[n];
+                if (n > 0)
+                {
+                    float inner = at[n - 1], both = sizes[n - 1] + size, tight = Mathf.Max(first * 0.15f, 1.5f * both);
+                    float roomy = Mathf.Max(Mathf.Max(inner * ShareGap, SizeGap * both), PullGap(host, rocks[n - 1], rocks[n], inner));
+                    r = inner + tight + Mathf.Max(0f, roomy - tight) * wide;
+                }
+                for (int guard = 0; guard < 200; guard++)
+                {
+                    float to = 0f;
+                    foreach (var o in taken) { float need = o.y + size + first * (0.08f + 0.06f * wide); if (Mathf.Abs(r - o.x) < need) to = Mathf.Max(to, o.x + need * 1.001f); }
+                    if (to <= r) break;
+                    r = to;
+                }
+                at[n] = r;
+            }
+            return at;
+        }
+
+        // Gap at which two neighbours are HillGap mutual Hill radii apart, for the inner one at distance inner.
+        static float PullGap(ObjectInfo host, ObjectInfo a, ObjectInfo b, float inner)
+        {
+            double M = host.Mass, x = HillGap / 2 * Math.Pow((RealMass(a) + RealMass(b)) / (3 * M), 1 / 3.0);
+            if (!(M > 0) || !(x > 0)) return 0f;
+            x = Math.Min(x, 0.5);   // bodies nearly as heavy as their host
+            return (float)(inner * 2 * x / (1 - x));
+        }
+
+        static double RealMass(ObjectInfo o) { double r = o.RadiusKM * 1000.0; return r > 0 ? 4.18879 * r * r * r * DensityKgM3 : 0; }
+
+        // How far out the last one may circle: FarthestRadii, and around a moon not near its planet or the planet's other moons.
+        static float Limit(ObjectInfo host, bool moon, float hostR)
+        {
+            float far = hostR * FarthestRadii;
+            if (!moon) return far;
+            var planet = host.parentObjectInfo; Vector3 c = planet.transform.position;
+            float d = Vector3.Distance(host.transform.position, c);
+            far = Mathf.Min(far, d * 0.25f);
+            foreach (var m in planet.mounsObjectInfo)
+                if (m != null && m != host && m.objectTypes == EObjectTypes.Moons && !Plugin.Gone(m)) far = Mathf.Min(far, Mathf.Abs(Vector3.Distance(m.transform.position, c) - d) * 0.45f);
+            return far;
         }
 
         static readonly AccessTools.FieldRef<ObjectInfo, Dictionary<Company, List<ObjectOnOrbit>>> fDrawn =
