@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// No Queue Popup 1.7.0: a one-off mission can take a launch building that a cyclic route has booked.
+// Planner Auto Select 1.3.0: a one-off mission can take a launch building that a cyclic route has booked.
 // Game (build 27091798, same in 27460885): a route books its launcher (space elevator, mass driver, pad, ...) as soon as its
 // last shipment lands, and the building stays booked until that shipment launches (LaunchVehicle.spacecraft).
 // ObjectInfoData.GetListLaunchFacility leaves booked buildings out, so on a busy route the mission planner has no launcher.
@@ -27,7 +27,7 @@ using Game.UI.Windows.Windows;
 using HarmonyLib;
 using Manager;
 
-namespace NoQueuePopup
+namespace PlannerAutoSelect
 {
     static class ManualFirst
     {
@@ -78,7 +78,28 @@ namespace NoQueuePopup
         }
 
         static void Warn(string what, Exception e) { if (warned++ < 10) Log.LogWarning(what + ": " + e); }
-        static bool On { get { return enabled.Value && !DragLimit.MultiplayerSession(); } }
+        static bool On { get { return enabled.Value && !MultiplayerSession(); } }
+
+        // True while a session of Solar Expanse Multiplayer is on, or when that mod is there but no longer says so.
+        const string MultiplayerGuid = "com.solo-ship.solarexpansemultiplayer";
+        static bool sessionLooked;
+        static MethodInfo inSession;
+        static bool MultiplayerSession()
+        {
+            if (!BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(MultiplayerGuid)) return false;
+            try
+            {
+                if (!sessionLooked)
+                {
+                    sessionLooked = true;
+                    var type = AccessTools.TypeByName("SolarExpanseMultiplayer.Session");
+                    if (type != null) inSession = AccessTools.PropertyGetter(type, "InSession");
+                }
+                return inSession == null || (bool)inSession.Invoke(null, null);
+            }
+            catch (Exception) { return true; }
+        }
+
         static DateTime Now { get { return MonoBehaviourSingleton<TimeController>.Instance.CurrentTime; } }
         static Company Player { get { return MonoBehaviourSingleton<GameManager>.Instance.Player; } }
 

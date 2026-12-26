@@ -5,7 +5,6 @@
 // (ObjectInfo.OnDragAndDrop). The amount is the smaller of the stock and a fixed 100000, so big stocks take a hundred
 // drags. Here the two fixed numbers are lifted and only the stock counts. Dragging UP from the surface is untouched: that
 // limit is the real payload of the launchers there (ObjectInfo.HowMuchCanDragToOrbit).
-// Kept on purpose (Frank 2026-12-26): from the surface one elevator load per drag is the limit; big amounts go by route.
 // 1.6.1: other mods. Our hook runs last, so a mod that puts its own number in the same place wins and ours stays out.
 // Solar Expanse Multiplayer: its host refuses a move above 100,000 t, so during a session the game's limit applies.
 using System;
@@ -51,7 +50,7 @@ namespace NoQueuePopup
         static double Limit() { return enabled.Value && !MultiplayerSession() ? double.MaxValue : GameLimit; }
 
         // True while a session of Solar Expanse Multiplayer is on, or when that mod is there but no longer says so.
-        internal static bool MultiplayerSession()
+        static bool MultiplayerSession()
         {
             if (!BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(MultiplayerGuid)) return false;
             try

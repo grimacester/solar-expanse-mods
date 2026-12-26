@@ -1,5 +1,7 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Planner Auto Select 1.2.1 - BepInEx 5 plugin for Solar Expanse.
+// Planner Auto Select 1.3.0 - BepInEx 5 plugin for Solar Expanse.
+// 1.3.0: a one-off mission can take a launch building that a cyclic route has booked; the route's shipment follows after it
+// (ManualFirst.cs; cfg [Missions] ManualBeforeRoutes).
 // 1.2.1: keeps a ship you dragged onto a body selected (1.2.0 replaced it with the first ship).
 // 1.2.0: spacecraft step selects the first ship whenever no row is ticked (not only when the mission
 // has no ship yet: a cyclic route can carry a ship that is not in the list, leaving nothing ticked and
@@ -34,7 +36,7 @@ using EStage = Game.UI.Windows.Windows.PlanMissionWindow.EStageWindow;
 
 namespace PlannerAutoSelect
 {
-    [BepInPlugin("com.grimacester.solarexpanse.plannerautoselect", "Planner Auto Select", "1.2.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.plannerautoselect", "Planner Auto Select", "1.3.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.plannerautoselect";
@@ -70,7 +72,8 @@ namespace PlannerAutoSelect
             n += Hook(h, AccessTools.Method(typeof(PlanMissionWindow), "ChangeStage"), "ChangeStagePre", true);
             n += Hook(h, AccessTools.Method(typeof(PMTabSelectSC), "ActiveTab"), "ScActivePost", false);
             n += Hook(h, AccessTools.Method(typeof(PMTabSelectLV), "ActiveTab"), "LvActivePost", false);
-            Log.LogInfo("Planner Auto Select 1.2.2: select=" + cfgSelect.Value + ", advance=" + cfgAdvance.Value + ", " + n + "/3 hooks");
+            Log.LogInfo("Planner Auto Select 1.3.0: select=" + cfgSelect.Value + ", advance=" + cfgAdvance.Value + ", " + n + "/3 hooks");
+            ManualFirst.Init(Config, Log, new Harmony(HarmonyId + ".manualfirst"));
         }
 
         int Hook(Harmony h, MethodBase target, string name, bool prefix)
