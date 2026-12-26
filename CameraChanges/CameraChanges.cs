@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Close-Up Camera 1.0.0 - BepInEx 5 plugin for Solar Expanse.
+// Camera Changes 1.0.0 - BepInEx 5 plugin for Solar Expanse.
 // Problem: zoomed in on a moon while paused, the camera jumps out to the planet as soon as time runs.
 // Cause: above a time speed of 1000 (the slowest play speed is 5000) the game swaps the camera target from a moon to the body
 // it circles, because at high speed the planet would whirl through the view.
@@ -23,12 +23,12 @@ using HarmonyLib;
 using Manager;
 using UnityEngine;
 
-namespace CloseUpCamera
+namespace CameraChanges
 {
-    [BepInPlugin("com.grimacester.solarexpanse.closeupcamera", "Close-Up Camera", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.camerachanges", "Camera Changes", "1.0.0")]
     public class Plugin : BaseUnityPlugin
     {
-        const string HarmonyId = "com.grimacester.solarexpanse.closeupcamera";
+        const string HarmonyId = "com.grimacester.solarexpanse.camerachanges";
         static ManualLogSource Log;
         static ConfigEntry<bool> Enabled, ZoomOutToPlanet;
         static ConfigEntry<float> HideAbove, Closest;
@@ -99,8 +99,8 @@ namespace CloseUpCamera
                   + Hook(h, typeof(TimeController), "TimeStep", null, nameof(AfterStep))
                   + Hook(h, typeof(ObjectLabel2), "LateUpdate", nameof(Settle), null);
             Camera.onPreCull += BeforeDraw;
-            Log.LogInfo("Close-Up Camera active, " + n + "/5 hooks, closer zoom " + z + "/1");
-            var go = new GameObject("CloseUpCamera") { hideFlags = HideFlags.HideAndDontSave };
+            Log.LogInfo("Camera Changes active, " + n + "/5 hooks, closer zoom " + z + "/1");
+            var go = new GameObject("CameraChanges") { hideFlags = HideFlags.HideAndDontSave };
             DontDestroyOnLoad(go);
             go.AddComponent<Runner>();
         }
