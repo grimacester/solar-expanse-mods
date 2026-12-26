@@ -118,6 +118,15 @@ namespace HabitabilityRework
             catch (Exception e) { Plugin.Log.LogError("crew compartment station hook failed: " + e); }
             try
             {
+                podValid = AccessTools.FieldRefAccess<Facility, bool>("validCanAddFacility");
+                var pre = new HarmonyMethod(typeof(Hab), "PodSlotPrefix"); var prePlan = new HarmonyMethod(typeof(Hab), "PodPlanPrefix"); var fin = new HarmonyMethod(typeof(Hab), "PodSlotFinalizer");
+                h.Patch(AccessTools.Method(typeof(UIFacilityList), "GetSpaceStationModuleCountModuleMaxCount"), prefix: pre, finalizer: fin);
+                h.Patch(AccessTools.Method(typeof(CanBuildParameter), "HowManyCanBuild"), prefix: prePlan, finalizer: fin);
+                ok++;
+            }
+            catch (Exception e) { Plugin.Log.LogError("crew compartment slot hook failed: " + e); }
+            try
+            {
                 h.Patch(AccessTools.Method(typeof(CanBuildParameter), "CanBuildCheckHabitabilityParametersAndPlanetCharacteristic"),
                     prefix: new HarmonyMethod(typeof(Hab), "GatePrefix"));
                 ok++;
@@ -178,6 +187,51 @@ namespace HabitabilityRework
             }
             catch { }
         }
+
+        // 2.7.1: a crew compartment takes no module slot at a station. The game counts every module that may be there, and it does
+        // not count compartments only because it treats them as not allowed; letting people live in them (above) made 12
+        // compartments fill 12 of a station's 20 slots. Both slot counts now see them the way the game does by itself.
+        static AccessTools.FieldRef<Facility, bool> podValid;
+        static int podSlotLogs;
+        static void HidePods(ObjectInfo o, Company company, ref List<Facility> hidden)
+        {
+            if (o == null || !IsStation(o)) return;
+            var d = o.GetObjectInfoData(company);
+            if (d == null || d.ListFacility == null) return;
+            foreach (var f in d.ListFacility)
+            {
+                if (f == null || f.facilityDescriptor == null || (int)f.facilityDescriptor.specialAbilityFacilityNew != 8192 || !podValid(f)) continue;
+                if (hidden == null) hidden = new List<Facility>();
+                hidden.Add(f);
+                podValid(f) = false;
+            }
+        }
+
+        static void PodSlotPrefix(ObjectInfo __0, Company __1, ref List<Facility> __state)
+        {
+            try { HidePods(__0, __1, ref __state); } catch (Exception e) { PodSlotWarn(e); }
+        }
+
+        // The game asks "how many modules of any kind" with no building named; a limit shared by all stations of a planet looks at all of them.
+        static void PodPlanPrefix(CanBuildParameter __instance, ObjectInfoData __0, Data.ScriptableObject.FacilityBaseDescriptor __1, ref List<Facility> __state)
+        {
+            if (__1 != null || __0 == null) return;
+            try
+            {
+                var o = __0.ObjectInfo;
+                HidePods(o, __0.company, ref __state);
+                if ((int)__instance.canBuildBy == 9 && o != null && o.parentObjectInfo != null)
+                    foreach (var c in o.parentObjectInfo.ChildrensObjectInfo) if (c != o) HidePods(c, __0.company, ref __state);
+            }
+            catch (Exception e) { PodSlotWarn(e); }
+        }
+
+        static void PodSlotFinalizer(List<Facility> __state)
+        {
+            if (__state != null) foreach (var f in __state) podValid(f) = true;
+        }
+
+        static void PodSlotWarn(Exception e) { if (podSlotLogs++ < 3) Plugin.Log.LogWarning("crew compartment slots: " + e.Message); }
 
         static bool RadCheckPrefix(CanBuildParameter.TerraformParameterOneCanBuild __instance, ObjectInfo __0, Data.ScriptableObject.FacilityBaseDescriptor __1,
                                    ref CanBuildParameter.TerraformParameterOneCanBuild.CheckResult __result)

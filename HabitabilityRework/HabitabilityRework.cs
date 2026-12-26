@@ -4,6 +4,7 @@
 // radiation dose, the gear needed outdoors, confinement, explosive air, volcanism), scored per kind of housing, and it
 // drives supply use and population growth. Ships with the Teddit data (teddit.json + yaml in the same folder) that adds
 // magnetic shields, lava-tube and floating cities, gravity countermeasures and water recycling.
+// 2.7.1: crew compartments no longer take module slots at stations (they still house people).
 // 2.7.0: gentle days lift a world above 100; above 100 work there is faster (GentleDays.cs).
 // 2.6.0: where hot days or cold nights cost habitability, the temperature tooltip says what can even them out (EvenHints.cs).
 // 2.5.2: cold-weather gear from -10 C down (was 0), cooling vest above 35 C (was 30).
@@ -37,7 +38,7 @@ using UnityEngine;
 
 namespace HabitabilityRework
 {
-    [BepInPlugin("com.grimacester.solarexpanse.habitabilityrework", "Habitability Rework", "2.7.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.habitabilityrework", "Habitability Rework", "2.7.1")]
     [BepInDependency("com.grimacester.solarexpanse.realisticclimate", BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
@@ -137,7 +138,7 @@ namespace HabitabilityRework
             Hab.PatchPopulation(h, ref ok);
             FarmTech.Patch(h, ref ok);
             Hab.PatchThrive(h, ref ok);
-            Log.LogInfo("Habitability Rework 2.7.0: " + ok + " hooks; habitability " + HabModel.Value + ", supply x" +
+            Log.LogInfo("Habitability Rework 2.7.1: " + ok + " hooks; habitability " + HabModel.Value + ", supply x" +
                 SupplyMult.Value.ToString("0.##", CultureInfo.InvariantCulture) + ", population growth " + PopModel.Value +
                 " (max " + (PopMaxRate.Value * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%/yr)");
         }
