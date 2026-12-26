@@ -1,7 +1,7 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // No Queue Popup 1.7.0 - BepInEx 5 plugin for Solar Expanse.
 // 1.7.0: a one-off mission can take a launch building that a cyclic route has booked; the route's shipment follows after it
-// (ManualFirst.cs; cfg [Missions] ManualBeforeRoutes). Dragging up from the surface with a space elevator has no limit either.
+// (ManualFirst.cs; cfg [Missions] ManualBeforeRoutes).
 // 1.6.1: the drag limit gives way to other mods that change it, and keeps the game's 100,000 t in a multiplayer session.
 // 1.6.0: dragging a resource between stations of one planet, or down to it, moves any amount at once instead of at
 // most 100,000 t (DragLimit.cs; cfg [Delivery] NoDragLimit).
