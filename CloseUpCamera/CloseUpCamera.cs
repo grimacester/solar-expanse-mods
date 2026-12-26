@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Moon Camera 1.0.0 - BepInEx 5 plugin for Solar Expanse.
+// Close-Up Camera 1.0.0 - BepInEx 5 plugin for Solar Expanse.
 // Problem: zoomed in on a moon while paused, the camera jumps out to the planet as soon as time runs.
 // Cause: above a time speed of 1000 (the slowest play speed is 5000) the game swaps the camera target from a moon to the body
 // it circles, because at high speed the planet would whirl through the view.
@@ -9,6 +9,8 @@
 // - When the planet would sweep past more than 1.5 times a second, it and its other moons are not drawn while you are close to
 //   your moon. They are back as soon as you slow down, pause, zoom out or pick something else. Drawing only.
 // - Zooming far out while time runs glides the view over to the planet; zooming in again brings you back to the moon.
+// - You can zoom in closer to every planet, moon and asteroid: the game stops at 3 times its radius, this mod at 1.3 by default.
+//   It never goes below the clouds or the highest ground. Other camera targets (ships, buildings) keep their own limits.
 using System;
 using System.Collections.Generic;
 using BepInEx;
@@ -21,23 +23,27 @@ using HarmonyLib;
 using Manager;
 using UnityEngine;
 
-namespace MoonCamera
+namespace CloseUpCamera
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mooncamera", "Moon Camera", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.closeupcamera", "Close-Up Camera", "1.0.0")]
     public class Plugin : BaseUnityPlugin
     {
-        const string HarmonyId = "com.grimacester.solarexpanse.mooncamera";
+        const string HarmonyId = "com.grimacester.solarexpanse.closeupcamera";
         static ManualLogSource Log;
         static ConfigEntry<bool> Enabled, ZoomOutToPlanet;
-        static ConfigEntry<float> HideAbove;
+        static ConfigEntry<float> HideAbove, Closest;
         static bool started;
-        static int warned, said;
+        static int warned, said, zoomSaid;
 
         static AccessTools.FieldRef<MyCameraController, Transform> target;
         static AccessTools.FieldRef<MyCameraController, ObjectInfo> targetInfo, proxyInfo;
         static AccessTools.FieldRef<MyCameraController, bool> proxyBool;
         static AccessTools.FieldRef<ObjectInfo, bool> conditional;
         static AccessTools.FieldRef<MyCameraController, float> limit, zoom, t;
+        static AccessTools.FieldRef<MyCameraController, Vector2> zoomRange, bodyRange, scrollRange;
+        static System.Reflection.MethodInfo normalize;
+        static Transform closeBody;            // the body whose zoom limit was moved closer, and the radius of its outermost shell
+        static float closeShell, gameNear = -1f, setNear;
         static AccessTools.FieldRef<MyCameraController, Vector3> startPos, currentPos, targetPos;
 
         static float gameLimit = -1f;          // the game's own switch speed
@@ -57,6 +63,7 @@ namespace MoonCamera
             started = true;
             Log = Logger;
             Enabled = Config.Bind("General", "Enabled", true, "The camera stays on the moon you are looking at when time runs.");
+            Closest = Config.Bind("Zoom", "ClosestZoom", 1.3f, new ConfigDescription("How close you can zoom in on a planet, moon or asteroid, in its radii from the center (1 = the surface). The game itself allows 3. Applies the next time you pick a body.", new AcceptableValueRange<float>(1.05f, 3f)));
             HideAbove = Config.Bind("Comfort", "HidePlanetAboveLapsPerSecond", 1.5f, "Close to a moon, the planet it circles is not drawn while it would sweep past more often than this per second (it would flicker). 0 = always draw it.");
             ZoomOutToPlanet = Config.Bind("Comfort", "ZoomOutToPlanet", true, "While time runs, zooming far out from a moon centers the view on its planet. Zooming in again returns to the moon.");
             try
@@ -75,14 +82,25 @@ namespace MoonCamera
             catch (Exception e) { Log.LogError("Camera fields not found (game updated?), mod stays off: " + e.Message); return; }
             try { conditional = AccessTools.FieldRefAccess<ObjectInfo, bool>("conditionalOrbitVisibility"); } catch (Exception e) { Warn("Small bodies", e); }
             var h = new Harmony(HarmonyId);
+            int z = 0;
+            try
+            {
+                zoomRange = AccessTools.FieldRefAccess<MyCameraController, Vector2>("minMaxZoom");
+                bodyRange = AccessTools.FieldRefAccess<MyCameraController, Vector2>("minMaxZoomForObject");
+                scrollRange = AccessTools.FieldRefAccess<MyCameraController, Vector2>("minMaxNormalized");
+                normalize = AccessTools.Method(typeof(MyCameraController), "NormalizeZoom");
+                if (normalize == null) throw new MissingMethodException("NormalizeZoom");
+                z = Hook(h, typeof(MyCameraController), "SetMaxZoom", null, nameof(AfterLimits));
+            }
+            catch (Exception e) { Log.LogWarning("Closer zoom stays off (game updated?): " + e.Message); }
             int n = Hook(h, typeof(MyCameraController), "SetTargetAndZoomBasedOnTimeScaleAndObjectType", nameof(BeforeSwitch), null)
                   + Hook(h, typeof(MyCameraController), "UpdateCameraPosition", null, nameof(AfterPosition))
                   + Hook(h, typeof(ObjectInfo), "UpdateOrbitVisibility", null, nameof(AfterVisibility))
                   + Hook(h, typeof(TimeController), "TimeStep", null, nameof(AfterStep))
                   + Hook(h, typeof(ObjectLabel2), "LateUpdate", nameof(Settle), null);
-            Camera.onPreCull += c => { if (moon != null && c == MonoBehaviourSingleton<MyCameraController>.Instance.MyCamera) Settle(); };
-            Log.LogInfo("Moon Camera active, " + n + "/5 hooks");
-            var go = new GameObject("MoonCamera") { hideFlags = HideFlags.HideAndDontSave };
+            Camera.onPreCull += BeforeDraw;
+            Log.LogInfo("Close-Up Camera active, " + n + "/5 hooks, closer zoom " + z + "/1");
+            var go = new GameObject("CloseUpCamera") { hideFlags = HideFlags.HideAndDontSave };
             DontDestroyOnLoad(go);
             go.AddComponent<Runner>();
         }
@@ -129,6 +147,85 @@ namespace MoonCamera
             // the planet, and what the planet itself circles, up to but not including the star
             for (var a = p; a != null && a.parentObjectInfo != null && a.parentObjectInfo != a && ancestors.Count < 4; a = a.parentObjectInfo)
                 ancestors.Add(new Ancestor { Body = a });
+        }
+
+        static void BeforeDraw(Camera cam)
+        {
+            if (MonoBehaviourSingleton<MyCameraController>.InstanceIsNull) return;
+            var c = MonoBehaviourSingleton<MyCameraController>.Instance;
+            if (cam != c.MyCamera) return;
+            if (moon != null) Settle();
+            NearPlane(c, cam);
+        }
+
+        // The game sets the zoom limits here each time another target is picked. Only bodies get the closer limit.
+        static void AfterLimits(MyCameraController __instance, Transform newTarget)
+        {
+            try
+            {
+                closeBody = null;
+                if (newTarget == null || Closest.Value >= 3f) return;
+                var o = newTarget.GetComponent<ObjectInfo>();
+                if (o == null || o.objectTypes == EObjectTypes.Orbit || o.objectTypes == EObjectTypes.Spacecraft || o.objectTypes == EObjectTypes.SolarOrbit || o.objectTypes == EObjectTypes.SolarSystem) return;
+                float ground, shell;
+                if (!Size(o, out ground, out shell)) return;
+                closeBody = newTarget; closeShell = shell;
+                float y = -Mathf.Max(ground * Closest.Value, shell * 1.04f) / 1000f;   // the game counts limits in thousands
+                var range = bodyRange(__instance);
+                if (y <= range.y) return;                                               // already that close
+                range.y = y;
+                bodyRange(__instance) = range;
+                var all = zoomRange(__instance);
+                scrollRange(__instance) = new Vector2((float)normalize.Invoke(__instance, new object[] { Mathf.Min(all.y, y) }), scrollRange(__instance).y);
+                if (zoomSaid++ < 5) Log.LogInfo(o.ObjectName + ": zoom in to " + (-y * 1000f).ToString("0.###") + ", drawn radius " + ground.ToString("0.###") + ", with clouds " + shell.ToString("0.###"));
+            }
+            catch (Exception e) { Warn("Closer zoom", e); }
+        }
+
+        // Radius of the body as drawn, and of the largest ball around it (clouds, air). Rings and things in orbit are not balls around its center.
+        static bool Size(ObjectInfo o, out float ground, out float shell)
+        {
+            ground = shell = 0f;
+            foreach (var r in new[] { o.viewRener, o.viewLOD1, o.viewLOD2 }) ground = Mathf.Max(ground, Extent(r));
+            if (ground <= 0f) return false;
+            shell = ground;
+            var center = o.transform.position;
+            foreach (var r in o.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                float e = Extent(r);
+                if (e <= shell || e > ground * 1.6f) continue;
+                var s = Vector3.Scale(r.GetComponent<MeshFilter>().sharedMesh.bounds.extents, r.transform.lossyScale);
+                float least = Mathf.Min(Mathf.Abs(s.x), Mathf.Min(Mathf.Abs(s.y), Mathf.Abs(s.z)));
+                var middle = r.transform.TransformPoint(r.GetComponent<MeshFilter>().sharedMesh.bounds.center);
+                if (least > e * 0.8f && Vector3.Distance(middle, center) < ground * 0.1f) shell = e;
+            }
+            return true;
+        }
+
+        static float Extent(Renderer r)
+        {
+            var f = r == null ? null : r.GetComponent<MeshFilter>();
+            if (f == null || f.sharedMesh == null) return 0f;
+            var s = Vector3.Scale(f.sharedMesh.bounds.extents, r.transform.lossyScale);
+            return Mathf.Max(Mathf.Abs(s.x), Mathf.Max(Mathf.Abs(s.y), Mathf.Abs(s.z)));
+        }
+
+        // The camera does not draw what is nearer than its near plane. Close to the ground that would cut a hole in the body.
+        static void NearPlane(MyCameraController c, Camera cam)
+        {
+            try
+            {
+                if (gameNear < 0f || cam.nearClipPlane != setNear) gameNear = cam.nearClipPlane;   // the game, or another mod, chose this
+                float near = gameNear;
+                if (closeBody != null && target(c) == closeBody)
+                {
+                    float gap = Vector3.Distance(cam.transform.position, closeBody.position) - closeShell;
+                    near = Mathf.Clamp(gap * 0.4f, 0.0005f, gameNear);
+                }
+                if (cam.nearClipPlane != near) cam.nearClipPlane = near;
+                setNear = cam.nearClipPlane;
+            }
+            catch (Exception e) { Warn("Near plane", e); }
         }
 
         static Vector3 Place(ObjectInfo o) { var n = o.NBody; return n != null ? n.transform.position : o.transform.position; }
