@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// UXTweaks Trim 1.6.1 - BepInEx 5 plugin for Solar Expanse.
+// UXTweaks Trim 1.6.3 - BepInEx 5 plugin for Solar Expanse.
 // Fixes for problems UXTweaks causes or leaves, in one place (bundled with the compatibility patches).
 // 1.6.0: SPACECRAFT / LAUNCH VEHICLES lists on a planet or station page ran down over the sections
 // below once 4+ ships were queued. UXTweaks lifts the lists' row cap (maxRows 1000), and a queue add
@@ -8,6 +8,8 @@
 // the page is laid out again whenever they change. See class ShipLists.
 // 1.6.1: 1.6.0 hooked only page layout (SetData is overloaded, so the hook threw and took the
 // UXTweaks hook with it), and the late-row resize grew the ship lists back to every row.
+// 1.6.3: the counter UXTweaks puts on every row of the notification list asked for a private copy of the font's material, and
+// Unity keeps those copies until the game is closed (3,400 in 50 game years). It now uses the font's shared material.
 // UXTweaks 1.4.0 has no config. This switches off its planet-page additions (SimpleTweaks'
 // FullCycle covers them) and keeps everything else, notably the "Delivered: ..." cargo line on
 // arrival notifications. It does this by skipping UXTweaks' own helper methods, so it works no
@@ -22,12 +24,13 @@ using System.Collections.Generic;
 using System.Reflection;
 using BepInEx;
 using HarmonyLib;
+using TMPro;
 using UnityEngine;
 using Game.UI.Windows.Windows;
 
 namespace UXTweaksTrim
 {
-    [BepInPlugin("com.grimacester.solarexpanse.uxtweakstrim", "UXTweaks Trim", "1.6.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.uxtweakstrim", "UXTweaks Trim", "1.6.3")]
     [BepInDependency("com.mod.solarexpanse.uxtweaks", BepInDependency.DependencyFlags.HardDependency)]
     public class Plugin : BaseUnityPlugin
     {
@@ -80,7 +83,38 @@ namespace UXTweaksTrim
             int shipRows = Config.Bind("PlanetPage", "ShipListVisibleRows", 4, "Rows the SPACECRAFT and LAUNCH VEHICLES lists show before they scroll (3 or more; 0 = UXTweaks behaviour, show every row)").Value;
             bool shipLv = Config.Bind("PlanetPage", "ShipListIncludeLaunchVehicles", true, "Also make the LAUNCH VEHICLES list scroll the same way").Value;
             int shipHooks = shipRows > 0 ? ShipLists.Init(h, Logger, shipRows, shipLv) : 0;
-            Logger.LogInfo("UXTweaks Trim 1.6.2: maxPerRow=" + maxPerRow + ", cyclical=" + cyc + ", oneWay=" + one + ", listExpansion off=" + exp + ", resize on row change=" + resizeOn + ", ship lists " + (shipHooks > 0 ? Math.Max(3, shipRows) + " rows (" + shipHooks + " hooks)" : "off") + ", " + n + " UXTweaks features switched off");
+            Logger.LogInfo("UXTweaks Trim 1.6.3: maxPerRow=" + maxPerRow + ", cyclical=" + cyc + ", oneWay=" + one + ", listExpansion off=" + exp + ", resize on row change=" + resizeOn + ", ship lists " + (shipHooks > 0 ? Math.Max(3, shipRows) + " rows (" + shipHooks + " hooks)" : "off") + ", " + n + " UXTweaks features switched off, shared font material in " + SharedFonts(h) + "/2 places");
+        }
+
+        // Reading or setting TMP_Text.fontMaterial makes a copy of the material that nothing ever destroys.
+        int SharedFonts(Harmony h)
+        {
+            int n = 0;
+            var swap = new HarmonyMethod(typeof(Plugin).GetMethod("UseSharedMaterial", BindingFlags.Static | BindingFlags.NonPublic));
+            foreach (var place in new[] { "NotificationHistoryTweaks:EnsureCounterObject", "ObjectInfoMissionCargoText:Configure" })
+                try
+                {
+                    var p = place.Split(':');
+                    var t = AccessTools.TypeByName("SolarExpanseUXTweaks.Patches." + p[0]);
+                    var m = t == null ? null : AccessTools.Method(t, p[1]);
+                    if (m == null) { Logger.LogWarning("UXTweaks " + place + " not found (UXTweaks updated?); its font copies stay"); continue; }
+                    h.Patch(m, transpiler: swap);
+                    n++;
+                }
+                catch (Exception e) { Logger.LogWarning("Font material in " + place + " left alone: " + e.Message); }
+            return n;
+        }
+
+        static IEnumerable<CodeInstruction> UseSharedMaterial(IEnumerable<CodeInstruction> code)
+        {
+            MethodInfo get = AccessTools.PropertyGetter(typeof(TMP_Text), "fontMaterial"), set = AccessTools.PropertySetter(typeof(TMP_Text), "fontMaterial");
+            MethodInfo getShared = AccessTools.PropertyGetter(typeof(TMP_Text), "fontSharedMaterial"), setShared = AccessTools.PropertySetter(typeof(TMP_Text), "fontSharedMaterial");
+            foreach (var c in code)
+            {
+                if (Equals(c.operand, get)) c.operand = getShared;
+                else if (Equals(c.operand, set)) c.operand = setShared;
+                yield return c;
+            }
         }
 
         int Off(Harmony h, HarmonyMethod skip, string type, string method)
