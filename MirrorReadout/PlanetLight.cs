@@ -95,7 +95,7 @@ namespace MirrorReadout
             {
                 if (!On.Value) { if (wasOn) RemoveAll(); wasOn = false; return; }
                 wasOn = true;
-                var m = MonoBehaviourSingleton<ObjectInfoManager>.Instance;
+                var m = MonoBehaviourSingleton<ObjectInfoManager>.InstanceIsNull ? null : MonoBehaviourSingleton<ObjectInfoManager>.Instance; // asking for a missing one searches the whole scene, every frame of the loading screen
                 if (m == null || m.allObjectInfos == null || m.allObjectInfos.Count == 0) { if (bodies.Count > 0) RemoveAll(); return; }
                 int n = Math.Min(PerFrame, m.allObjectInfos.Count);
                 for (int i = 0; i < n; i++)

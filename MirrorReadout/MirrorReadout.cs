@@ -9,6 +9,7 @@
 // HabitabilityClass::mirrorsAndShadesInfluenceEstimationIterationsCount passes of
 // HabitabilityParametersNew::UpdateTemperature on a copy of the target's parameters. "Without" is done by
 // setting this target's allocatedCount to 0 for the calculation, then putting it back.
+// 1.15.2: while no game is loaded, the planet light no longer searches the whole scene every frame, which slowed the loading screen.
 // 1.15.1: the night glow is worked out in light, not in screen values, which drew small amounts too dark; mirrors aimed from another planet's
 //        system light the day side, as in the climate (PlanetLight.cs).
 // 1.15.0: mirrors sit half as far behind and their rings form a dome, outer rings nearer the body (MirrorBehind.cs). The night side is
@@ -66,7 +67,7 @@ using UnityEngine;
 
 namespace MirrorReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.15.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.15.2")]
     [BepInDependency(OldStationKeeping, BepInDependency.DependencyFlags.SoftDependency)] // so it loads first when present
     public class Plugin : BaseUnityPlugin
     {
@@ -131,7 +132,7 @@ namespace MirrorReadout
                 ok++;
             }
             catch (Exception e) { Log.LogError("GetFinalStrengthForObject hook failed: " + e.Message); }
-            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.15.1: " + ok + "/3 hooks, unassigned cannons " + CannonTargets.Init(h) + "/" + CannonTargets.Hooks + ", mirror lock " + MirrorLock.Init(Config, h) + "/" + MirrorLock.Hooks + ", light control " + (AutoShade.Init(Config, h) ? "1/1" : "0/1") + ", full power " + FullPower.Init(h) + "/2" + ", grouped rows " + StatBlocks.Init(h) + "/1" + ", mirror and shade text " + EvenOut.Init(Config, h) + "/1" + "; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
+            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.15.2: " + ok + "/3 hooks, unassigned cannons " + CannonTargets.Init(h) + "/" + CannonTargets.Hooks + ", mirror lock " + MirrorLock.Init(Config, h) + "/" + MirrorLock.Hooks + ", light control " + (AutoShade.Init(Config, h) ? "1/1" : "0/1") + ", full power " + FullPower.Init(h) + "/2" + ", grouped rows " + StatBlocks.Init(h) + "/1" + ", mirror and shade text " + EvenOut.Init(Config, h) + "/1" + "; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
                 (Physics.Realistic ? ", " + AreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per mirror, " + ShadeAreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per shade" : ""));
 
             PlanetLight.Init(Config, Log);

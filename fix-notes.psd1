@@ -19,5 +19,6 @@
   RouteEditFix            = 'editing a cyclical route keeps its ship, cargo, launchers and name (no second orbital pod in the list, no empty cargo list).'
   DepletionTimeFix        = 'the time left and use per day in a resource''s tooltip no longer jump around for supplies and power plant fuel.'
   SlowExitFix             = 'the game closes in a few seconds after a long session instead of hanging for up to 40.'
+  LoadTimeFix             = 'loading a late save is much quicker: no search of the whole scene for every asteroid and every object in orbit, and no fixed 10 second wait.'
   FlightMemoryFix         = 'finished flights no longer pile up in memory until you close the game (about 0.4 MB each, several GB in a long session).'
 }
