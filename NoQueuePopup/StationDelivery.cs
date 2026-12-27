@@ -8,7 +8,7 @@
 // Here: the low orbit alone still comes first and is left to the game. Otherwise the fewest sources (low orbit, stations)
 // that together hold everything missing are used, one container mission per source, planned one after the other because
 // the game hands out the same free container until its mission exists.
-// 1.7.0: the same for a moon captured into orbit, and for a station or low orbit. The game sees such a place as part of the
+// 1.8.0: the same for a moon captured into orbit, and for a station or low orbit. The game sees such a place as part of the
 // planet's low orbit (dragging goods between them is free and instant), but shift-click there only offers a launch from the
 // planet's surface (CheckMissionOnOrbit), so it says no launch vehicle can carry enough. That launch still comes first when it
 // is possible. Otherwise the low orbit and the stations around the same planet are used. The planner turns a container from
