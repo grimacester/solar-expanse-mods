@@ -1,7 +1,7 @@
 # One line per base-game fix, for Workshop descriptions and release notes. package.ps1 needs a line for every plugin in Bug Fixes.
 @{
   RouteSaveFix            = 'each mass-driver and catapult route is saved with its own name, count and pause state, not the first one''s.'
-  StationIdFix            = 'a new station never gets the ID of a station that still exists.'
+  StationIdFix            = 'a new station or interstellar building site never gets the ID of one that still exists, and saves damaged by it are repaired while loading.'
   StationRemovalRedirect  = 'scrapping a station no longer loses its routes and the ships flying there.'
   StationSolarFix         = 'loading a save no longer adds another hidden solar panel to every station.'
   TransmitterFix          = 'power transmitter percentages are shares of its capacity, and the body counts only the power really sent; switched-off receivers are marked in the target list, and the row for the transmitter''s own body can be removed.'
