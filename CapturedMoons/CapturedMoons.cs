@@ -35,6 +35,7 @@
 // 1.8.0: the trash button also deletes mined-out small moons, contract asteroids and comets (Discard.cs).
 // 1.8.1: captured moons keep outside a planet's mirrors, shades and cannons (1.7.0 only did so around moons), so mirrors behind the planet have room.
 // 1.9.0: more room between captured moons, by how strongly they pull on each other (SharedOrbits.cs).
+// 1.10.0: order of the bottom bar's popup: stations right after their body's orbit, bodies captured around a moon right after that moon.
 // 1.2.2: a body used up as a space elevator counterweight, or destroyed, leaves the popup at once (and stays out on load).
 using System;
 using System.Collections.Generic;
@@ -49,7 +50,7 @@ using Game.Info;
 
 namespace CapturedMoons
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.9.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.10.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -97,7 +98,7 @@ namespace CapturedMoons
             { h.Patch(filter, postfix: new HarmonyMethod(typeof(Plugin), nameof(FilterPost))); n++; }
             var perBody = AccessTools.Method(typeof(MajorObjectsDynamic), "<RenderMajorObjectsView>b__15_2");
             if (perBody != null)
-                h.Patch(perBody, prefix: new HarmonyMethod(typeof(Plugin), nameof(BodyPre)), postfix: new HarmonyMethod(typeof(Plugin), nameof(BodyPost)));
+                h.Patch(perBody, prefix: new HarmonyMethod(typeof(Plugin), nameof(BodyPre)), finalizer: new HarmonyMethod(typeof(Plugin), nameof(BodyFin)));
             else Log.LogWarning("Captured Moons: per-body hook not found; objects orbiting moons and moon orbits won't be listed");
             var change = AccessTools.Method(typeof(Manager.ObjectInfoManager), "ChangeParent");
             if (change != null) { h.Patch(change, postfix: new HarmonyMethod(typeof(Plugin), nameof(ChangePost))); n++; }
@@ -163,9 +164,11 @@ namespace CapturedMoons
             return o != null && o.objectTypes == EObjectTypes.Orbit && !o.InterstellarConstructionFacilityOrSpaceStationConstructionFacility;
         }
 
-        // 1.1.0: something captured around a moon is listed under the planet too (at the end).
+        // 1.1.0: something captured around a moon is listed under the planet too.
         // 1.2.0: so is the orbit of a moon named in MoonOrbits, right after that moon.
-        // Added to the planet's moon list only while its bar icon is drawn, then taken out again.
+        // 1.10.0: the popup's order: a body's stations right after its orbit, whatever circles a moon right after that moon.
+        // The game draws the list as it is (first entry at the bottom), and a station or captured body joins at its end.
+        // The planet's moon list holds this order only while its bar icon is drawn, then gets its own back.
         static void BodyPre(ObjectInfo __0, out List<ObjectInfo> __state)
         {
             __state = null;
@@ -173,43 +176,41 @@ namespace CapturedMoons
             {
                 var moons = __0 != null ? __0.mounsObjectInfo : null;
                 if (moons == null || moons.Count == 0) return;
-                var tail = new List<ObjectInfo>();
-                foreach (var m in moons.ToArray())
-                {
-                    if (m == null || m.mounsObjectInfo == null) continue;
-                    bool wantOrbit = WantsOrbit(m);
-                    var orbitsHere = new List<ObjectInfo>();
-                    foreach (var g in m.mounsObjectInfo)
-                    {
-                        if (g == null || moons.Contains(g) || tail.Contains(g)) continue;
-                        if (Captured(g)) { if (!Gone(g)) tail.Add(g); }
-                        else if (wantOrbit && IsPlainOrbit(g)) orbitsHere.Add(g);
-                    }
-                    if (orbitsHere.Count > 0)
-                    {
-                        moons.InsertRange(moons.IndexOf(m) + 1, orbitsHere);
-                        (__state = __state ?? new List<ObjectInfo>()).AddRange(orbitsHere);
-                    }
-                }
-                if (tail.Count > 0)
-                {
-                    moons.AddRange(tail);
-                    (__state = __state ?? new List<ObjectInfo>()).AddRange(tail);
-                }
+                var order = BarOrder(moons);
+                if (order.SequenceEqual(moons)) return;
+                __state = new List<ObjectInfo>(moons);
+                moons.Clear();
+                moons.AddRange(order);
             }
-            catch (Exception e)
-            {
-                Log.LogWarning("Nested listing skipped: " + e.Message);
-                if (__state != null && __0 != null && __0.mounsObjectInfo != null)
-                    foreach (var g in __state) __0.mounsObjectInfo.Remove(g);
-                __state = null;
-            }
+            catch (Exception e) { Log.LogWarning("Bar order skipped: " + e.Message); }
         }
 
-        static void BodyPost(ObjectInfo __0, List<ObjectInfo> __state)
+        static List<ObjectInfo> BarOrder(List<ObjectInfo> moons)
+        {
+            // Stations move only when the body has an orbit entry to stand next to.
+            int orbit = moons.FindIndex(IsPlainOrbit);
+            var stations = orbit < 0 ? new List<ObjectInfo>() : moons.Where(IsStation).ToList();
+            var order = new List<ObjectInfo>();
+            for (int i = 0; i < moons.Count; i++)
+            {
+                var m = moons[i];
+                if (!stations.Contains(m)) order.Add(m);
+                if (i == orbit) order.AddRange(stations);
+                if (m == null || m.mounsObjectInfo == null) continue;
+                if (WantsOrbit(m)) order.AddRange(m.mounsObjectInfo.Where(g => IsPlainOrbit(g) && !moons.Contains(g)));
+                order.AddRange(m.mounsObjectInfo.Where(g => Captured(g) && !Gone(g) && !moons.Contains(g)));
+            }
+            return order;
+        }
+
+        static bool IsStation(ObjectInfo o) { return o != null && o.objectTypes == EObjectTypes.Orbit && !IsPlainOrbit(o); }
+
+        // A finalizer, so the list is put back even when drawing fails.
+        static void BodyFin(ObjectInfo __0, List<ObjectInfo> __state)
         {
             if (__state == null || __0 == null || __0.mounsObjectInfo == null) return;
-            foreach (var g in __state) __0.mounsObjectInfo.Remove(g);
+            __0.mounsObjectInfo.Clear();
+            __0.mounsObjectInfo.AddRange(__state);
         }
 
         static readonly MethodInfo mRedraw = AccessTools.Method(typeof(MajorObjectsDynamic), "InstanceOnCreateDynamicObjectInfo");
