@@ -251,7 +251,7 @@ namespace NoQueuePopup
 
         static string Fmt(ResourcePrice p) { try { return p.ToStringTranslation("  ", ResFormat, true); } catch { return ""; } }
 
-        // "Needs for 3: ..." / "Missing here: ..." / "On MERCURY: ..." (the surface below an orbit, or the planet's low orbit).
+        // "Needs for 3: ..." / "Missing here: ..." / "On MERCURY: ..." (the surface below an orbit or captured moon, the low orbit, the stations).
         static string NeedsText(ObjectInfoData d, MyIDScriptableObjectProductionItemCountToBuild item, ResourcePrice unit, Dictionary<ResourceDefinition, double> stock)
         {
             int n = Math.Max(1, item.countToBuild);
@@ -273,8 +273,8 @@ namespace NoQueuePopup
                 var others = new List<Game.Info.ObjectInfo>();
                 if (oi != null)
                 {
-                    if ((int)oi.objectTypes == 4) others.Add(oi.parentObjectInfo);
-                    else if (StationDelivery.Enabled) others = StationDelivery.Sources(oi);
+                    if ((int)oi.objectTypes == 4 || oi.AsteroidFromPush) others.Add(oi.parentObjectInfo);
+                    if (StationDelivery.Enabled) others.AddRange(StationDelivery.Sources(oi));
                     if (others.Count == 0 && oi.LowOrbitCustom != null) others.Add(oi.LowOrbitCustom.GetObjectInfo());
                 }
                 for (int i = 0; i < others.Count; i++)

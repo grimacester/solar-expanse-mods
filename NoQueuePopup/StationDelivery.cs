@@ -8,6 +8,11 @@
 // Here: the low orbit alone still comes first and is left to the game. Otherwise the fewest sources (low orbit, stations)
 // that together hold everything missing are used, one container mission per source, planned one after the other because
 // the game hands out the same free container until its mission exists.
+// 1.7.0: the same for a moon captured into orbit, and for a station or low orbit. The game sees such a place as part of the
+// planet's low orbit (dragging goods between them is free and instant), but shift-click there only offers a launch from the
+// planet's surface (CheckMissionOnOrbit), so it says no launch vehicle can carry enough. That launch still comes first when it
+// is possible. Otherwise the low orbit and the stations around the same planet are used. The planner turns a container from
+// one of them down because it has no launch vehicle (PMMissionParameter.CheckLV), so that one answer is corrected.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -45,6 +50,7 @@ namespace NoQueuePopup
         static Trip current;
         static float startedAt;
         static int warnings;
+        static bool sideways; // the planner accepts a container between two places in one low orbit
 
         public static bool Enabled { get { return enabled != null && enabled.Value; } }
 
@@ -64,8 +70,14 @@ namespace NoQueuePopup
                 }
                 catch (Exception e) { Log.LogError("Delivery from stations failed to hook " + t.Name + ": " + e); }
             }
-            string line = "Delivery from stations: " + ok + "/4 hooks; enabled " + enabled.Value;
-            if (ok == 4) Log.LogInfo(line); else Log.LogWarning(line + " (game updated?)");
+            try
+            {
+                var lv = AccessTools.Method(typeof(PMMissionParameter), "CheckLV");
+                if (lv != null) { h.Patch(lv, postfix: new HarmonyMethod(typeof(StationDelivery), "CheckLvPost")); ok++; sideways = true; }
+            }
+            catch (Exception e) { Log.LogError("Delivery to captured moons failed to hook: " + e); }
+            string line = "Delivery from stations: " + ok + "/5 hooks; enabled " + enabled.Value;
+            if (ok == 5) Log.LogInfo(line); else Log.LogWarning(line + " (game updated?)");
         }
 
         static void Warn(string s) { if (warnings++ < 30) Log.LogWarning(s); }
@@ -110,20 +122,56 @@ namespace NoQueuePopup
             return m != null && !m.cancel && !m.complete;
         }
 
-        // Low orbit first, then the stations around this body. Empty for orbits, stations and bodies without a low orbit.
-        public static List<ObjectInfo> Sources(ObjectInfo body)
+        // The body below when this place is part of its low orbit: a captured moon, a station or the low orbit itself. Else null.
+        public static ObjectInfo Below(ObjectInfo o)
+        {
+            if (o == null || o.parentObjectInfo == null || o.parentObjectInfo.LowOrbitCustom == null) return null;
+            if (o.AsteroidFromPush) return o.IsUseInSpaceElevator || o.IsInGameDestroy ? null : o.parentObjectInfo;
+            if (o.objectTypes != EObjectTypes.Orbit) return null;
+            return o.SpaceStationConstructionFacility || o == o.parentObjectInfo.LowOrbitCustom.GetObjectInfo() ? o.parentObjectInfo : null;
+        }
+
+        // Low orbit first, then the stations: those around this body, or those sharing the low orbit this place is in.
+        // Empty for bodies without a low orbit.
+        public static List<ObjectInfo> Sources(ObjectInfo place)
         {
             var list = new List<ObjectInfo>();
-            if (body == null || body.objectTypes == EObjectTypes.Orbit || body.AsteroidFromPush || body.LowOrbitCustom == null) return list;
+            if (place == null) return list;
+            var body = place;
+            if (place.objectTypes == EObjectTypes.Orbit || place.AsteroidFromPush) body = sideways ? Below(place) : null;
+            if (body == null || body.LowOrbitCustom == null) return list;
             var low = body.LowOrbitCustom.GetObjectInfo();
             if (low == null) return list;
-            list.Add(low);
+            if (low != place) list.Add(low);
             var kids = body.ChildrensObjectInfo;
             if (kids != null)
                 foreach (var k in kids)
-                    if (k != null && k != low && k.objectTypes == EObjectTypes.Orbit && k.SpaceStationConstructionFacility
+                    if (k != null && k != low && k != place && k.objectTypes == EObjectTypes.Orbit && k.SpaceStationConstructionFacility
                         && k.parentObjectInfo == body && !list.Contains(k)) list.Add(k);
             return list;
+        }
+
+        static bool IsLowOrbit(ObjectInfo o)
+        {
+            var p = o.parentObjectInfo;
+            return p != null && p.LowOrbitCustom != null && p.LowOrbitCustom.GetObjectInfo() == o;
+        }
+
+        // The game asks for a launch vehicle for any container that does not go straight down. Between two places in one low
+        // orbit there is nothing to launch from. Also asked for missions read from a save.
+        static void CheckLvPost(PMMissionParameter __instance, ref bool __result)
+        {
+            if (__result || !Enabled) return;
+            try
+            {
+                var p = __instance;
+                if (p.LV != null || p.SC == null || p.ForCyclicalMission || p.Start == null || p.Target == null || p.Start == p.Target) return;
+                if (p.FlyCompany != Player() || !p.SC.GetTypeSpaceCraft().LowOrbitContainer) return;
+                if (p.Start.objectTypes != EObjectTypes.Orbit) return;
+                var below = Below(p.Start);
+                if (below != null && below == Below(p.Target)) __result = true;
+            }
+            catch (Exception e) { Warn("Delivery within an orbit: check failed: " + e.Message); }
         }
 
         static double Capacity()
@@ -190,7 +238,7 @@ namespace NoQueuePopup
                 if (from.Count >= MaxSources) break;
             }
             if (from.Count == 0) return null;
-            int best = Pick(defs.Select(d => need[d]).ToArray(), have, from[0] == body.LowOrbitCustom.GetObjectInfo());
+            int best = Pick(defs.Select(d => need[d]).ToArray(), have, IsLowOrbit(from[0]));
             if (best == 0) return null;
 
             double cap = Capacity();
@@ -227,12 +275,12 @@ namespace NoQueuePopup
         // One container from the low orbit is what the game does by itself.
         static bool GameHandles(List<Trip> trips, ObjectInfo body)
         {
-            return trips.Count == 1 && trips[0].From == body.LowOrbitCustom.GetObjectInfo() && IsPlanetOrMoon(body);
+            return trips.Count == 1 && IsPlanetOrMoon(body) && IsLowOrbit(trips[0].From);
         }
 
         static bool IsPlanetOrMoon(ObjectInfo o) { return o.objectTypes == EObjectTypes.Planet || o.objectTypes == EObjectTypes.Moons; }
 
-        static void EnablePost(object __instance, ref bool showStringFlyToOrbit, ref bool noResources, ref bool orbitToPlanetCase,
+        static void EnablePost(object __instance, ref string howMuchFuelNeedLVString, ref bool showStringFlyToOrbit, ref bool noResources, ref bool orbitToPlanetCase,
             ref string whereToMakeMission, ref ObjectInfo whereToMakeMissionOI, ref ResourcePrice howMuchResourcesTakeToOrbitRP, ref bool __result)
         {
             if (!Enabled) return;
@@ -248,11 +296,14 @@ namespace NoQueuePopup
                     __result = false;
                     return;
                 }
+                bool inOrbit = Below(body) != null;
+                if (inOrbit && __result) return; // the game can launch it from the surface
                 var trips = Plan(item, body, howMuchResourcesTakeToOrbitRP);
                 if (trips == null || GameHandles(trips, body)) return;
                 var names = trips.Select(t => t.From).Distinct().Select(o => o.ObjectNameHighLight);
                 whereToMakeMission = string.Join(" + ", names) + (trips.Count > 1 ? " (" + trips.Count + " missions)" : "");
-                whereToMakeMissionOI = body.LowOrbitCustom.GetObjectInfo();
+                if (inOrbit) howMuchFuelNeedLVString = ""; // was the surface launch's fuel; whereToMakeMissionOI is already this place
+                else whereToMakeMissionOI = body.LowOrbitCustom.GetObjectInfo();
                 orbitToPlanetCase = true;
                 showStringFlyToOrbit = true;
                 noResources = false;
@@ -272,11 +323,12 @@ namespace NoQueuePopup
                 if (body == null || Sources(body).Count == 0) return true;
                 if (UnderWay(item)) return false;
                 var trips = Plan(item, body, __1);
+                if (trips == null && Below(body) != null) return false; // the game would send it to the planet
                 if (trips == null || GameHandles(trips, body)) return true;
                 foreach (var t in trips) waiting.Enqueue(t);
                 return false;
             }
-            catch (Exception e) { Warn("Delivery from stations failed: " + e.Message); return true; }
+            catch (Exception e) { Warn("Delivery from stations failed: " + e.Message); return Below(DataOf(Item(__instance))?.ObjectInfo) == null; }
         }
 
         // Called every frame by the plugin: plans the waiting missions one at a time.
