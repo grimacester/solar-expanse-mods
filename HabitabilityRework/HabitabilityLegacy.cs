@@ -44,6 +44,22 @@ namespace HabitabilityRework
             return shieldDesc;
         }
 
+        // The Mars magnetosphere contract asks for a few settlement shields instead of a planet-wide generator network, so it
+        // pays 10 million instead of 800 million. Its other rewards (two follow-up contracts and a later start date) stay the game's own.
+        const string ShieldContract = "contract_mars_terraform_magnet";
+        const int ShieldPayout = 10000000;
+        static void FixShieldPayout(object contract)
+        {
+            var def = contract as ContractDefinition;
+            if (def == null || def.ID != ShieldContract || def.Rewards == null) return;
+            foreach (var r in def.Rewards)
+                if (r != null && r.rewardType == EReward.Money && r.amount > ShieldPayout)
+                {
+                    Plugin.Log.LogInfo("habitability: the Mars shield contract pays " + ShieldPayout / 1000000 + " million (was " + r.amount / 1000000 + ")");
+                    r.amount = ShieldPayout;
+                }
+        }
+
         // Contract objectives that name an old generator now name the settlement shield (UI text and the build check follow).
         static void FixContracts()
         {
@@ -60,6 +76,7 @@ namespace HabitabilityRework
                 foreach (var c in list)
                 {
                     if (c == null) continue;
+                    FixShieldPayout(c);
                     foreach (var field in new[] { "objectives", "helpObjectives" })
                     {
                         var objs = Traverse.Create(c).Field(field).GetValue() as IEnumerable;

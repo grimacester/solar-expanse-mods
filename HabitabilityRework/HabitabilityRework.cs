@@ -4,6 +4,7 @@
 // radiation dose, the gear needed outdoors, confinement, explosive air, volcanism), scored per kind of housing, and it
 // drives supply use and population growth. Ships with the Teddit data (teddit.json + yaml in the same folder) that adds
 // magnetic shields, lava-tube and floating cities, gravity countermeasures and water recycling.
+// 2.8.3: the Mars shield contract pays 10 million and gives each reward once; no more error when it is finished (HabitabilityLegacy.cs).
 // 2.8.0: floating cities are drawn in the clouds of the worlds that have them (CityView.cs).
 // 2.7.1: crew compartments no longer take module slots at stations (they still house people).
 // 2.7.0: gentle days lift a world above 100; above 100 work there is faster (GentleDays.cs).
@@ -39,7 +40,7 @@ using UnityEngine;
 
 namespace HabitabilityRework
 {
-    [BepInPlugin("com.grimacester.solarexpanse.habitabilityrework", "Habitability Rework", "2.8.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.habitabilityrework", "Habitability Rework", "2.8.3")]
     [BepInDependency("com.grimacester.solarexpanse.realisticclimate", BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
