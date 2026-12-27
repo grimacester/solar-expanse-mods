@@ -1,10 +1,11 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Camera Changes 1.0.0 - BepInEx 5 plugin for Solar Expanse.
+// Camera Changes 1.1.0 - BepInEx 5 plugin for Solar Expanse.
 // Problem: zoomed in on a moon while paused, the camera jumps out to the planet as soon as time runs.
 // Cause: above a time speed of 1000 (the slowest play speed is 5000) the game swaps the camera target from a moon to the body
 // it circles, because at high speed the planet would whirl through the view.
 // What this mod does:
-// - The camera stays on the moon, with your zoom, at every speed. The same for any natural or captured body that circles another.
+// - The camera stays on the moon, with your zoom, up to a speed you choose (StayUpToSpeed, default 1 = the normal play button).
+//   At faster speeds it moves out to the planet, as in the base game. The same for any natural or captured body that circles another.
 //   Space stations and parked ships keep the game's behaviour: they circle several times a second and can't be followed smoothly.
 // - When the planet would sweep past more than 1.5 times a second, it and its other moons are not drawn while you are close to
 //   your moon. They are back as soon as you slow down, pause, zoom out or pick something else. Drawing only.
@@ -25,13 +26,13 @@ using UnityEngine;
 
 namespace CameraChanges
 {
-    [BepInPlugin("com.grimacester.solarexpanse.camerachanges", "Camera Changes", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.camerachanges", "Camera Changes", "1.1.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.camerachanges";
         static ManualLogSource Log;
         static ConfigEntry<bool> Enabled, ZoomOutToPlanet;
-        static ConfigEntry<float> HideAbove, Closest;
+        static ConfigEntry<float> HideAbove, Closest, StayUpTo;
         static bool started;
         static int warned, said, zoomSaid;
 
@@ -63,6 +64,7 @@ namespace CameraChanges
             started = true;
             Log = Logger;
             Enabled = Config.Bind("General", "Enabled", true, "The camera stays on the moon you are looking at when time runs.");
+            StayUpTo = Config.Bind("General", "StayUpToSpeed", 1f, new ConfigDescription("Fastest speed at which the camera stays on the moon, counted in the game's normal speed: 0.2, 1, 2, 4 or 8. At faster speeds it moves out to the planet, as in the base game. 8 = always stay.", new AcceptableValueRange<float>(0.2f, 8f)));
             Closest = Config.Bind("Zoom", "ClosestZoom", 1.3f, new ConfigDescription("How close you can zoom in on a planet, moon or asteroid, in its radii from the center (1 = the surface). The game itself allows 3. Applies the next time you pick a body.", new AcceptableValueRange<float>(1.05f, 3f)));
             HideAbove = Config.Bind("Comfort", "HidePlanetAboveLapsPerSecond", 1.5f, "Close to a moon, the planet it circles is not drawn while it would sweep past more often than this per second (it would flicker). 0 = always draw it.");
             ZoomOutToPlanet = Config.Bind("Comfort", "ZoomOutToPlanet", true, "While time runs, zooming far out from a moon centers the view on its planet. Zooming in again returns to the moon.");
@@ -117,6 +119,14 @@ namespace CameraChanges
 
         static void Warn(string where, Exception e) { if (warned++ < 3) Log.LogWarning(where + " skipped: " + e.Message); }
 
+        // The game switches at or above its limit. Halfway between speeds would do; a little above the chosen speed is enough.
+        static float StayLimit()
+        {
+            if (StayUpTo.Value >= 8f) return float.PositiveInfinity;
+            var e = MonoBehaviourSingleton<GameManager>.Instance.Economic;
+            return e.baseTimeScale * e.multiTime3 * StayUpTo.Value * 1.01f;      // multiTime3 belongs to the normal play button
+        }
+
         // The game compares the time speed with this limit to choose between the moon and its planet.
         static void BeforeSwitch(MyCameraController __instance)
         {
@@ -125,7 +135,7 @@ namespace CameraChanges
                 if (gameLimit < 0f) gameLimit = limit(__instance);
                 var o = targetInfo(__instance);
                 bool stay = Enabled.Value && !proxyBool(__instance) && o != null && o.objectTypes != EObjectTypes.Orbit;
-                limit(__instance) = stay ? float.PositiveInfinity : gameLimit;
+                limit(__instance) = stay ? Mathf.Max(gameLimit, StayLimit()) : gameLimit;
             }
             catch (Exception e) { Warn("Lock", e); }
         }
