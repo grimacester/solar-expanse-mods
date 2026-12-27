@@ -43,7 +43,7 @@ Shader "Grimacester/FloatingCitySolid"
 			CGPROGRAM
 			#pragma vertex vert
 			#pragma fragment frag
-			float4 frag (v2f i) : SV_Target { clip(ClearOfClouds(i.wp) - 0.02); return 0; }
+			float4 frag (v2f i) : SV_Target { clip(OverClouds(i.wp) - 0.02); return 0; }
 			ENDCG
 		}
 		Pass
@@ -54,8 +54,8 @@ Shader "Grimacester/FloatingCitySolid"
 			#pragma fragment frag
 			float4 frag (v2f i) : SV_Target
 			{
+				clip(OverClouds(i.wp) - 0.02);
 				float clear = ClearOfClouds(i.wp);
-				clip(clear - 0.02);
 				float3 n = normalize(i.n), t = i.t.xyz;
 				if (dot(t, t) > 0.01)
 				{

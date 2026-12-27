@@ -4,6 +4,8 @@
 //   * Size: a share of the world's drawn width, far bigger than life, or nobody would ever see them.
 //   * Place: at the cloud tops, most of the bubble below them. The group turns with the world and drifts slowly along its equator.
 //     Linked cities share a landing pad (a honeycomb ring; every second one is turned around).
+//   * Drawn outside the game's solar system tree, close to the map's middle: a position far from the Sun has no digits left for
+//     something this small (on Titan every part of a city jumped by 3% of its width). The tree only keeps invisible anchors.
 //   * Glass, windows and trail follow the light on the spot; lamps blink in real time at any game speed, also while paused.
 //   * Double-click a city to fly to it; click anything else, pan or zoom far out to leave.
 // Display only: nothing here touches the game's numbers or the save. Works for any world, none is named.
@@ -45,12 +47,13 @@ namespace HabitabilityRework
         static readonly int PPlanet = Shader.PropertyToID("_FCPlanet"), PLight = Shader.PropertyToID("_FCLight"), PClock = Shader.PropertyToID("_FCClock"), PRoot = Shader.PropertyToID("_FCRoot"), PAhead = Shader.PropertyToID("_FCAhead"),
             PCities = Shader.PropertyToID("_Cities"), PCount = Shader.PropertyToID("_CityCount"), PSun = Shader.PropertyToID("SystemCenterPosition");
 
-        class City { public Transform t; public GameObject[] near, far; public bool isFar; }
+        class City { public Transform t, anchor; public GameObject[] near, far; public bool isFar; }
 
         class Group
         {
             public ObjectInfo o;
-            public GameObject root;
+            public GameObject root, hold;             // the cities; and their anchors in the game's own tree, for the camera to hold on to
+            public Vector3 mid, ahead;
             public PlanetsScripts.RotateObject spin;
             public Vector3 axis, e1, e2;              // spin axis and two directions on the equator, all in the world's own frame
             public float lat, lon, radius, width, flow, air;
@@ -87,6 +90,7 @@ namespace HabitabilityRework
                 model = Bundle("floating_city.bundle").OfType<GameObject>().FirstOrDefault(g => g.name == "FloatingCity");
                 var pad = model != null ? model.GetComponentsInChildren<MeshRenderer>(true).FirstOrDefault(r => r.name == "City_Pad_0") : null;
                 if (pad != null) { var c = model.transform.InverseTransformPoint(Middle(pad)); front = Mathf.Atan2(c.x, c.z) * Mathf.Rad2Deg; }
+                Camera.onPreCull += BeforeDraw;
                 ready = model != null && new[] { solid, glass, trail, lamp }.All(x => x != null && x.isSupported);
                 if (!ready)
                 {
@@ -145,7 +149,7 @@ namespace HabitabilityRework
                 List<int> gone = null;
                 foreach (var kv in groups)
                 {
-                    if (kv.Value.o == null || kv.Value.root == null) { (gone ?? (gone = new List<int>())).Add(kv.Key); continue; }
+                    if (kv.Value.o == null || kv.Value.root == null || kv.Value.hold == null) { (gone ?? (gone = new List<int>())).Add(kv.Key); continue; }
                     try { Move(kv.Value); }
                     catch (Exception e) { Warn("moving a group", e); }
                 }
@@ -165,6 +169,7 @@ namespace HabitabilityRework
         {
             if (visit != null && g.cities.Any(c => c.t == visit)) Leave(g.o);
             if (g.root != null) UnityEngine.Object.Destroy(g.root);
+            if (g.hold != null) UnityEngine.Object.Destroy(g.hold);
             foreach (var m in g.mats) UnityEngine.Object.Destroy(m);
             foreach (var m in g.meshes) UnityEngine.Object.Destroy(m);
             g.mats.Clear(); g.meshes.Clear(); g.cities.Clear(); g.root = null;
@@ -196,7 +201,7 @@ namespace HabitabilityRework
             float r = want > 0 ? Radius(o) : 0;
             if (want == 0 || r <= 0) { if (g != null) { Drop(g); groups.Remove(key); } return; }
             float width = 2 * r * Size.Value;
-            if (g == null || g.root == null || g.count != want || Mathf.Abs(g.radius - r) > r * 0.01f || Mathf.Abs(g.width - width) > width * 0.01f)
+            if (g == null || g.root == null || g.hold == null || g.count != want || Mathf.Abs(g.radius - r) > r * 0.01f || Mathf.Abs(g.width - width) > width * 0.01f)
             {
                 float lon = g != null ? g.lon : float.NaN, flow = g != null ? g.flow : 0;
                 if (g != null) Drop(g);
@@ -244,13 +249,8 @@ namespace HabitabilityRework
                 g.flow = Mathf.Repeat(g.flow + step * Mathf.Deg2Rad * Mathf.Cos(g.lat * Mathf.Deg2Rad) * g.radius / g.width, 4000f);
             }
 
-            var q = Frame(g);
-            Vector3 mid = view.transform.position, up = (q * Up(g, g.lon)).normalized, ahead = Vector3.Cross(q * g.axis, up).normalized;
-            // Up() turns from e1 to e2, and e2 = axis x e1, so axis x up is the way it goes
+            Place(g, view.transform.position);
             var root = g.root.transform;
-            root.SetPositionAndRotation(mid + up * g.radius, Quaternion.LookRotation(ahead, up));
-            float ps = root.parent != null ? root.parent.lossyScale.x : 1f;
-            if (ps > 0) root.localScale = Vector3.one / ps;
 
             float dist = Vector3.Distance(cam.transform.position, root.position);
             float pix = g.width * cam.pixelHeight / (2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * Mathf.Max(dist, 0.001f));
@@ -269,10 +269,46 @@ namespace HabitabilityRework
 
             if (sun == null) FindSun();
             float lampLight = sun != null ? sun.intensity : 0.8f;
-            var planet = new Vector4(mid.x, mid.y, mid.z, g.radius);
             var light = new Vector4(lampLight, RenderSettings.ambientLight.grayscale, g.width, g.air);
             var clock = new Vector4(Mathf.Repeat(Time.unscaledTime, 3600f), g.flow, g.flow * 0.25f, 0);
-            foreach (var m in g.mats) { m.SetVector(PRoot, root.position); m.SetVector(PAhead, ahead); m.SetVector(PPlanet, planet); m.SetVector(PLight, light); m.SetVector(PClock, clock); }
+            foreach (var m in g.mats) { m.SetVector(PLight, light); m.SetVector(PClock, clock); }
+        }
+
+        // Everything is measured from where the world itself is drawn, so world, clouds and city can't move against each other.
+        static void Place(Group g, Vector3 mid)
+        {
+            var q = Frame(g);
+            Vector3 up = (q * Up(g, g.lon)).normalized;
+            // Up() turns from e1 to e2, and e2 = axis x e1, so axis x up is the way it goes
+            g.mid = mid; g.ahead = Vector3.Cross(q * g.axis, up).normalized;
+            Vector3 at = mid + up * g.radius; var turn = Quaternion.LookRotation(g.ahead, up);
+            g.root.transform.SetPositionAndRotation(at, turn);
+            g.hold.transform.SetPositionAndRotation(at, turn);
+            float ps = g.hold.transform.parent != null ? g.hold.transform.parent.lossyScale.x : 1f;
+            if (ps > 0) g.hold.transform.localScale = Vector3.one / ps;
+            var planet = new Vector4(mid.x, mid.y, mid.z, g.radius);
+            foreach (var m in g.mats) { m.SetVector(PRoot, at); m.SetVector(PAhead, g.ahead); m.SetVector(PPlanet, planet); }
+        }
+
+        // The game moves its whole solar system to keep the camera's target in the middle; if it did so after our turn, follow.
+        static void BeforeDraw(Camera cam)
+        {
+            if (groups.Count == 0 || MonoBehaviourSingleton<MyCameraController>.InstanceIsNull) return;
+            var cc = MonoBehaviourSingleton<MyCameraController>.Instance;
+            if (cam != cc.MyCamera) return;
+            try
+            {
+                bool moved = false;
+                foreach (var g in groups.Values)
+                {
+                    if (g.o == null || g.root == null || g.hold == null || !g.root.activeSelf) continue;
+                    var view = g.o.viewRener != null ? g.o.viewRener : g.o.viewLOD1;
+                    if (view == null || view.transform.position.Equals(g.mid)) continue;
+                    Place(g, view.transform.position); moved = true;
+                }
+                if (moved && visit != null) AfterCamera(cc);
+            }
+            catch (Exception e) { Warn("before drawing", e); }
         }
 
         static bool Drawn(Renderer r) { return r != null && r.enabled && !r.forceRenderingOff && r.gameObject.activeInHierarchy; }
@@ -305,7 +341,8 @@ namespace HabitabilityRework
 
             g.root = new GameObject("FloatingCities");
             var parent = g.spin != null && g.spin.transform.parent != null ? g.spin.transform.parent : o.transform;
-            g.root.transform.SetParent(parent, false);
+            g.hold = new GameObject("FloatingCityAnchors");
+            g.hold.transform.SetParent(parent, false);
             int layer = view.gameObject.layer;
 
             var shared = new Dictionary<string, Material>();
@@ -323,9 +360,13 @@ namespace HabitabilityRework
                 go.transform.localPosition = cu * (radius - CloudLine * scale) - Vector3.up * radius;
                 go.transform.localRotation = Quaternion.FromToRotation(Vector3.up, cu) * Quaternion.AngleAxis(spots[i].yaw - front, Vector3.up);
                 go.transform.localScale = Vector3.one * scale;
-                var limit = go.AddComponent<MaxZoomLimit>();
+                var anchor = new GameObject("FloatingCityAnchor " + (i + 1)).transform;
+                anchor.SetParent(g.hold.transform, false);
+                anchor.localPosition = go.transform.localPosition; anchor.localRotation = go.transform.localRotation;
+                var limit = anchor.gameObject.AddComponent<MaxZoomLimit>();
                 limit.MaxCamDistance = -1.25f * width / 1000f;      // how close the camera may come, in the camera's thousands
                 Dress(g, go, spots[i], i, shared, layer);
+                g.cities[i].anchor = anchor;
             }
 
             // the trail
@@ -544,7 +585,7 @@ namespace HabitabilityRework
             if (visit != null)
             {
                 var g = GroupOf(visit);
-                if (g == null || cc.Target != visit) visit = null;        // the game moved on to something else
+                if (g == null || cc.Target != Anchor(visit)) visit = null;        // the game moved on to something else
                 else if (Mathf.Abs(cc.FinalZoom) > g.radius * 2.5f) Leave(g.o);
             }
             if (wanted != null && !Input.GetMouseButton(0) && --wait <= 0)   // after the game has handled the same click
@@ -563,6 +604,12 @@ namespace HabitabilityRework
         static float Way(MyCameraController cc) { return Vector3.Dot(cc.MyCamera.transform.up, cc.transform.up) < 0 ? -1f : 1f; }
 
         static Group GroupOf(Transform city) { return groups.Values.FirstOrDefault(g => g.cities.Any(c => c.t == city)); }
+
+        static Transform Anchor(Transform city)
+        {
+            foreach (var g in groups.Values) foreach (var c in g.cities) if (c.t == city) return c.anchor;
+            return null;
+        }
 
         static Transform At(Camera cam, Vector3 mouse)
         {
@@ -590,7 +637,7 @@ namespace HabitabilityRework
         {
             var g = city != null ? GroupOf(city) : null;
             if (g == null) return false;
-            cc.ChangeTarget(city, false);
+            cc.ChangeTarget(Anchor(city), false);
             visit = city;
             cc.FinalZoom = -4.5f * g.width;
             float way = Way(cc);
@@ -611,7 +658,7 @@ namespace HabitabilityRework
             if (visit == null) return;
             try
             {
-                if (__instance.Target != visit) return;
+                if (__instance.Target != Anchor(visit)) return;
                 var a = cameraAngles(__instance);
                 Vector3 up = visit.parent != null ? visit.parent.up : visit.up, ahead = visit.parent != null ? visit.parent.forward : visit.forward;
                 float way = Way(__instance);

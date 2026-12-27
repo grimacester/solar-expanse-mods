@@ -38,16 +38,42 @@ float Fbm (float2 p, int n)
 	return s / sum;
 }
 
-// 0 inside the clouds, 1 clear of them, with a soft ragged edge. What is behind shows through: the planet itself, so the
-// haze always has the planet's own colour. The waves belong to the group (_FCRoot, _FCAhead) and only roll slowly: fixed to the
-// planet, they swept across a travelling city and hid and showed its storage petals. Those lie 0.038 city widths up, always clear.
+// Wisps of cloud lying over the cloud tops around the group, 0 to 1. at = city widths to the right of its middle and ahead.
+// They belong to the group and only roll slowly: fixed to the planet, they would sweep across a travelling city.
+float Mist (float2 at)
+{
+	float2 q = at * 3.1 + float2(0.35 * _FCClock.z, _FCClock.z);
+	q += 0.9 * float2(Noise(q * 0.9 + 5.2), Noise(q * 0.9 + float2(1.3, 8.1)));
+	return smoothstep(0.30, 0.72, Fbm(q, 3));
+}
+
+// Height over the cloud tops, in city widths.
+float Height (float3 wp) { return (length(wp - _FCPlanet.xyz) - _FCPlanet.w) / max(_FCLight.z, 1e-5); }
+
+// 0 inside the clouds, 1 clear of them: a soft edge just under the storage petals (those lie 0.038 city widths up).
+// What is behind shows through: the planet itself, so the haze always has the planet's own colour.
+float OverClouds (float3 wp) { return smoothstep(0, 0.040, Height(wp) + 0.012 * _FCLight.w); }
+
+// The same, seen through the mist that lies around the city: thin billows up to a sixth of a city width high. Counts how much of
+// it is between the eye and the spot, so the petals and the foot of the city stand in cloud but never vanish.
 float ClearOfClouds (float3 wp)
 {
-	float w = max(_FCLight.z, 1e-5);
-	float h = (length(wp - _FCPlanet.xyz) - _FCPlanet.w) / w;
-	float3 up = normalize(_FCRoot.xyz - _FCPlanet.xyz), d = (wp - _FCRoot.xyz) / w * 5;
-	float3 q = float3(dot(d, cross(up, _FCAhead.xyz)), dot(d, _FCAhead.xyz), dot(d, up));
-	float n = Noise(q.xy + q.z * 0.7 + _FCClock.z) * 0.6 + Noise(q.yz * 2.1 - q.x + _FCClock.z * 1.7) * 0.4;
-	return smoothstep(0, 0.030, h - (n * 0.034 - 0.027) * _FCLight.w);
+	const float top = 0.17;
+	float w = max(_FCLight.z, 1e-5), h = Height(wp), edge = OverClouds(wp);
+	if (h > top || edge <= 0) return edge;
+	float3 up = normalize(_FCRoot.xyz - _FCPlanet.xyz), right = cross(up, _FCAhead.xyz), d = (wp - _FCRoot.xyz) / w, eye = (_WorldSpaceCameraPos - wp) / w;
+	float dist = length(eye); eye /= max(dist, 1e-5);
+	float rise = max(dot(eye, normalize(wp - _FCPlanet.xyz)), 0.16);
+	float way = min((top - max(h, 0)) / rise, dist), sum = 0;
+	for (int k = 0; k < 4; k++)
+	{
+		float s = way * (k + 0.5) / 4; float3 q = d + eye * s;
+		float m = Mist(float2(dot(q, right), dot(q, _FCAhead.xyz)));
+		sum += (0.25 + 0.75 * m) * (1 - smoothstep(0.02 + 0.07 * m, 0.05 + (top - 0.05) * m, h + rise * s));
+	}
+	float veil = 0.80 * (1 - exp(-sum / 4 * way * 13 * (0.45 + 0.55 * _FCLight.w)));
+	// against the sky there is no planet to show through
+	float miss = (length(cross(wp - _FCPlanet.xyz, eye)) - _FCPlanet.w) / w;
+	return edge * (1 - veil * (1 - smoothstep(-0.10, 0.02, miss)));
 }
 #endif
