@@ -37,6 +37,8 @@
 // (ObjectInfoData.CreatedCargoToTakeNormal) the start's stock reads ReserveTonnes lower, so the game's own rules do the
 // rest: Fly with what is available takes stock minus the reserve; Wait for cargo waits until the load plus the reserve
 // is there. Propellant and life-support supplies are not held back (the near-zero legs' 1 t minimum is propellant).
+// 1.7.2: a launcher that Airless Launcher Fix has switched off because of the air counts as gone here: once there is another
+// working launcher on that body (magnetic rails), the route moves to it.
 // 1.7.1: the switch below is written to the save too. The game saves its own copy of each route, made when the route was planned,
 // so every load brought the old launcher back and the switch and its notification came again.
 // 1.7.0: a surface-to-orbit route whose launch building is gone (rails demolished after an elevator was built) waited forever
@@ -66,7 +68,7 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace CyclicFastestFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.7.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.7.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -125,7 +127,7 @@ namespace CyclicFastestFix
             ReserveTonnes = Config.Bind("CargoReserve", "ReserveTonnes", 10.0, "Tonnes of each cargo resource a cyclic route always leaves at its pickup body, so local industry using it keeps running (0 = off). Propellant and life-support supplies are not held back.");
             SwitchLauncher = Config.Bind("LostLauncher", "SwitchLauncher", true, "When the launch building a surface-to-orbit route uses no longer exists on that body, switch the route to the best launcher that is there, and say so in a notification. Off = the route waits forever, as in the base game.");
             new Harmony("com.grimacester.solarexpanse.cyclicfastestfix").PatchAll();
-            Log.LogInfo("Cyclic Fastest Fix 1.7.1 active (lost launcher switch " + (SwitchLauncher.Value ? "on" : "off") + ", cargo reserve " + ReserveTonnes.Value.ToString("0.#") + " t, no-transfer rescue, near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
+            Log.LogInfo("Cyclic Fastest Fix 1.7.2 active (lost launcher switch " + (SwitchLauncher.Value ? "on" : "off") + ", cargo reserve " + ReserveTonnes.Value.ToString("0.#") + " t, no-transfer rescue, near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
         }
     }
 
@@ -832,6 +834,21 @@ namespace CyclicFastestFix
             return data != null && (int)data.bonus == 19 && !string.IsNullOrEmpty(data.fakeLVId) ? data.fakeLVId : null;   // 19: what GetListLaunchFacility asks for
         }
 
+        static bool airLooked;
+        static Func<Facility, bool> airStopped;
+        // Airless Launcher Fix, when it is installed.
+        static bool StoppedByAir(Facility f)
+        {
+            if (!airLooked)
+            {
+                airLooked = true;
+                var t = AccessTools.TypeByName("AirlessLauncherFix.Plugin");
+                var m = t == null ? null : AccessTools.Method(t, "Stopped", new[] { typeof(Facility) });
+                if (m != null) airStopped = (Func<Facility, bool>)Delegate.CreateDelegate(typeof(Func<Facility, bool>), m);
+            }
+            return airStopped != null && airStopped(f);
+        }
+
         static void Check(SpaceCraftCyclicalMissionController ctrl, CycleMissionsData cd, State st)
         {
             var old = cd.lvTypeA;
@@ -839,12 +856,17 @@ namespace CyclicFastestFix
             var data = cd.A != null ? cd.A.GetObjectInfoData(cd.Company) : null;
             if (data == null || data.ListFacility == null || data.ListFacility.Count == 0) return;
             var all = SerializedMonoBehaviourSingleton<AllScriptableObjectManager>.Instance.AllLaunchVehicleType;
-            Data.ScriptableObject.LaunchVehicleType best = null; Facility bestAt = null; double bestLoad = 0; bool coming = false;
+            Data.ScriptableObject.LaunchVehicleType best = null; Facility bestAt = null; double bestLoad = 0; bool coming = false, air = false;
             foreach (var f in data.ListFacility)
             {
                 string id = f != null ? LauncherOf(f) : null;
                 if (id == null) continue;
-                if (id == old.ID) { st.told = false; return; }   // the building is there, whatever its state
+                if (id == old.ID)
+                {
+                    if (!StoppedByAir(f)) { st.told = false; return; }   // the building is there, whatever its state
+                    air = coming = true;   // it can't work in this air; that fix tells the player
+                    continue;
+                }
                 if (f.BuildProgress < 1f || f.Enabled < 1) { coming = true; continue; }
                 var t = all.GetByID(id);
                 if (t == null) continue;
@@ -865,7 +887,7 @@ namespace CyclicFastestFix
             fLastTry(ctrl) = null;   // plan now instead of up to 30 days later
             st.told = false;
             Plugin.Log.LogInfo(string.Format("Lost launcher: route {0} switched from {1} to {2} at {3} (up to {4:N0} t a launch){5}", route, old.ID, best.ID, cd.A.ObjectName, bestLoad, saved ? "" : "; its save entry was not found, so this comes back on the next load"));
-            Notice(cd, "Route " + route + " now launches with " + bestAt.Name + ": " + old.Name + " is no longer on " + cd.A.ObjectName + ".");
+            Notice(cd, "Route " + route + " now launches with " + bestAt.Name + ": " + old.Name + (air ? " can't work in the air of " : " is no longer on ") + cd.A.ObjectName + ".");
         }
 
         // 1.7.1: CycleMissionManager.dictionaryMission holds what is saved: one entry per route, linked to the live route.

@@ -598,7 +598,7 @@ namespace HabitabilityRework
             if (part == 0)
             {
                 if (kPa < 6.3) need(35, "full pressure suit");
-                else if (kPa < 15) need(25, "counterpressure suit");
+                else if (kPa < SuitKPa) need(25, "counterpressure suit");
                 else if (kPa < OpenAirKPa) need(20, "sealed oxygen mask");
                 else if (e.P > 30) need(100, "pressure too high to go outside");
                 else if (e.P > NarcosisAtm) need(10 + (e.P - 3) / 27 * 20, "mixed-gas breathing gear (narcosis)");

@@ -29,7 +29,7 @@ namespace CatapultCadence
 {
     public enum PodLayerChoice { Missions, Hidden, Cyclic }
 
-    [BepInPlugin("com.grimacester.solarexpanse.catapultcadence", "Catapult Cadence", "2.6.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.catapultcadence", "Catapult Cadence", "2.6.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -134,30 +134,52 @@ namespace CatapultCadence
         // 2.6.0: a route whose launch was cancelled keeps "planned a flight" set on its pod with no flight behind
         // it, and the game then never plans again (until a reload). After 2 idle days, clear the flag, as the
         // game's own "try fix Cyclical mission" does for its 10-day case.
-        static readonly Dictionary<Spacecraft, DateTime> idleSince = new Dictionary<Spacecraft, DateTime>();
+        // 2.6.2: the check asked IsReadyToPlan, which is never true for a pod that belongs to a route, so it never ran. It now asks
+        // for no flight at all, no planning under way and a launcher that works, for 2 days and 5 real seconds.
+        class Idle { public DateTime day; public float real; }
+        static readonly Dictionary<Spacecraft, Idle> idleSince = new Dictionary<Spacecraft, Idle>();
+        static bool HasMission(Spacecraft sc)
+        {
+            foreach (var m in MonoBehaviourSingleton<Manager.MissionInfoManager>.Instance.ListMissionInfo)
+                if (m != null && !m.cancel && !m.complete && ReferenceEquals(m.spacecraftInfo2, sc)) return true;
+            return false;
+        }
+
+        // A launcher that can shoot now: switched on, built and with full power. The same test as GetListSpacecraftFacility.
+        internal static bool Works(Facility f) { return f != null && f.Enabled > 0 && f.BuildProgress >= 1 && f.SinglePowerProductionMultiplier == 1; }
+
+        static bool LauncherWorks(Spacecraft sc, CycleMissionsData d)
+        {
+            var data = d.A != null ? d.A.GetObjectInfoData(sc.GetCompany()) : null;
+            var fakes = data != null ? fFakes(data) : null;
+            if (fakes != null) foreach (var kv in fakes) if (kv.Value == sc) return Works(kv.Key.facility);
+            return false;
+        }
+
         static void Unstick(Spacecraft sc, CycleMissionsData d, DateTime now)
         {
             var ctl = sc.CraftCyclicalMissionController;
             bool stuck = ctl != null && ctl.CycleMissionPlanFlyWas && sc.CurrentPhase == Spacecraft.EPhase.None
-                && sc.IsReadyToPlan() && sc.GetMissionInfo() == null;
+                && !d.wasSetPMParameterForCodeJobSystem && !HasMission(sc) && LauncherWorks(sc, d);
             if (!stuck) { idleSince.Remove(sc); return; }
-            DateTime t0;
-            if (!idleSince.TryGetValue(sc, out t0)) { idleSince[sc] = now; return; }
-            if ((now - t0).TotalDays < 2) return;
+            Idle t0;
+            if (!idleSince.TryGetValue(sc, out t0)) { idleSince[sc] = new Idle { day = now, real = Time.unscaledTime }; return; }
+            if ((now - t0.day).TotalDays < 2 || Time.unscaledTime - t0.real < 5f) return;
             idleSince.Remove(sc);
             ctl.CycleMissionPlanFlyWas = false;
             Plugin.Log.LogInfo("Catapult route " + (d.A != null ? d.A.ObjectName : "?") + " -> " + (d.B != null ? d.B.ObjectName : "?") +
                 ": pod #" + sc.ID + " sat idle after a cancelled launch; route will plan again");
         }
 
-        // a pool pod (slot >= PoolBase) of this launcher, for the launch check
+        // a pool pod (slot >= PoolBase) of this launcher, for the launch check. 2.6.2: only while the launcher works; pool pods
+        // left even from a catapult that was switched off or had no power.
         internal static void AddPoolPods(ObjectInfoData data, List<Game.UI.Windows.Elements.ObjectInfoElements.RowRocketData> list)
         {
             var fakes = data != null ? fFakes(data) : null;
             if (fakes == null || list == null) return;
             foreach (var kv in fakes)
             {
-                if (kv.Key.i < Plugin.PoolBase || kv.Value == null || !IsPlayerCatapult(kv.Value)) continue;
+                if (kv.Key.i < Plugin.PoolBase || kv.Value == null || !IsPlayerCatapult(kv.Value) || !Works(kv.Key.facility)) continue;
                 if (list.Exists(r => r != null && r.spacecraft == kv.Value)) continue;
                 list.Add(new Game.UI.Windows.Elements.ObjectInfoElements.RowRocketData { spacecraft = kv.Value });
             }

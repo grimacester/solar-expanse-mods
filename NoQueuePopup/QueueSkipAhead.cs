@@ -252,7 +252,7 @@ namespace NoQueuePopup
         static string Fmt(ResourcePrice p) { try { return p.ToStringTranslation("  ", ResFormat, true); } catch { return ""; } }
 
         // "Needs for 3: ..." / "Missing here: ..." / "On MERCURY: ..." (the surface below an orbit or captured moon, the low orbit, the stations).
-        static string NeedsText(ObjectInfoData d, MyIDScriptableObjectProductionItemCountToBuild item, ResourcePrice unit, Dictionary<ResourceDefinition, double> stock)
+        static string NeedsText(ObjectInfoData d, MyIDScriptableObjectProductionItemCountToBuild item, ResourcePrice unit, Dictionary<ResourceDefinition, double> stock, bool shortList)
         {
             int n = Math.Max(1, item.countToBuild);
             var lines = new List<string>();
@@ -261,6 +261,7 @@ namespace NoQueuePopup
             Func<ResourceDefinition, double, double> missing = (def, v) => stock.TryGetValue(def, out double h) ? v - h : v;
             var miss = Derive(unit, n, missing);
             if (miss == null) return lines.Count == 0 ? null : "<color=#FFD24D>" + string.Join(Environment.NewLine, lines) + "</color>";
+            if (shortList) return "<color=#FFD24D>" + string.Join(Environment.NewLine, lines) + "</color>"; // Moon Freight lists what is missing and where
             lines.Add("Missing here: " + Fmt(miss));
             if (n > 1)
             {
@@ -312,7 +313,7 @@ namespace NoQueuePopup
                 if (!Fits(stock, none, price, out _))
                 {
                     // 1.3.0: the game names no resources in several branches (e.g. only "Launch Vehicle lacks ...").
-                    string needs = NeedsText(d, item, price, stock);
+                    string needs = NeedsText(d, item, price, stock, StationDelivery.ListedByMoonFreight(__instance));
                     if (!string.IsNullOrEmpty(needs)) __result.Item1 = (__result.Item1 ?? "") + Environment.NewLine + needs;
                     return;
                 }

@@ -16,6 +16,8 @@
   YearTickFix             = 'yearly population growth comes every 1 January, even if you reload during the year.'
   DropRingFix             = 'dragging a ship no longer opens the bug report window after an interstellar ship has reached another star.'
   LoadClimateFix          = 'loading a save no longer changes the climate: the game ran 15 months of rain, freezing and evaporation on every load. Small moons and asteroids show a real temperature instead of a fixed 0 or -130 C. Most come out colder, so the game''s own habitability score (without Habitability Rework) rates them lower; near the Sun some come out warmer.'
+  CapturedFreightFix      = 'goods to and from a body you captured into orbit need a ship or a route, like those of a natural moon, and a planet''s space elevator no longer fills projects on its moons. Moon Freight, if installed, takes over with its own rule.'
+  AirlessLauncherFix      = 'Electromagnetic Catapults and Stationary Mass Drivers stop working on a world that gets an atmosphere (above 0.0001 atm), as the game''s own building rule says. Nothing is deleted, and they work again without air. Their routes wait: use Magnetic Launch Rails there (up to 2 atm; they need some fuel per launch). Off switch: Enabled = false in BepInEx\config\com.grimacester.solarexpanse.airlesslauncherfix.cfg.'
   RouteEditFix            = 'editing a cyclical route keeps its ship, cargo, launchers and name (no second orbital pod in the list, no empty cargo list).'
   DepletionTimeFix        = 'the time left and use per day in a resource''s tooltip no longer jump around for supplies and power plant fuel.'
   SlowExitFix             = 'the game closes in a few seconds after a long session instead of hanging for up to 40.'

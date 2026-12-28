@@ -7,20 +7,20 @@
   SolarExpanseBugFixes      = 'RouteSaveFix', 'StationIdFix', 'StationRemovalRedirect', 'StationSolarFix', 'TransmitterFix', 'CyclicFailReason',
                               'CyclicFastestFix', 'FleetLaunchFix', 'DeltaVGuard', 'AsteroidMassFix', 'CapturedDistanceFix', 'ElevatorLoadFix',
                               'ContractStationRetarget', 'YearTickFix', 'DropRingFix', 'LoadClimateFix', 'RouteEditFix', 'DepletionTimeFix',
-                              'SlowExitFix', 'FlightMemoryFix', 'LoadTimeFix'
+                              'SlowExitFix', 'FlightMemoryFix', 'LoadTimeFix', 'CapturedFreightFix', 'AirlessLauncherFix'
   SolarExpanseCompatPatches = 'DepositSelectorFix', 'TedditOrbitFix', 'StationReceiverFix', 'LagFix', 'UXTweaksTrim', 'TransmitterFix'
 
   BalancedTransfer  = 'BalancedTransfer', 'CyclicFastestFix', 'CyclicFailReason', 'DeltaVGuard'      # cyclic legs, planner delta-v
-  MassDriverCap     = 'MassDriverCap', 'RouteSaveFix', 'RouteEditFix', 'CyclicFastestFix', 'CyclicFailReason'        # mass-driver routes, wait for cargo
-  CatapultCadence   = 'CatapultCadence', 'RouteSaveFix', 'RouteEditFix', 'CyclicFastestFix', 'CyclicFailReason'      # catapult routes
+  MassDriverCap     = 'MassDriverCap', 'RouteSaveFix', 'RouteEditFix', 'CyclicFastestFix', 'CyclicFailReason', 'AirlessLauncherFix'        # mass-driver routes, wait for cargo
+  CatapultCadence   = 'CatapultCadence', 'RouteSaveFix', 'RouteEditFix', 'CyclicFastestFix', 'CyclicFailReason', 'AirlessLauncherFix'      # catapult routes
   MissionNames      = 'MissionNames', 'RouteSaveFix', 'RouteEditFix'                                                 # the save gave catapult routes one shared name
   PlannerAutoSelect = 'PlannerAutoSelect', 'FleetLaunchFix', 'DeltaVGuard'                           # the planner's ship list and delta-v
   FarTransferWindow = 'FarTransferWindow', 'DeltaVGuard'                                             # planner delta-v
   OuterBelts        = 'OuterBelts', 'AsteroidMassFix', 'CapturedDistanceFix', 'FleetLaunchFix'       # whole-asteroid pushes, captured bodies
-  CapturedMoons     = 'CapturedMoons', 'AsteroidMassFix', 'CapturedDistanceFix', 'ElevatorLoadFix', 'FleetLaunchFix', 'DeltaVGuard'
+  CapturedMoons     = 'CapturedMoons', 'AsteroidMassFix', 'CapturedDistanceFix', 'ElevatorLoadFix', 'FleetLaunchFix', 'DeltaVGuard', 'CapturedFreightFix'
   ImpactMaterials   = 'ImpactMaterials', 'AsteroidMassFix', 'ElevatorLoadFix', 'FleetLaunchFix'      # pushes, counterweights
   MirrorReadout     = 'MirrorReadout', 'CapturedDistanceFix'                                         # distance to the Sun
-  RealisticClimate  = 'RealisticClimate', 'CapturedDistanceFix', 'LoadClimateFix'                  # distance to the Sun
+  RealisticClimate  = 'RealisticClimate', 'CapturedDistanceFix', 'LoadClimateFix', 'AirlessLauncherFix'                  # distance to the Sun
   HabitabilityRework = 'HabitabilityRework', 'YearTickFix', 'DepletionTimeFix'              # yearly growth; plus its Teddit data
   PopulationReadout = 'PopulationReadout', 'YearTickFix'                                             # yearly growth
 
@@ -33,5 +33,5 @@
   MoreFavorites   = 'MoreFavorites'
   FacilityOrder   = 'FacilityOrder'
   CameraChanges   = 'CameraChanges'
-  MoonFreight     = 'MoonFreight'                                                    # plus its Teddit data (tech Local Tug Fleets)
+  MoonFreight     = 'MoonFreight', 'AirlessLauncherFix'                                                    # plus its Teddit data (tech Local Tug Fleets)
 }

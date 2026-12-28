@@ -24,7 +24,7 @@ namespace HabitabilityRework
     static partial class Hab
     {
         // The limits GearPart scores by.
-        internal const double O2Sealed = 11, O2Breathable = 16, O2Toxic = 50, CO2Mask = 1, CO2Toxic = 3, OpenAirKPa = 35, NarcosisAtm = 3;
+        internal const double O2Sealed = 11, O2Breathable = 16, O2Toxic = 50, CO2Mask = 1, CO2Toxic = 3, SuitKPa = 15, OpenAirKPa = 35, NarcosisAtm = 3;
 
         // Oxygen's partial pressure (kPa) after adding `add` tons of oxygen. Tons and moles are in the game's units (tons / molar mass).
         internal static double O2After(double add, double massAll, double molesAll, double o2Tons, double o2Molar, double idealMass)
@@ -50,13 +50,26 @@ namespace HabitabilityRework
         static string Mt(double tons)
         {
             double m = tons / 1e6;
-            return F(m, m >= 100 ? "0" : m >= 0.1 ? "0.00" : "0.###") + "<color=#707070>Mt</color>";
+            return F(m, m >= 100 ? "0" : m >= 0.1 ? "0.00" : m >= 0.01 ? "0.###" : "0.####") + "<color=#707070>Mt</color>";
         }
 
-        // "1.9kPa (0.18Mt)"; without the mass where it means nothing (NaN)
+        // "0.02atm (0.18Mt)"; without the mass where it means nothing (NaN)
         static string Amount(string value, string unit, double tons)
         {
             return value + "<color=#707070>" + unit + "</color>" + (double.IsNaN(tons) ? "" : " (" + Mt(Math.Max(0, tons)) + ")");
+        }
+        // 2.8.9 (playtest): players see atm only; the score keeps its kPa limits. Limits read as "0.16", "0.49", "0.01".
+        static string Limit(double kPa, double tons) { return Amount(F(kPa * 1000 / Atm, "0.00"), "atm", tons); }
+        // A measured value: two decimals from 0.1 atm, more below so small ones never read 0, and more next to a limit
+        // so a value short of it does not read the same as the limit.
+        internal static string AtmText(double kPa, params double[] limits)
+        {
+            double atm = kPa * 1000 / Atm;
+            if (!(atm > 0)) return "0";
+            if (atm < 0.00001) return "<0.00001";
+            string s = F(atm, atm >= 0.1 ? "0.00" : atm >= 0.01 ? "0.000" : atm >= 0.001 ? "0.0000" : "0.00000");
+            foreach (double l in limits) if (kPa != l && s == F(l * 1000 / Atm, "0.00")) return F(atm, "0.000");
+            return s;
         }
         static string Tinted(int level, string text) { return "<color=" + Tint(level) + ">" + text + "</color>"; }
 
@@ -102,6 +115,16 @@ namespace HabitabilityRework
 
         static string Tint(int level) { return level == 2 ? "#7be07b" : level == 1 ? "#ffd75e" : "#ff7a6b"; }
 
+        // CO2 before industry warmed Earth: 280 ppm of one atmosphere. In the game's climate that gives 13 to 14 C on Earth
+        // without mirrors or shades (sim: new-game air 13.0 C; an old playtest save 14.1 C there, 24.6 C at its 4,000 ppm).
+        internal const double CO2PreWarming = 0.00028 * Atm / 1000;
+        // The game's own reference world (its ocean is the 1 EO of the water meter): Earth.
+        static bool IsEarth(ObjectInfo o)
+        {
+            var m = MonoBehaviourSingleton<ObjectInfoManager>.Instance;
+            return o != null && m != null && m.MainObjectInfoPlayer == o;
+        }
+
         // Must run before AddNote: it writes the whole tooltip.
         static void SetOxygen(UIBasicInfoHabitabilityParameters ui, ObjectInfo o, Env e)
         {
@@ -117,12 +140,15 @@ namespace HabitabilityRework
                 bool tons = e.P <= NarcosisAtm && e.g >= 0.08 && HoldsAir(o); // targets in tons only where they can be reached
                 double need = GasTotal(o, "oxygen", O2Breathable, 32, out o2), max = GasTotal(o, "oxygen", O2Toxic, 32, out o2);
                 double maxCO2 = GasTotal(o, "co2", CO2Mask, 44, out co2);
-                sb.Append("Oxygen: ").Append(Tinted(level, Amount(F(e.O2, "0.0"), "kPa", o2)))
-                  .Append("\nNeed ").Append(Amount(F(O2Breathable, "0"), "kPa", tons ? need : double.NaN)).Append(" to breathe.")
-                  .Append("\nAbove ").Append(Amount(F(O2Toxic, "0"), "kPa", tons ? max : double.NaN)).Append(" is toxic.");
-                if (e.CO2 >= 0.05)
-                    sb.Append("\n\nCO<sub>2</sub>: ").Append(Tinted(e.CO2 >= CO2Toxic ? 0 : e.CO2 >= CO2Mask ? 1 : 2, Amount(F(e.CO2, "0.0"), "kPa", co2)))
-                      .Append("\nMaximum to breathe: ").Append(Amount(F(CO2Mask, "0"), "kPa", tons ? maxCO2 : double.NaN));
+                sb.Append("Oxygen: ").Append(Tinted(level, Amount(AtmText(e.O2, O2Breathable, O2Toxic), "atm", o2)))
+                  .Append("\nNeed ").Append(Limit(O2Breathable, tons ? need : double.NaN)).Append(" to breathe.")
+                  .Append("\nAbove ").Append(Limit(O2Toxic, tons ? max : double.NaN)).Append(" is toxic.");
+                bool earth = IsEarth(o);
+                if (e.CO2 >= 0.05 || earth)
+                    sb.Append("\n\nCO<sub>2</sub>: ").Append(Tinted(e.CO2 >= CO2Toxic ? 0 : e.CO2 >= CO2Mask ? 1 : 2, Amount(AtmText(e.CO2), "atm", co2)))
+                      .Append("\nMaximum to breathe: ").Append(Limit(CO2Mask, tons ? maxCO2 : double.NaN));
+                if (earth)
+                    sb.Append("\nPre-warming: ").Append(Amount(AtmText(CO2PreWarming), "atm", tons ? GasTotal(o, "co2", CO2PreWarming, 44, out co2) : double.NaN));
                 tip.CustomTextFromCode = sb.ToString();
             }
             SetIcon(elem, AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.composition, level);
@@ -140,12 +166,12 @@ namespace HabitabilityRework
         // Green in normal clothes; red where only heated suits or heavy cooling suits help.
         internal static int TempLevel(double c) { return c < -60 || c > 80 ? 0 : c < ColdNightC || c > HotDayC ? 1 : 2; }
 
-        // Playtest 2026-12-25: red = full pressure suit, yellow = a counterpressure suit is enough, green = neither.
-        // From 0.15 to 0.35 atm people may still need an oxygen mask; the tooltip's note says so.
+        // Playtest 2026-12-25: red = full pressure suit, yellow = a counterpressure suit is enough.
+        // Playtest 2026-12-27: green only where the score takes nothing for thin air (GearPart: sealed oxygen mask up to OpenAirKPa).
         internal static int PressLevel(double atm)
         {
             double kPa = atm * Atm / 1000;
-            return kPa < 6.3 || atm > 30 ? 0 : kPa < 15 || atm > NarcosisAtm ? 1 : 2;
+            return kPa < 6.3 || atm > 30 ? 0 : kPa < OpenAirKPa || atm > NarcosisAtm ? 1 : 2;
         }
         // The radiation tooltip's own words: harmless, within worker limits, anything worse.
         internal static int DoseLevel(double mSv) { return mSv < 2.4 ? 2 : mSv < 20 ? 1 : 0; }
@@ -230,8 +256,12 @@ namespace HabitabilityRework
                 sb.Append("Pressure: ").Append(Tinted(level, Amount(F(e.P, e.P >= 100 ? "0" : e.P >= 0.01 || e.P <= 0 ? "0.00" : "0.0000"), "atm", o.CurrentAtmosphereMass)));
                 if (!holds) sb.Append("\nGravity is too low to hold an atmosphere.");
                 else
-                    sb.Append("\n").Append(Amount("0.35", "atm", tons ? OpenAirKPa * 1000 / Atm * perAtm : double.NaN)).Append(" is plenty.")
+                {
+                    Func<double, string> at = kPa => Limit(kPa, tons ? kPa * 1000 / Atm * perAtm : double.NaN);
+                    sb.Append("\n").Append(at(SuitKPa)).Append(" needs no pressure suit.")
+                      .Append("\n").Append(at(OpenAirKPa)).Append(" with enough oxygen is breathable.")
                       .Append("\nAbove ").Append(Amount(F(NarcosisAtm, "0"), "atm", tons ? NarcosisAtm * perAtm : double.NaN)).Append(" is too dense.");
+                }
                 tip.CustomTextFromCode = sb.ToString() + (gases >= 0 ? old.Substring(gases) : "");
             }
             SetIcon(elem, AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.pressure, level);

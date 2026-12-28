@@ -13,9 +13,14 @@
 // planet's surface (CheckMissionOnOrbit), so it says no launch vehicle can carry enough. That launch still comes first when it
 // is possible. Otherwise the low orbit and the stations around the same planet are used. The planner turns a container from
 // one of them down because it has no launch vehicle (PMMissionParameter.CheckLV), so that one answer is corrected.
+// 1.8.1: with Moon Freight installed, captured moons need a ship until its tech is done. Until then these containers are not
+// offered there and only the game's own launch from the surface is. Containers already planned or flying still arrive.
+// With a space elevator on the planet below, the game's shift-click takes the goods from there and does nothing at all when the
+// planet lacks something. Then the containers get their turn.
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
@@ -76,8 +81,17 @@ namespace NoQueuePopup
                 if (lv != null) { h.Patch(lv, postfix: new HarmonyMethod(typeof(StationDelivery), "CheckLvPost")); ok++; sideways = true; }
             }
             catch (Exception e) { Log.LogError("Delivery to captured moons failed to hook: " + e); }
-            string line = "Delivery from stations: " + ok + "/5 hooks; enabled " + enabled.Value;
-            if (ok == 5) Log.LogInfo(line); else Log.LogWarning(line + " (game updated?)");
+            foreach (var t in new[] { typeof(UIRowFacility), typeof(UIRowRocket) })
+            {
+                try
+                {
+                    h.Patch(AccessTools.DeclaredMethod(t, "SpaceElevatorInstanceDragAndDropEnable"), postfix: new HarmonyMethod(typeof(StationDelivery), "ElevatorPost"));
+                    ok++;
+                }
+                catch (Exception e) { Log.LogError("Elevator check failed to hook " + t.Name + ": " + e); }
+            }
+            string line = "Delivery from stations: " + ok + "/7 hooks; enabled " + enabled.Value;
+            if (ok == 7) Log.LogInfo(line); else Log.LogWarning(line + " (game updated?)");
         }
 
         static void Warn(string s) { if (warnings++ < 30) Log.LogWarning(s); }
@@ -129,6 +143,45 @@ namespace NoQueuePopup
             if (o.AsteroidFromPush) return o.IsUseInSpaceElevator || o.IsInGameDestroy ? null : o.parentObjectInfo;
             if (o.objectTypes != EObjectTypes.Orbit) return null;
             return o.SpaceStationConstructionFacility || o == o.parentObjectInfo.LowOrbitCustom.GetObjectInfo() ? o.parentObjectInfo : null;
+        }
+
+        const string MoonFreightGuid = "com.grimacester.solarexpanse.moonfreight", FreightFixGuid = "com.grimacester.solarexpanse.capturedfreightfix";
+        static bool moonLooked;
+        static Func<ObjectInfo, ObjectInfo, bool> needsShip;
+        static Func<object, bool> listsSources;
+
+        // True when Moon Freight, or without it Captured Freight Fix, says goods need a ship to get to this place.
+        static bool WaitsForTech(ObjectInfo place)
+        {
+            Look();
+            var from = needsShip == null ? null : Sources(place).FirstOrDefault();
+            return from != null && needsShip(from, place);
+        }
+
+        // True when Moon Freight's own lines in the tooltip say where the missing goods are.
+        public static bool ListedByMoonFreight(object row) { Look(); return listsSources != null && listsSources(row); }
+
+        static void Look()
+        {
+            if (!moonLooked)
+            {
+                moonLooked = true;
+                if (BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue(MoonFreightGuid, out var info) && info.Instance != null)
+                {
+                    var m = info.Instance.GetType().GetMethod("NeedsShip", BindingFlags.Public | BindingFlags.Static);
+                    if (m != null) needsShip = (Func<ObjectInfo, ObjectInfo, bool>)Delegate.CreateDelegate(typeof(Func<ObjectInfo, ObjectInfo, bool>), m, false);
+                    var ls = info.Instance.GetType().GetMethod("ListsSources", BindingFlags.Public | BindingFlags.Static);
+                    if (ls != null) listsSources = (Func<object, bool>)Delegate.CreateDelegate(typeof(Func<object, bool>), ls, false);
+                    if (needsShip != null) Log.LogInfo("Moon Freight found: deliveries to captured moons wait for its tech");
+                    else Log.LogWarning("Moon Freight found, but too old to ask: deliveries to captured moons do not wait for its tech");
+                }
+                else if (BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue(FreightFixGuid, out var fix) && fix.Instance != null)
+                {
+                    var m = fix.Instance.GetType().GetMethod("NeedsShip", BindingFlags.Public | BindingFlags.Static);
+                    if (m != null) needsShip = (Func<ObjectInfo, ObjectInfo, bool>)Delegate.CreateDelegate(typeof(Func<ObjectInfo, ObjectInfo, bool>), m, false);
+                    if (needsShip != null) Log.LogInfo("Captured Freight Fix found: captured moons need a ship");
+                }
+            }
         }
 
         // Low orbit first, then the stations: those around this body, or those sharing the low orbit this place is in.
@@ -280,6 +333,20 @@ namespace NoQueuePopup
 
         static bool IsPlanetOrMoon(ObjectInfo o) { return o.objectTypes == EObjectTypes.Planet || o.objectTypes == EObjectTypes.Moons; }
 
+        static void ElevatorPost(object __instance, ref bool __result)
+        {
+            if (!__result || !Enabled) return;
+            try
+            {
+                var n = (ValueTuple<ResourcePrice, ObjectInfo>)AccessTools.DeclaredMethod(__instance is UIRowFacility ? typeof(UIRowFacility) : typeof(UIRowRocket),
+                    "GetResourcePriceAndObjectInfoForSpacecraftToConstructNotYetPay").Invoke(__instance, new object[] { false, false });
+                var d = n.Item2.parentObjectInfo.GetObjectInfoData(Player());
+                foreach (var x in n.Item1.ListResources)
+                    if (x.Price > 1e-7 && d.CheckResources(x.ResourceDefinition) + 1e-7 < x.Price) { __result = false; return; }
+            }
+            catch (Exception e) { Warn("Elevator check failed: " + e.Message); }
+        }
+
         static void EnablePost(object __instance, ref string howMuchFuelNeedLVString, ref bool showStringFlyToOrbit, ref bool noResources, ref bool orbitToPlanetCase,
             ref string whereToMakeMission, ref ObjectInfo whereToMakeMissionOI, ref ResourcePrice howMuchResourcesTakeToOrbitRP, ref bool __result)
         {
@@ -296,6 +363,7 @@ namespace NoQueuePopup
                     __result = false;
                     return;
                 }
+                if (WaitsForTech(body)) return; // what the game offers by itself stays
                 bool inOrbit = Below(body) != null;
                 if (inOrbit && __result) return; // the game can launch it from the surface
                 var trips = Plan(item, body, howMuchResourcesTakeToOrbitRP);
@@ -321,7 +389,7 @@ namespace NoQueuePopup
                 var data = DataOf(item);
                 var body = data == null ? null : data.ObjectInfo;
                 if (body == null || Sources(body).Count == 0) return true;
-                if (UnderWay(item)) return false;
+                if (UnderWay(item) || WaitsForTech(body)) return false;
                 var trips = Plan(item, body, __1);
                 if (trips == null && Below(body) != null) return false; // the game would send it to the planet
                 if (trips == null || GameHandles(trips, body)) return true;

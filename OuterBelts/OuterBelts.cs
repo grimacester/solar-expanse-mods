@@ -13,6 +13,9 @@
 // Save safety: the asteroids are saved under the game's own Outer Belt group (same orbit), and moved into the new
 // groups when the save loads. A save made with this mod still loads after the mod is removed: the asteroids stay,
 // listed under Outer Belt.
+// 1.7.0: big and small random rocks of the Kuiper Belt come in a steady mix (3 small, then 1 big), and a used-up rock is
+// replaced by the kind that is missing. Before, the number of giants was fixed from the slots left beside the named bodies
+// (1 of 2) and stayed 1 after the named bodies had been pulled away and 9 or 10 slots were random.
 // 1.6.4: a body that wears a moon's surface no longer copies that moon's sea, clouds and air (a terraformed Callisto
 // put an ocean on 2002 MS4), and every body has materials of its own, so city lights and water no longer show on others.
 // 1.6.3: a named body used as a space elevator counterweight is not marked discovered (its label would come back).
@@ -37,7 +40,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.6.4")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.7.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -62,7 +65,7 @@ namespace OuterBelts
             SmallOuterMain = Config.Bind("Counts", "OuterMainBeltTotal", 10, "Objects kept in the Outer Main Belt: named bodies plus small random ones to make up the total.");
             SmallCentaurs = Config.Bind("Counts", "CentaursTotal", 10, "Objects kept among the Centaurs: named bodies plus small random ones to make up the total.");
             SmallKuiper = Config.Bind("Counts", "KuiperBeltTotal", 10, "Objects kept in the Kuiper Belt: named bodies plus random ones to make up the total (a share of the random ones are giants, see [Giants]).");
-            GiantShare = Config.Bind("Giants", "KuiperGiantShare", 0.25, "Share of the random Kuiper Belt objects that are giants: too big to crash into anything safely, so they are pulled into orbit, mined and settled (end-game colonies). At least one when above 0. 0 = none.");
+            GiantShare = Config.Bind("Giants", "KuiperGiantShare", 0.25, "Share of the random Kuiper Belt objects that are giants: too big to crash into anything safely, so they are pulled into orbit, mined and settled (end-game colonies). Kept as a steady mix: 0.25 = three small ones, then a giant, and a used-up one is replaced by the kind that is missing. Rocks already there never change. 0 = none.");
             GiantDiameterKm = Config.Bind("Giants", "GiantAsteroidSizeKm", 200.0, "Typical asteroid size (diameter, km) of a giant. Its deposit total follows from its radius at DepositsPerKmRadius (200 km = about 1.8 Mt).");
             GiantSpread = Config.Bind("Giants", "GiantAsteroidSizeSpread", 0.2, "Random spread of a giant's asteroid size: 0.2 = 80% to 120% of GiantAsteroidSizeKm.");
             PerKmRadius = Config.Bind("Scale", "DepositsPerKmRadius", 17900.0, "Total deposits (t) of a named body per km of its real radius. The game's own big bodies use about 17,900 (Ceres 470 km = 8.4 Mt).");
@@ -989,16 +992,14 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                 int ever = all.Count(o => o != null && IsOurs(o, out dd) && dd == d && !Captured(o, movedIds));
                 int want = d.smallCount();   // total for the group, named included
                 int need = Plugin.RefillSmall.Value ? want - alive : want - ever;
-                // Giants (1.5.0): a share of the random slots, at least one when the share is above 0.
-                int slots = Math.Max(0, want - d.named.Length);
+                // 1.7.0: which kind comes next follows from the random rocks in the belt now. Named bodies are not counted (they
+                // never come back), nor are destroyed or captured ones; a rock on its way out counts until it arrives.
                 double share = Math.Max(0, Math.Min(1, d.giantShare()));
-                int giantsWanted = share > 0 && slots > 0 ? Math.Min(slots, Math.Max(1, (int)Math.Round(slots * share))) : 0;
-                int giants = all.Count(o => o != null && !o.IsInGameDestroy && IsOurs(o, out dd) && dd == d && IsGiant(o.idTranslation, d) && !Captured(o, movedIds));
-                // Existing saves whose belt is already full still get their giants (one over the total until a small one is gone).
-                if (giants < giantsWanted) need = Math.Max(need, giantsWanted - giants);
+                var rocks = all.Where(o => o != null && !o.IsInGameDestroy && IsOurs(o, out dd) && dd == d && !Captured(o, movedIds) && !d.named.Any(b => b.name == o.idTranslation)).ToList();
+                int giants = rocks.Count(o => IsGiant(o.idTranslation, d)), small = rocks.Count - giants;
                 for (int k = 0; k < need; k++)
                 {
-                    bool giant = giants < giantsWanted;
+                    bool giant = GiantNext(small, giants, share);
                     string name;
                     do name = d.prefix + (giant ? "BIG-" + rng.Next(1000, 9999) : rng.Next(1000, 9999).ToString()); while (Exists(all, name));
                     double total = R(30000, 150000); Mix mix = d.mix;
@@ -1009,10 +1010,16 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                         total = diameter / 2 * Plugin.PerKmRadius.Value;
                         mix = GiantMix(d.mix);
                     }
-                    if (Create(d, name, R(d.aMin, d.aMax), R(d.eMin, d.eMax), R(0, d.iMax), mix, total, subTypes)) { made++; if (giant) giants++; } else return;
+                    if (Create(d, name, R(d.aMin, d.aMax), R(d.eMin, d.eMax), R(0, d.iMax), mix, total, subTypes)) { made++; if (giant) giants++; else small++; } else return;
                 }
             }
             if (made > 0) Plugin.Log.LogInfo("Created " + made + " asteroids in the Outer Belts groups");
+        }
+
+        // A giant when the belt then still has enough small rocks for every giant, the new one included (share 0.25: 3 to 1).
+        internal static bool GiantNext(int small, int giants, double share)
+        {
+            return share > 0 && small * share >= (giants + 1) * (1 - share) - 1e-9;
         }
 
         // Giants are KBO-BIG-1234 (1.5.1); saves from 1.5.0 keep their 5-digit KBO-12345 giants. Ordinary random bodies 4 digits.

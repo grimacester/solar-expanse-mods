@@ -4,6 +4,10 @@
 // radiation dose, the gear needed outdoors, confinement, explosive air, volcanism), scored per kind of housing, and it
 // drives supply use and population growth. Ships with the Teddit data (teddit.json + yaml in the same folder) that adds
 // magnetic shields, lava-tube and floating cities, gravity countermeasures and water recycling.
+// 2.9.0: on Earth the oxygen tooltip always shows CO2 and adds the level before industry warmed it (0.00028 atm), a target for fixing Earth.
+// 2.8.9: the oxygen tooltip gives oxygen and CO2 in atm instead of kPa, like the pressure tooltip.
+// 2.8.8: the pressure tooltip gives both steps: no pressure suit from 0.15 atm, breathable from 0.35 with enough oxygen.
+// 2.8.5: the pressure icon turns green at 0.35 atm, where thin air stops costing habitability (was 0.15).
 // 2.8.4: floating cities no longer jiggle on worlds far from the Sun, and a see-through veil of cloud lies around their sides (CityView.cs).
 // 2.8.3: the Mars shield contract pays 10 million and gives each reward once; no more error when it is finished (HabitabilityLegacy.cs).
 // 2.8.0: floating cities are drawn in the clouds of the worlds that have them (CityView.cs).
@@ -41,7 +45,7 @@ using UnityEngine;
 
 namespace HabitabilityRework
 {
-    [BepInPlugin("com.grimacester.solarexpanse.habitabilityrework", "Habitability Rework", "2.8.4")]
+    [BepInPlugin("com.grimacester.solarexpanse.habitabilityrework", "Habitability Rework", "2.9.0")]
     [BepInDependency("com.grimacester.solarexpanse.realisticclimate", BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
@@ -104,9 +108,9 @@ namespace HabitabilityRework
             SpinMaxGravity = Config.Bind("Habitability", "SpinHabitatMaxGravity", 0.5, "Spin habitats are offered where surface gravity is below this (m/s2).");
             HabTooltip = Config.Bind("Habitability", "Tooltip", true, "Habitability tooltip: LIVING HERE section with every housing option and the recommended one.");
             OxygenMeter = Config.Bind("Habitability", "BreathableOxygenMeter", true,
-                "The composition icon and tooltip show the oxygen's own pressure (breathable from 16 to 50 kPa) and the tons still needed, instead of the game's 19.5% share of the air. Needs Model = Realistic and Tooltip = true.");
+                "The composition icon and tooltip show the oxygen's own pressure (breathable from 0.16 to 0.49 atm) and the tons still needed, instead of the game's 19.5% share of the air. Needs Model = Realistic and Tooltip = true.");
             PressureMeter = Config.Bind("Habitability", "ComfortPressureMeter", true,
-                "The pressure icon is red where people need a full pressure suit, yellow where a counterpressure suit is enough or the air is too dense, green from 0.15 to 3 atm; the tooltip gives 0.35 atm as plenty. Needs Model = Realistic and Tooltip = true.");
+                "The pressure icon is red where people need a full pressure suit, yellow where a counterpressure suit or a sealed oxygen mask is enough or the air is too dense, green from 0.35 to 3 atm, where pressure costs no habitability. Needs Model = Realistic and Tooltip = true.");
             GentleBonus = Config.Bind("Habitability", "GentleDaysBonus", 5.0, "Habitability points for a small difference between day and night, where people live on the surface and need no gear outdoors: none at +-20 C, all of them at +-5 C. Can lift a world above 100. 0 = off.");
             OutputPerPoint = Config.Bind("Habitability", "OutputPercentPerPointAbove100", 1.0, "How many percent faster your mines, factories, farms and labs work on a world for each habitability point above 100. 0 = off.");
             PopModel = Config.Bind("Population", "GrowthModel", "Habitability",
@@ -142,7 +146,7 @@ namespace HabitabilityRework
             FarmTech.Patch(h, ref ok);
             Hab.PatchThrive(h, ref ok);
             CityView.Init(Config, h, ref ok);
-            Log.LogInfo("Habitability Rework 2.8.4: " + ok + " hooks; habitability " + HabModel.Value + ", supply x" +
+            Log.LogInfo("Habitability Rework 2.9.0: " + ok + " hooks; habitability " + HabModel.Value + ", supply x" +
                 SupplyMult.Value.ToString("0.##", CultureInfo.InvariantCulture) + ", population growth " + PopModel.Value +
                 " (max " + (PopMaxRate.Value * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%/yr)");
         }
