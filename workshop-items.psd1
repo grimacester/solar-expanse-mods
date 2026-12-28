@@ -33,4 +33,5 @@
   MoreFavorites   = 'MoreFavorites'
   FacilityOrder   = 'FacilityOrder'
   CameraChanges   = 'CameraChanges'
+  MoonFreight     = 'MoonFreight'                                                    # plus its Teddit data (tech Local Tug Fleets)
 }

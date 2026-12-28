@@ -1,0 +1,20 @@
+enabled: true
+
+# Moon Freight's tech. The mod's DLL reads this id. It follows Nike, the first fusion ship.
+
+research_moonfreight:
+  name: "Local Tug Fleets"
+  description: "Fusion tugs have made hops between a planet and its moons so cheap that nobody bothers to schedule them. Every port keeps a few on call: once cargo is in orbit, just drag it to any orbit, station or surface around the same planet. Getting it off the ground is still up to you."
+  icon: icons/moonfreight.png
+  researchType: Engineering
+  researchSubType: SubBranch_Spacecraft
+  isLocked: false
+  isLockedForUI: false
+  workHourToComplete: 6480000
+  stage: 0
+  subStage: -1
+  showInTree: false
+  newViewResearchTreeParent: research_sc_nike
+  requirementsResearch:
+    - research_sc_nike
+  unlocks: []
