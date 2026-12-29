@@ -7,7 +7,7 @@
   SolarExpanseBugFixes      = 'RouteSaveFix', 'StationIdFix', 'StationRemovalRedirect', 'StationSolarFix', 'TransmitterFix', 'CyclicFailReason',
                               'CyclicFastestFix', 'FleetLaunchFix', 'DeltaVGuard', 'AsteroidMassFix', 'CapturedDistanceFix', 'ElevatorLoadFix',
                               'ContractStationRetarget', 'YearTickFix', 'DropRingFix', 'LoadClimateFix', 'RouteEditFix', 'DepletionTimeFix',
-                              'SlowExitFix', 'FlightMemoryFix', 'LoadTimeFix', 'CapturedFreightFix', 'AirlessLauncherFix'
+                              'SlowExitFix', 'FlightMemoryFix', 'LoadTimeFix', 'CapturedFreightFix', 'AirlessLauncherFix', 'TooltipFlipFix'
   SolarExpanseCompatPatches = 'DepositSelectorFix', 'TedditOrbitFix', 'StationReceiverFix', 'LagFix', 'UXTweaksTrim', 'TransmitterFix'
 
   BalancedTransfer  = 'BalancedTransfer', 'CyclicFastestFix', 'CyclicFailReason', 'DeltaVGuard'      # cyclic legs, planner delta-v
@@ -19,16 +19,16 @@
   OuterBelts        = 'OuterBelts', 'AsteroidMassFix', 'CapturedDistanceFix', 'FleetLaunchFix'       # whole-asteroid pushes, captured bodies
   CapturedMoons     = 'CapturedMoons', 'AsteroidMassFix', 'CapturedDistanceFix', 'ElevatorLoadFix', 'FleetLaunchFix', 'DeltaVGuard', 'CapturedFreightFix'
   ImpactMaterials   = 'ImpactMaterials', 'AsteroidMassFix', 'ElevatorLoadFix', 'FleetLaunchFix'      # pushes, counterweights
-  MirrorReadout     = 'MirrorReadout', 'CapturedDistanceFix'                                         # distance to the Sun
-  RealisticClimate  = 'RealisticClimate', 'CapturedDistanceFix', 'LoadClimateFix', 'AirlessLauncherFix'                  # distance to the Sun
-  HabitabilityRework = 'HabitabilityRework', 'YearTickFix', 'DepletionTimeFix'              # yearly growth; plus its Teddit data
-  PopulationReadout = 'PopulationReadout', 'YearTickFix'                                             # yearly growth
+  MirrorReadout     = 'MirrorReadout', 'CapturedDistanceFix', 'TooltipFlipFix'                                         # distance to the Sun
+  RealisticClimate  = 'RealisticClimate', 'CapturedDistanceFix', 'LoadClimateFix', 'AirlessLauncherFix', 'TooltipFlipFix'                  # distance to the Sun
+  HabitabilityRework = 'HabitabilityRework', 'YearTickFix', 'DepletionTimeFix', 'TooltipFlipFix'              # yearly growth; plus its Teddit data
+  PopulationReadout = 'PopulationReadout', 'YearTickFix', 'TooltipFlipFix'                                             # yearly growth
 
   EarthGov          = 'EarthGov', 'LaunchFuelFix'                                                    # LaunchFuelFix ships only here: players count on fuel from nowhere
 
   KeepDiscovering = 'KeepDiscovering', 'ElevatorLoadFix'                                               # observatories
   NoQueuePopup    = 'NoQueuePopup'
-  ShortageWarning = 'ShortageWarning', 'DepletionTimeFix'                                          # steady time-left numbers
+  ShortageWarning = 'ShortageWarning', 'DepletionTimeFix', 'TooltipFlipFix'                                          # steady time-left numbers
   EnterConfirms   = 'EnterConfirms'
   MoreFavorites   = 'MoreFavorites'
   FacilityOrder   = 'FacilityOrder'
