@@ -9,6 +9,10 @@
 // HabitabilityClass::mirrorsAndShadesInfluenceEstimationIterationsCount passes of
 // HabitabilityParametersNew::UpdateTemperature on a copy of the target's parameters. "Without" is done by
 // setting this target's allocatedCount to 0 for the calculation, then putting it back.
+// 1.17.2: mirror and cannon rings alternate all the way round, also with an odd number of models (one open place instead of unequal rings).
+// 1.17.1: Stripes is the default pattern.
+// 1.17.0: the mirror sheets are set in a pattern (Woven, Stripes or Wave) instead of at random, the upright ones flash too with the Sun behind the camera, the film shows the planet in its own colours, half the red lamps at 30% of their light.
+// 1.16.0: orbital mirrors have their own model, a tall frame of 288 mirror sheets that flash in the Sun (MirrorModel.cs). Cannons keep the old one.
 // 1.15.2: while no game is loaded, the planet light no longer searches the whole scene every frame, which slowed the loading screen.
 // 1.15.1: the night glow is worked out in light, not in screen values, which drew small amounts too dark; mirrors aimed from another planet's
 //        system light the day side, as in the climate (PlanetLight.cs).
@@ -67,7 +71,7 @@ using UnityEngine;
 
 namespace MirrorReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.15.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.mirrorreadout", "Realistic Mirrors and Shades", "1.17.3")]
     [BepInDependency(OldStationKeeping, BepInDependency.DependencyFlags.SoftDependency)] // so it loads first when present
     public class Plugin : BaseUnityPlugin
     {
@@ -83,6 +87,7 @@ namespace MirrorReadout
         const string OldStationKeeping = "com.grimacester.solarexpanse.mirrorstationkeeping";
         void Awake()
         {
+            gameObject.hideFlags |= UnityEngine.HideFlags.DontSave;   // without this the object BepInEx puts all mods on stops at the game's start, and Update() never runs
             Logger.LogInfo(ModCredit.Line);
             Log = Logger;
             Model = Config.Bind("Physics", "Model", "Realistic",
@@ -132,7 +137,7 @@ namespace MirrorReadout
                 ok++;
             }
             catch (Exception e) { Log.LogError("GetFinalStrengthForObject hook failed: " + e.Message); }
-            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.15.2: " + ok + "/3 hooks, unassigned cannons " + CannonTargets.Init(h) + "/" + CannonTargets.Hooks + ", mirror lock " + MirrorLock.Init(Config, h) + "/" + MirrorLock.Hooks + ", light control " + (AutoShade.Init(Config, h) ? "1/1" : "0/1") + ", full power " + FullPower.Init(h) + "/2" + ", grouped rows " + StatBlocks.Init(h) + "/1" + ", mirror and shade text " + EvenOut.Init(Config, h) + "/1" + "; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
+            Log.LogInfo("Realistic Mirrors and Shades (Mirror Readout) 1.17.3: " + ok + "/3 hooks, unassigned cannons " + CannonTargets.Init(h) + "/" + CannonTargets.Hooks + ", mirror lock " + MirrorLock.Init(Config, h) + "/" + MirrorLock.Hooks + ", light control " + (AutoShade.Init(Config, h) ? "1/1" : "0/1") + ", full power " + FullPower.Init(h) + "/2" + ", grouped rows " + StatBlocks.Init(h) + "/1" + ", mirror and shade text " + EvenOut.Init(Config, h) + "/1" + "; solar cannon efficiency " + CannonEfficiency.Value.ToString("0.####", CultureInfo.InvariantCulture) + "; mirror model " + Model.Value +
                 (Physics.Realistic ? ", " + AreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per mirror, " + ShadeAreaKm2.Value.ToString("N0", CultureInfo.InvariantCulture) + " km2 per shade" : ""));
 
             PlanetLight.Init(Config, Log);

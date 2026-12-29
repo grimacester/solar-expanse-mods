@@ -1,0 +1,16 @@
+// Unity editor script: same steps as BuildPlanetLight.cs.txt, project with Assets\MirrorSheet.shader. Run BuildMirrorSheet.Run, then copy
+// Out\mirrorsheet.bundle to MirrorReadout\embedded\. The model itself, space_mirror.bundle, comes from the author's 3D Modeling project.
+using System.IO;
+using UnityEditor;
+
+public static class BuildMirrorSheet
+{
+    public static void Run() { if (!Build()) EditorApplication.Exit(3); }
+    public static bool Build()
+    {
+        PlayerSettings.colorSpace = UnityEngine.ColorSpace.Gamma;
+        Directory.CreateDirectory("Out");
+        var b = new AssetBundleBuild { assetBundleName = "mirrorsheet.bundle", assetNames = new[] { "Assets/MirrorSheet.shader" } };
+        return BuildPipeline.BuildAssetBundles("Out", new[] { b }, BuildAssetBundleOptions.ChunkBasedCompression | BuildAssetBundleOptions.StrictMode, BuildTarget.StandaloneWindows64) != null;
+    }
+}
