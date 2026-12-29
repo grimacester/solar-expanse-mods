@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Tiny Moon Orbit Remover 1.0.1 - BepInEx 5 plugin for Solar Expanse.
+// Tiny Moon Orbit Remover 1.0.2 - BepInEx 5 plugin for Solar Expanse.
 // Vanilla: every natural moon has a low orbit of its own, even a rock with almost no gravity. Goods and ships for it stop up
 // there and need a second trip down, while an asteroid of the same size is simply landed on.
 // This plugin: moons with less surface gravity than the limit work like asteroids. Ships land on them and leave without a launch
@@ -35,7 +35,7 @@ using ScriptableObjectScripts;
 
 namespace TinyMoonOrbitRemover
 {
-    [BepInPlugin("com.grimacester.solarexpanse.tinymoonsnoorbit", "Tiny Moon Orbit Remover", "1.0.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.tinymoonsnoorbit", "Tiny Moon Orbit Remover", "1.0.2")]
     public class Plugin : BaseUnityPlugin
     {
         const string Id = "com.grimacester.solarexpanse.tinymoonsnoorbit";
@@ -65,6 +65,7 @@ namespace TinyMoonOrbitRemover
 
         void Awake()
         {
+            gameObject.hideFlags |= UnityEngine.HideFlags.DontSave;   // without this the object BepInEx puts all mods on stops at the game's start, and Update() never runs
             if (started || Harmony.HasAnyPatches(Id)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
             started = true;
             Log = Logger;

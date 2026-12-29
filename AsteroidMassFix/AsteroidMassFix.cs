@@ -24,7 +24,7 @@ using Game.UI.Windows.Windows;
 
 namespace AsteroidMassFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.asteroidmassfix", "Asteroid Mass Fix", "1.6.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.asteroidmassfix", "Asteroid Mass Fix", "1.6.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -34,6 +34,7 @@ namespace AsteroidMassFix
 
         void Awake()
         {
+            gameObject.hideFlags |= UnityEngine.HideFlags.DontSave;   // without this the object BepInEx puts all mods on stops at the game's start, and Update() never runs
             Logger.LogInfo(ModCredit.Line);
             Log = Logger;
             if (!Config.Bind("General", "Enabled", true, "Realistic fuel, mass and size for whole-asteroid pushes, and the crash limit. false = the game's own rules for all of it. This fix ships in several mods; this switches it off whichever of them you have.").Value)

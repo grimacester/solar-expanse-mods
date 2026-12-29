@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Mission Names 1.4.1 - BepInEx 5 plugin for Solar Expanse.
+// Mission Names 1.4.2 - BepInEx 5 plugin for Solar Expanse.
 // 1.4.1: editing a route whose name you typed yourself keeps that name.
 // 1.4.0: a plain orbit is named by its body alone (MARS ORBIT = MARS): only where a ship comes from and
 // goes to matters, not ground vs orbit. Names.ShowOrbit=true brings the ORBIT word back. If both ends
@@ -44,7 +44,7 @@ using Game.UI.Windows.Elements.PlanMissionElements;
 
 namespace MissionNames
 {
-    [BepInPlugin("com.grimacester.solarexpanse.missionnames", "Mission Names", "1.4.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.missionnames", "Mission Names", "1.4.2")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.missionnames";
@@ -70,6 +70,7 @@ namespace MissionNames
 
         void Awake()
         {
+            gameObject.hideFlags |= UnityEngine.HideFlags.DontSave;   // without this the object BepInEx puts all mods on stops at the game's start, and Update() never runs
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
             Logger.LogInfo(ModCredit.Line);
             started = true;
@@ -94,7 +95,7 @@ namespace MissionNames
             if (def != null) { h.Patch(def, postfix: new HarmonyMethod(typeof(Plugin).GetMethod("DefaultPost", BindingFlags.Static | BindingFlags.NonPublic))); n++; }
             var sched = AccessTools.Method(typeof(PlanCyclicalMissionWindow), "OnClickSchedule");
             if (sched != null) { h.Patch(sched, prefix: new HarmonyMethod(typeof(Plugin).GetMethod("SchedulePre", BindingFlags.Static | BindingFlags.NonPublic)), postfix: new HarmonyMethod(typeof(Plugin).GetMethod("SchedulePost", BindingFlags.Static | BindingFlags.NonPublic))); n++; }
-            if (n == 3 && mApply != null) Log.LogInfo("Mission Names 1.4.1 active");
+            if (n == 3 && mApply != null) Log.LogInfo("Mission Names 1.4.2 active");
             else Log.LogWarning("Mission Names: only " + n + "/3 hooks found (game updated?)");
         }
 

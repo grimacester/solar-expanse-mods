@@ -58,7 +58,7 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace BalancedTransfer
 {
-    [BepInPlugin("com.grimacester.solarexpanse.balancedtransfer", "Balanced Transfer", "2.4.3")]
+    [BepInPlugin("com.grimacester.solarexpanse.balancedtransfer", "Balanced Transfer", "2.4.4")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.balancedtransfer";
@@ -83,6 +83,7 @@ namespace BalancedTransfer
 
         void Awake()
         {
+            gameObject.hideFlags |= UnityEngine.HideFlags.DontSave;   // without this the object BepInEx puts all mods on stops at the game's start, and Update() never runs
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
             Logger.LogInfo(ModCredit.Line);
             started = true;
@@ -105,7 +106,7 @@ namespace BalancedTransfer
             n += Hook(h, AccessTools.Method(typeof(PlanCyclicalMissionWindow), "SetMode"), "SetModePost", false);
             n += Hook(h, AccessTools.Method(typeof(PlanCyclicalMissionWindow), "OnClickSchedule"), "SchedulePre", true);
             n += Hook(h, AccessTools.Method(typeof(SpaceCraftCyclicalMissionController), "TryPlanCycleMission"), "ReplanPre", true);
-            Log.LogInfo("Balanced Transfer 2.4.3 active: " + n + "/7 hooks, fuel cap " + cfgMult.Value + "x, " + routes.Count + " Balanced routes");
+            Log.LogInfo("Balanced Transfer 2.4.4 active: " + n + "/7 hooks, fuel cap " + cfgMult.Value + "x, " + routes.Count + " Balanced routes");
         }
 
         int Hook(Harmony h, MethodBase target, string name, bool prefix)

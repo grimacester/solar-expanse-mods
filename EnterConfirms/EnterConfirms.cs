@@ -20,7 +20,7 @@ using UnityEngine.UI;
 
 namespace EnterConfirms
 {
-    [BepInPlugin("com.grimacester.solarexpanse.enterconfirms", "Enter Confirms", "1.2.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.enterconfirms", "Enter Confirms", "1.2.2")]
     public class Plugin : BaseUnityPlugin
     {
         static bool started;
@@ -33,6 +33,7 @@ namespace EnterConfirms
 
         void Awake()
         {
+            gameObject.hideFlags |= UnityEngine.HideFlags.DontSave;   // without this the object BepInEx puts all mods on stops at the game's start, and Update() never runs
             if (started) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
             Logger.LogInfo(ModCredit.Line);
             started = true;
@@ -43,7 +44,7 @@ namespace EnterConfirms
             cfgNext = Config.Bind("PlanMission", "EnterPressesNext", true, "With no popup open, Enter presses Next in the plan-mission windows");
             mNext = AccessTools.Method(typeof(Game.UI.Windows.Windows.PlanMissionWindow), "ForTutorialFunctionGetNextButton", new[] { typeof(bool) });
             if (fYes == null || fNo == null) { Logger.LogWarning("Enter Confirms: popup buttons not found (game updated?); not active"); enabled = false; return; }
-            Logger.LogInfo("Enter Confirms 1.2.1 active: Enter = Yes in popups, Next in mission planning");
+            Logger.LogInfo("Enter Confirms 1.2.2 active: Enter = Yes in popups, Next in mission planning");
         }
 
         static bool Usable(Button b) { return b != null && b.gameObject.activeInHierarchy && b.interactable; }

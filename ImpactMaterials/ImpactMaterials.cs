@@ -28,7 +28,7 @@ using ScriptableObjectScripts;
 
 namespace ImpactMaterials
 {
-    [BepInPlugin("com.grimacester.solarexpanse.impactmaterials", "Impact Materials", "1.5.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.impactmaterials", "Impact Materials", "1.5.3")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -40,6 +40,7 @@ namespace ImpactMaterials
 
         void Awake()
         {
+            gameObject.hideFlags |= UnityEngine.HideFlags.DontSave;   // without this the object BepInEx puts all mods on stops at the game's start, and Update() never runs
             Logger.LogInfo(ModCredit.Line);
             Log = Logger;
             Vaporize = Config.Bind("Impact", "VaporizeVolatiles", true,

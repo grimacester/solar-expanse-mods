@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// UXTweaks Trim 1.6.3 - BepInEx 5 plugin for Solar Expanse.
+// UXTweaks Trim 1.6.4 - BepInEx 5 plugin for Solar Expanse.
 // Fixes for problems UXTweaks causes or leaves, in one place (bundled with the compatibility patches).
 // 1.6.0: SPACECRAFT / LAUNCH VEHICLES lists on a planet or station page ran down over the sections
 // below once 4+ ships were queued. UXTweaks lifts the lists' row cap (maxRows 1000), and a queue add
@@ -30,7 +30,7 @@ using Game.UI.Windows.Windows;
 
 namespace UXTweaksTrim
 {
-    [BepInPlugin("com.grimacester.solarexpanse.uxtweakstrim", "UXTweaks Trim", "1.6.3")]
+    [BepInPlugin("com.grimacester.solarexpanse.uxtweakstrim", "UXTweaks Trim", "1.6.4")]
     [BepInDependency("com.mod.solarexpanse.uxtweaks", BepInDependency.DependencyFlags.HardDependency)]
     public class Plugin : BaseUnityPlugin
     {
@@ -48,6 +48,7 @@ namespace UXTweaksTrim
 
         void Awake()
         {
+            gameObject.hideFlags |= UnityEngine.HideFlags.DontSave;   // without this the object BepInEx puts all mods on stops at the game's start, and Update() never runs
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
             Logger.LogInfo(ModCredit.Line);
             started = true;
@@ -83,7 +84,7 @@ namespace UXTweaksTrim
             int shipRows = Config.Bind("PlanetPage", "ShipListVisibleRows", 4, "Rows the SPACECRAFT and LAUNCH VEHICLES lists show before they scroll (3 or more; 0 = UXTweaks behaviour, show every row)").Value;
             bool shipLv = Config.Bind("PlanetPage", "ShipListIncludeLaunchVehicles", true, "Also make the LAUNCH VEHICLES list scroll the same way").Value;
             int shipHooks = shipRows > 0 ? ShipLists.Init(h, Logger, shipRows, shipLv) : 0;
-            Logger.LogInfo("UXTweaks Trim 1.6.3: maxPerRow=" + maxPerRow + ", cyclical=" + cyc + ", oneWay=" + one + ", listExpansion off=" + exp + ", resize on row change=" + resizeOn + ", ship lists " + (shipHooks > 0 ? Math.Max(3, shipRows) + " rows (" + shipHooks + " hooks)" : "off") + ", " + n + " UXTweaks features switched off, shared font material in " + SharedFonts(h) + "/2 places");
+            Logger.LogInfo("UXTweaks Trim 1.6.4: maxPerRow=" + maxPerRow + ", cyclical=" + cyc + ", oneWay=" + one + ", listExpansion off=" + exp + ", resize on row change=" + resizeOn + ", ship lists " + (shipHooks > 0 ? Math.Max(3, shipRows) + " rows (" + shipHooks + " hooks)" : "off") + ", " + n + " UXTweaks features switched off, shared font material in " + SharedFonts(h) + "/2 places");
         }
 
         // Reading or setting TMP_Text.fontMaterial makes a copy of the material that nothing ever destroys.

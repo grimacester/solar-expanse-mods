@@ -13,6 +13,7 @@
 // Save safety: the asteroids are saved under the game's own Outer Belt group (same orbit), and moved into the new
 // groups when the save loads. A save made with this mod still loads after the mod is removed: the asteroids stay,
 // listed under Outer Belt.
+// 1.7.1: the new bodies are also made when no other mod keeps the BepInEx object running (they never came with only our mods installed).
 // 1.7.0: big and small random rocks of the Kuiper Belt come in a steady mix (3 small, then 1 big), and a used-up rock is
 // replaced by the kind that is missing. Before, the number of giants was fixed from the slots left beside the named bodies
 // (1 of 2) and stayed 1 after the named bodies had been pulled away and 9 or 10 slots were random.
@@ -40,7 +41,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.7.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.7.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -52,6 +53,7 @@ namespace OuterBelts
 
         void Awake()
         {
+            gameObject.hideFlags |= UnityEngine.HideFlags.DontSave;   // without this the object BepInEx puts all mods on stops at the game's start, and Update() never runs
             Logger.LogInfo(ModCredit.Line);
             Instance = this;
             Log = Logger;

@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Fleet Launch Fix 1.4.2 - BepInEx 5 plugin for Solar Expanse.
+// Fleet Launch Fix 1.4.3 - BepInEx 5 plugin for Solar Expanse.
 // A mission sometimes never departs: it launches, then sits at the start forever while its progress climbs
 // past 100% and its planned intercept drifts into the past. It happens to a ship that once flew as an
 // extra member of a multi-ship mission (one beyond the formation slots the game draws): the game switches
@@ -38,7 +38,7 @@ using Game.UI.Windows.Elements.PlanMissionElements;
 
 namespace FleetLaunchFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.fleetlaunchfix", "Fleet Launch Fix", "1.4.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.fleetlaunchfix", "Fleet Launch Fix", "1.4.3")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.fleetlaunchfix";
@@ -52,6 +52,7 @@ namespace FleetLaunchFix
 
         void Awake()
         {
+            gameObject.hideFlags |= UnityEngine.HideFlags.DontSave;   // without this the object BepInEx puts all mods on stops at the game's start, and Update() never runs
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
             Logger.LogInfo(ModCredit.Line);
             started = true;
@@ -117,7 +118,7 @@ namespace FleetLaunchFix
                 else Log.LogWarning("Route load hook not found (game updated?)");
             }
             catch (Exception e) { Log.LogWarning("Route load hook failed: " + e.Message); }
-            Log.LogInfo("Fleet Launch Fix 1.4.2 active: " + n + "/6 hooks");
+            Log.LogInfo("Fleet Launch Fix 1.4.3 active: " + n + "/6 hooks");
         }
 
         static string Name(Spacecraft sc)

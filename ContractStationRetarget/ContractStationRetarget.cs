@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Contract Station Retarget 1.0.0 - BepInEx 5 plugin for Solar Expanse.
+// Contract Station Retarget 1.0.1 - BepInEx 5 plugin for Solar Expanse.
 // Vanilla: a contract objective that says "on your space station" (e.g. have a solar panel on the Mars
 // station) is tied to the station you built for the contract. If that station is scrapped or destroyed,
 // the objective keeps pointing at it and can never be finished.
@@ -26,7 +26,7 @@ using Manager;
 
 namespace ContractStationRetarget
 {
-    [BepInPlugin("com.grimacester.solarexpanse.contractstationretarget", "Contract Station Retarget", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.contractstationretarget", "Contract Station Retarget", "1.0.1")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.contractstationretarget";
@@ -49,6 +49,7 @@ namespace ContractStationRetarget
 
         void Awake()
         {
+            gameObject.hideFlags |= UnityEngine.HideFlags.DontSave;   // without this the object BepInEx puts all mods on stops at the game's start, and Update() never runs
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
             Logger.LogInfo(ModCredit.Line);
             started = true;
@@ -62,7 +63,7 @@ namespace ContractStationRetarget
             new Harmony(HarmonyId).Patch(destroy, postfix: new HarmonyMethod(typeof(Plugin), nameof(DestroyPost)));
             try { LoadSaveManager.StaticOnSaveStateLoaded += ok => Later(3, "load"); } catch (Exception e) { Log.LogWarning("Load hook not set: " + e.Message); }
             try { ObjectInfoManager.OnCreatedSpaceStation += o => Later(3, "new station"); } catch (Exception e) { Log.LogWarning("Station-built hook not set: " + e.Message); }
-            Log.LogInfo("Contract Station Retarget 1.0.0 active");
+            Log.LogInfo("Contract Station Retarget 1.0.1 active");
         }
 
         static void DestroyPost(ObjectInfo __instance)

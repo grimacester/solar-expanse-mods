@@ -26,7 +26,7 @@ using Manager;
 
 namespace StationRemovalRedirect
 {
-    [BepInPlugin("com.grimacester.solarexpanse.stationremovalredirect", "Station Removal Redirect", "1.0.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.stationremovalredirect", "Station Removal Redirect", "1.0.2")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.stationremovalredirect";
@@ -48,6 +48,7 @@ namespace StationRemovalRedirect
 
         void Awake()
         {
+            gameObject.hideFlags |= UnityEngine.HideFlags.DontSave;   // without this the object BepInEx puts all mods on stops at the game's start, and Update() never runs
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
             Logger.LogInfo(ModCredit.Line);
             started = true;
@@ -57,7 +58,7 @@ namespace StationRemovalRedirect
             if (target == null || fA == null || fB == null || fEnd == null || fRoutes == null) { Log.LogWarning("Station Removal Redirect: game code not found (game updated?); not active"); return; }
             new Harmony(HarmonyId).Patch(target, prefix: new HarmonyMethod(typeof(Plugin).GetMethod("DestroyPre", BindingFlags.Static | BindingFlags.NonPublic)));
             try { LoadSaveManager.StaticOnSaveStateLoaded += OnLoaded; } catch (Exception e) { Log.LogWarning("Load hook not set: " + e.Message); }
-            Log.LogInfo("Station Removal Redirect 1.0.1 active");
+            Log.LogInfo("Station Removal Redirect 1.0.2 active");
         }
 
         static bool Loading()

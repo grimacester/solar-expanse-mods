@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Load Climate Fix 1.1.0 - BepInEx 5 plugin for Solar Expanse (part of the Bug Fixes bundle and of Realistic Climate).
+// Load Climate Fix 1.1.1 - BepInEx 5 plugin for Solar Expanse (part of the Bug Fixes bundle and of Realistic Climate).
 // Problem: loading a save changes the climate. Europa was saved at 18 C and came back at -53 C.
 // Cause (build 0.26.12.2.15): ObjectInfo.AfterLoadState runs preWarmInitCalculationsPerObject (15) climate steps for every
 // body, and each one really moves vapour, water and ice (HabitabilityParametersNew.UpdateDepositStates), a month's worth,
@@ -21,7 +21,7 @@ using Manager;
 
 namespace LoadClimateFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.loadclimatefix", "Load Climate Fix", "1.1.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.loadclimatefix", "Load Climate Fix", "1.1.1")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.loadclimatefix";
@@ -35,6 +35,7 @@ namespace LoadClimateFix
 
         void Awake()
         {
+            gameObject.hideFlags |= UnityEngine.HideFlags.DontSave;   // without this the object BepInEx puts all mods on stops at the game's start, and Update() never runs
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
             Logger.LogInfo(ModCredit.Line);
             started = true;
@@ -46,7 +47,7 @@ namespace LoadClimateFix
                 var m = AccessTools.Method(typeof(ObjectInfo), "Manager.ISaveStateDataProvider.AfterLoadState");
                 if (m == null || mUpdate == null) { Log.LogError("Load Climate Fix: the game's load step was not found, nothing changed"); return; }
                 new Harmony(HarmonyId).Patch(m, prefix: new HarmonyMethod(typeof(Plugin), nameof(Pre)) { priority = Priority.First }, finalizer: new HarmonyMethod(typeof(Plugin), nameof(Fin)));
-                Log.LogInfo("Load Climate Fix 1.1.0 active" + (enabledCfg.Value ? "" : ", switched off in config") + "; small world temperatures: " + small);
+                Log.LogInfo("Load Climate Fix 1.1.1 active" + (enabledCfg.Value ? "" : ", switched off in config") + "; small world temperatures: " + small);
             }
             catch (Exception e) { Log.LogError("Load Climate Fix hook failed: " + e.Message); }
         }
