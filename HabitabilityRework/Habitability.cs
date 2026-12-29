@@ -1045,7 +1045,7 @@ namespace HabitabilityRework
             tip.CustomTextFromCode = cur + "\n\n" + NoteMark + note + "</color>";
         }
 
-        static string Pen(double v) { return v >= 100 ? "unlivable" : "habitability -" + F(v, "0"); }
+        static string Pen(double v) { return v >= 100 ? "unlivable" : "<nobr>habitability -" + F(v, "0") + "</nobr>"; }
 
         // Gear: only the heaviest single need costs habitability. Hit text for one need (0 pressure, 1 air, 2 temperature).
         static string GearHit(Env e, int part, double v)

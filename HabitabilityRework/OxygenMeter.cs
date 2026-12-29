@@ -178,6 +178,10 @@ namespace HabitabilityRework
 
         // Share of the surface under water for a water amount in "ideal" units (the game's ideal is Earth's ocean per surface area, 71% there).
         internal static double SeaShare(double ratio) { return 1 - Math.Exp(-1.238 * Math.Max(0, ratio)); }
+        // What the tooltip shows (playtest 2026-12-29): up to the ideal the share of the surface under water, above it the amount of water
+        // in proportion (71 = one ideal), so it passes 100 and says how much there is to remove. The two meet at the ideal; the number
+        // never jumps or falls. Display only: Realistic Climate's sea cover stays under 100.
+        internal static double SeaPercent(double ratio) { return 100 * Math.Max(SeaShare(ratio), SeaShare(1) * ratio); }
         // Green is the Agricultural Complex's own range (0.3-1.2 of the ideal); red is next to no sea, or next to no land.
         const double FarmWaterMin = 0.3, FarmWaterMax = 1.2;
         internal static int WaterLevel(double ratio) { return ratio < 0.03 || ratio > 3 ? 0 : ratio < FarmWaterMin || ratio > FarmWaterMax ? 1 : 2; }
@@ -192,7 +196,7 @@ namespace HabitabilityRework
             int level = WaterLevel(ratio);
             if (tip != null)
                 tip.CustomTextFromCode = "<size=14><font=\"Oxanium-Medium SDF\"><b><color=white>WATER</color></b></font></size>\n\n" +
-                    "Liquid water: " + Tinted(level, Mt(now) + ", " + F(100 * SeaShare(ratio), "0") + "% sea") +
+                    "Liquid water: " + Tinted(level, Mt(now) + ", " + F(SeaPercent(ratio), "0") + "% sea") +
                     "\nIdeal: " + Mt(ideal) + ", 71% sea like Earth";
             SetIcon(elem, AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.water, level);
         }

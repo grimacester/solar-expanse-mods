@@ -4,6 +4,7 @@
 // radiation dose, the gear needed outdoors, confinement, explosive air, volcanism), scored per kind of housing, and it
 // drives supply use and population growth. Ships with the Teddit data (teddit.json + yaml in the same folder) that adds
 // magnetic shields, lava-tube and floating cities, gravity countermeasures and water recycling.
+// 2.9.1: the water tooltip's sea percentage goes on above 100 with the amount of water (twice the ideal = 142%); "habitability -6" no longer breaks across lines.
 // 2.9.0: on Earth the oxygen tooltip always shows CO2 and adds the level before industry warmed it (0.00028 atm), a target for fixing Earth.
 // 2.8.9: the oxygen tooltip gives oxygen and CO2 in atm instead of kPa, like the pressure tooltip.
 // 2.8.8: the pressure tooltip gives both steps: no pressure suit from 0.15 atm, breathable from 0.35 with enough oxygen.
@@ -45,7 +46,7 @@ using UnityEngine;
 
 namespace HabitabilityRework
 {
-    [BepInPlugin("com.grimacester.solarexpanse.habitabilityrework", "Habitability Rework", "2.9.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.habitabilityrework", "Habitability Rework", "2.9.1")]
     [BepInDependency("com.grimacester.solarexpanse.realisticclimate", BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
