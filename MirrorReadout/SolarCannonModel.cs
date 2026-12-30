@@ -2,8 +2,8 @@
 // The solar cannons' own model (part of Realistic Mirrors and Shades since 1.18.0; [Model] NewCannonModel): a wedge of 246 equal panels, 1218 km wide
 // away from the planet and 960 km toward it, 1048 km tall, so that a ring fills its orbit. In the middle a gun with a barrel to each side turns in
 // three rings. Display only.
-//  - Cannons with a target aim: every target has its own spot in the sky, at random, in front or behind, never more than 57 degrees from straight
-//    ahead, and all its cannons point there. From their ring no beam can meet the planet they circle at 60 degrees or less. The spot drifts slowly.
+//  - Cannons with a target aim: every target has its own spot in the sky, at random, in front or behind, within 8 degrees of the plane the planets
+//    move in, where there is something to shoot at, and never more than 57 degrees from straight ahead, and all its cannons point there. From their ring no beam can meet the planet they circle at 60 degrees or less. The spot drifts slowly.
 //    It is not where the target really is: that direction would often be blocked by the planet or the Sun.
 //  - A gold beam leaves one end only and fades after two barrel lengths. The fins on that barrel glow, and so does the radiator ring on the
 //    back, half as strongly; both light up the back of the panels. Without a target: barrel straight, all dark.
@@ -20,7 +20,7 @@ namespace MirrorStationKeeping
     static class SolarCannonModel
     {
         internal const float HeightKm = 1048f, HeightUnits = 10.48f, WideKm = 1218f, NarrowKm = 960f, GapKm = 20f;
-        const float MaxAim = 57f, MinAim = 14f, TurnSpeed = 14f;   // degrees, degrees a second
+        const float MaxAim = 54f, MinAim = 14f, OffPlane = 8f, TurnSpeed = 14f;   // degrees, degrees a second
         const float BeamUnits = 6f, BeamHalf = 0.24f, FlameUnits = 0.62f, FlameHalf = 0.085f;
         // the thrusters' nozzles in model units (their opening is at z = -0.17)
         static readonly float[] Nozzles = { -4.525f, -5.200f, -1.145f, -5.200f, 3.035f, -5.200f, -3.189f, -3.120f, 1.196f, -3.120f, 4.781f, -3.120f, -5.037f, -1.040f, 3.338f, -1.040f, -3.467f, 1.040f, 5.293f, 1.040f, -5.549f, 3.120f, -1.350f, 3.120f, 3.649f, 3.120f, -3.803f, 5.200f, 1.401f, 5.200f, 5.805f, 5.200f, -0.840f, -3.960f, 5.149f, -1.880f, -5.661f, 1.880f, 0.840f, 3.960f };
@@ -28,7 +28,8 @@ namespace MirrorStationKeeping
         static ConfigEntry<bool> on;
         static ConfigEntry<float> beamLight, finGlow, ringGlow, heatLight, burst, gunLight;
         static GameObject model;
-        static Material panel, dark, fin, muzzle, window, beam, flame, spot, lampGlow, warm, ringHot, lampOff;
+        static Material panel, dark, fin, muzzle, window, beam, flame, spot, lampGlow, warm, ringHot, lampOff, lampOn, dotOn;
+        const float LampLight = 0.6f, DotLight = 0.65f, PanelSheen = 1.5f;   // the red lamps next to the mirrors' ones; the panels' reflection next to 1.18.0
         static Mesh beamMesh, flameMesh, dots, lampMesh;
         static bool ready;
         static Action<string> log = delegate { };
@@ -64,7 +65,7 @@ namespace MirrorStationKeeping
             if (prefab == null || solid == null || light == null || !solid.isSupported || !light.isSupported) throw new Exception(prefab == null ? "no model" : "no shader");
             if (!MirrorModel.Paints()) throw new Exception("no film shader");
             model = prefab;
-            panel = New(solid, "CannonPanel", 0, new Color(0.075f, 0.125f, 0.30f)); fin = New(solid, "CannonFin", 1, new Color(0.17f, 0.17f, 0.18f));
+            panel = New(solid, "CannonPanel", 0, new Color(0.075f, 0.125f, 0.30f)); panel.SetFloat("_Sheen", PanelSheen); fin = New(solid, "CannonFin", 1, new Color(0.17f, 0.17f, 0.18f));
             dark = New(solid, "CannonBack", 4, new Color(0.036f, 0.039f, 0.047f));
             muzzle = New(solid, "CannonMuzzle", 2, Color.black); window = New(solid, "CannonWindow", 3, new Color(1.25f, 0.85f, 0.45f));
             foreach (var r in model.GetComponentsInChildren<MeshRenderer>(true))
@@ -91,11 +92,30 @@ namespace MirrorStationKeeping
             flame = New(light, "CannonThrusters", 0, Color.white); flame.SetFloat("_Kind", 1); flame.SetFloat("_Length", FlameUnits); flame.SetFloat("_Width", FlameHalf);
             beamMesh = BeamMesh(); flameMesh = FlameMesh();
             var lights = model.GetComponentsInChildren<MeshFilter>(true).FirstOrDefault(m => m.name == "Cannon_Lights");
-            var at = lights != null && lights.sharedMesh != null && lights.sharedMesh.isReadable ? Pieces(lights.sharedMesh) : new List<Vector3>();
+            var at = lights != null && lights.sharedMesh != null && lights.sharedMesh.isReadable ? Pieces(lights.sharedMesh).Where(p => !Crowded(p)).ToList() : new List<Vector3>();
+            lampOn = Dimmer(MirrorModel.Lamp, LampLight); dotOn = Dimmer(MirrorModel.Dot, DotLight);
+            fewer.Clear();
             dots = at.Count > 0 ? MirrorModel.DotMesh(at) : null;
             block = new MaterialPropertyBlock();
             ready = true;
             log("Solar cannon model: loaded, " + model.GetComponentsInChildren<MeshFilter>(true).Length + " parts, " + at.Count + " lamps, " + Nozzles.Length / 2 + " thrusters");
+        }
+
+        static Material Dimmer(Material m, float light) { var d = new Material(m) { name = m.name + "Cannon", hideFlags = HideFlags.HideAndDontSave }; d.SetColor("_Silver", m.GetColor("_Silver") * light); return d; }
+
+        // 1.19.1: the frame's eight lamps right outside the radiator ring, which has lamps of its own, are left out.
+        static bool Crowded(Vector3 lamp) { float r = new Vector2(lamp.x, lamp.y).magnitude; return r > 3.1f && r < 3.7f; }
+        static readonly Dictionary<Mesh, Mesh> fewer = new Dictionary<Mesh, Mesh>();
+        static Mesh Fewer(Mesh all)
+        {
+            Mesh m;
+            if (all == null || !all.isReadable) return all;
+            if (fewer.TryGetValue(all, out m) && m != null) return m;
+            m = UnityEngine.Object.Instantiate(all); m.name = all.name + "Fewer"; m.hideFlags = HideFlags.HideAndDontSave;
+            var middle = Middles(all); var t = all.triangles; var keep = new List<int>();
+            for (int i = 0; i < t.Length; i += 3) if (!Crowded(middle[t[i]])) { keep.Add(t[i]); keep.Add(t[i + 1]); keep.Add(t[i + 2]); }
+            m.SetTriangles(keep, 0, false);
+            return fewer[all] = m;
         }
 
         static bool Is(Material m, string name) { return m != null && (m.name == name || m.name.StartsWith(name + " ", StringComparison.Ordinal)); }
@@ -154,7 +174,9 @@ namespace MirrorStationKeeping
         }
 
         // The middle of every separate piece of a mesh (one piece = one lamp).
-        static List<Vector3> Pieces(Mesh mesh)
+        static List<Vector3> Pieces(Mesh mesh) { return Middles(mesh).Distinct().ToList(); }
+        // The same for every corner of the mesh.
+        static Vector3[] Middles(Mesh mesh)
         {
             var v = mesh.vertices; var t = mesh.triangles; var first = new Dictionary<Vector3Int, int>(); var up = new int[v.Length];
             for (int i = 0; i < v.Length; i++)
@@ -167,7 +189,7 @@ namespace MirrorStationKeeping
             for (int i = 0; i < t.Length; i += 3) { int a = top(t[i]); up[top(t[i + 1])] = a; up[top(t[i + 2])] = a; }
             var lo = new Dictionary<int, Bounds>();
             for (int i = 0; i < v.Length; i++) { int k = top(i); Bounds b; if (lo.TryGetValue(k, out b)) b.Encapsulate(v[i]); else b = new Bounds(v[i], Vector3.zero); lo[k] = b; }
-            return lo.Values.Select(b => b.center).ToList();
+            return Enumerable.Range(0, v.Length).Select(i => lo[top(i)].center).ToArray();
         }
 
         // ---- the ring ----
@@ -214,7 +236,7 @@ namespace MirrorStationKeeping
                 for (int i = 0; i < ms.Length; i++)
                     if (Is(ms[i], "SC_Sheet")) ms[i] = panel;
                     else if (Is(ms[i], "SC_SheetBack")) ms[i] = dark;
-                    else if (Is(ms[i], "SC_Light")) { ms[i] = MirrorModel.Lamp; d.lamps.Add(r); }
+                    else if (Is(ms[i], "SC_Light")) { ms[i] = lampOn; d.lamps.Add(r); var mf = r.GetComponent<MeshFilter>(); mf.sharedMesh = Fewer(mf.sharedMesh); }
                     else if (Is(ms[i], "SC_Window")) ms[i] = window;
                     else if (Is(ms[i], "SC_Fin")) { ms[i] = fin; fins.Add(r); }
                     else if (Is(ms[i], "SC_Muzzle")) { ms[i] = muzzle; muzzles.Add(r); }
@@ -240,7 +262,9 @@ namespace MirrorStationKeeping
             d.yaw = all.Where(t => t.name == "Cannon_Yaw" || t.name == "Cannon_Yaw_LOD1").ToArray();
             d.pitch = all.Where(t => t.name == "Cannon_Gun" || t.name == "Cannon_Gun_LOD1").ToArray();
             var both = new List<Renderer>();
-            if (dots != null) both.Add(d.dots = Extra(go.transform, "Cannon_LampDots", dots, MirrorModel.Dot, layer));
+            if (dots != null) both.Add(d.dots = Extra(go.transform, "Cannon_LampDots", dots, dotOn, layer));
+            // a value of its own keeps Unity from merging the dots of several cannons into one mesh, in which their shader makes them vanish
+            if (d.dots != null) { block.Clear(); block.SetFloat("_Dot", 1 + (id & 1023) * 1e-5f); d.dots.SetPropertyBlock(block); }
             if (lampGlow != null) both.Add(Extra(go.transform, "Cannon_SpotlightGlow", lampMesh, lampGlow, layer));
             both.Add(d.thrusters = Extra(go.transform, "Cannon_ThrusterFlash", flameMesh, flame, layer));
             block.Clear(); block.SetFloat(PSeed, Mathf.Repeat((id & 0xffff) * 0.6180339f, 1f)); d.thrusters.SetPropertyBlock(block);
@@ -286,12 +310,14 @@ namespace MirrorStationKeeping
         }
 
         // The spot in the sky of one target: x, y in the ring's plane, z toward the Sun. The drift takes a few minutes there and back.
-        struct Sky { public float tilt, round, a, b; public bool behind; }
-        static Vector3 At(Sky s, float time)
+        // side = degrees to the left or right of the Sun line, along the plane of the planets; off = degrees above or below that plane, whose upright is north.
+        struct Sky { public float side, off, a, b; public bool left, behind; }
+        static Vector3 At(Sky s, float time, Vector3 north)
         {
-            float tilt = Mathf.Clamp(s.tilt + 6 * Mathf.Sin(time * 0.031f + s.a), MinAim, MaxAim) * Mathf.Deg2Rad;
-            float round = (s.round + 25 * Mathf.Sin(time * 0.019f + s.b) + 6 * Mathf.Sin(time * 0.047f + s.a)) * Mathf.Deg2Rad;
-            return new Vector3(Mathf.Sin(tilt) * Mathf.Cos(round), Mathf.Sin(tilt) * Mathf.Sin(round), s.behind ? -Mathf.Cos(tilt) : Mathf.Cos(tilt));
+            float side = Mathf.Clamp(s.side + 6 * Mathf.Sin(time * 0.031f + s.a), MinAim, MaxAim) * Mathf.Deg2Rad * (s.left ? -1 : 1);
+            float off = Mathf.Clamp(s.off + 2 * Mathf.Sin(time * 0.023f + s.b), -OffPlane, OffPlane) * Mathf.Deg2Rad;
+            var ahead = Vector3.ProjectOnPlane(Vector3.forward, north).normalized; var across = Vector3.Cross(north, ahead);
+            return (ahead * ((s.behind ? -1 : 1) * Mathf.Cos(side)) + across * Mathf.Sin(side)) * Mathf.Cos(off) + north * Mathf.Sin(off);
         }
         static readonly System.Random dice = new System.Random();
         // Out of twelve random spots the one farthest from the other targets' spots, so that groups can be told apart.
@@ -300,16 +326,17 @@ namespace MirrorStationKeeping
             var best = new Sky(); float most = -1; var o = others.ToArray();
             for (int i = 0; i < 12; i++)
             {
-                var s = new Sky { tilt = Mathf.Lerp(MinAim + 6, MaxAim - 6, Mathf.Sqrt((float)dice.NextDouble())), round = 360 * (float)dice.NextDouble(), a = 6.28f * (float)dice.NextDouble(), b = 6.28f * (float)dice.NextDouble(), behind = dice.Next(2) == 0 };
-                float near = 180; foreach (var x in o) near = Mathf.Min(near, Vector3.Angle(At(s, clock), At(x, clock)));
+                var s = new Sky { side = Mathf.Lerp(MinAim + 5, MaxAim - 5, (float)dice.NextDouble()), off = Mathf.Lerp(2 - OffPlane, OffPlane - 2, (float)dice.NextDouble()), left = dice.Next(2) == 0, a = 6.28f * (float)dice.NextDouble(), b = 6.28f * (float)dice.NextDouble(), behind = dice.Next(2) == 0 };
+                float near = 180; foreach (var x in o) near = Mathf.Min(near, Vector3.Angle(At(s, clock, Vector3.up), At(x, clock, Vector3.up)));
                 if (near > most) { most = near; best = s; }
             }
             return best;
         }
-        internal static Vector3 Spot(int key, int target)
+        // north = upright of the plane the planets move in, in the same directions as the spot.
+        internal static Vector3 Spot(int key, int target, Vector3 north)
         {
             Crew c; Sky s;
-            return crews.TryGetValue(key, out c) && c.spots.TryGetValue(target, out s) ? At(s, clock) : Vector3.forward;
+            return crews.TryGetValue(key, out c) && c.spots.TryGetValue(target, out s) ? At(s, clock, north) : Vector3.forward;
         }
 
         // Who aims where. Cannons keep their target when the numbers change; only as many as needed turn to another one.
@@ -360,12 +387,12 @@ namespace MirrorStationKeeping
 
         // Places one cannon: panels toward the Sun, wide end away from the planet, gun toward its target's spot (0 = none).
         // right, up = two fixed directions in the ring's plane.
-        internal static void Place(GameObject host, Vector3 toSun, Vector3 outward, Vector3 right, Vector3 up, int key, int target)
+        internal static void Place(GameObject host, Vector3 toSun, Vector3 outward, Vector3 right, Vector3 up, Vector3 north, int key, int target)
         {
             Dressed d;
             if (!dressed.TryGetValue(host.GetInstanceID(), out d) || d.go == null) return;
             if (Vector3.ProjectOnPlane(outward, toSun).sqrMagnitude > 1e-10f) host.transform.rotation = Quaternion.LookRotation(toSun, outward);
-            Vector3 spot = target != 0 ? Spot(key, target) : Vector3.forward;
+            Vector3 spot = target != 0 ? Spot(key, target, new Vector3(Vector3.Dot(north, right), Vector3.Dot(north, up), Vector3.Dot(north, toSun)).normalized) : Vector3.forward;
             bool behind = spot.z < 0;
             if (behind) spot = -spot;   // the barrel's other end points there
             // First the light goes out, then the gun turns, then it fires again.
@@ -420,7 +447,7 @@ namespace MirrorStationKeeping
             bool off = hot.z > 0.08f;   // the red lamps make way for the glowing ring
             if (off == d.lampsOff) return;
             d.lampsOff = off;
-            foreach (var r in d.lamps) if (r != null) r.sharedMaterial = off ? lampOff : MirrorModel.Lamp;
+            foreach (var r in d.lamps) if (r != null) r.sharedMaterial = off ? lampOff : lampOn;
             if (d.dots != null) d.dots.enabled = !off;
         }
         static void Beam(MeshRenderer r, float power)

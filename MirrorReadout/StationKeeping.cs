@@ -401,6 +401,34 @@ namespace MirrorStationKeeping
         }
     }
 
+    // 1.19.1: the plane the planets of a body's own star move in, from where they are now: the plane through the star that lies closest to all of
+    // them, starting from Z, the game's upright, which decides alone when there are too few planets or they stand in a line.
+    static class PlanetPlane
+    {
+        static readonly Dictionary<ObjectInfo, KeyValuePair<float, Vector3>> known = new Dictionary<ObjectInfo, KeyValuePair<float, Vector3>>();
+        static Vector3 At(ObjectInfo o) { return o.NBody != null ? o.NBody.transform.position : o.transform.position; }
+        static ObjectInfo StarOf(ObjectInfo o) { for (int i = 0; i < 8 && o != null && o.parentObjectInfo != null; i++) o = o.parentObjectInfo; return o; }
+        internal static Vector3 North(ObjectInfo body)
+        {
+            var star = StarOf(body);
+            if (star == null) return Vector3.forward;
+            KeyValuePair<float, Vector3> k;
+            if (known.TryGetValue(star, out k) && Time.unscaledTime - k.Key < 1f) return k.Value;
+            double xx = 0.5, yy = 0.5, xy = 0, xz = 0, yz = 0; Vector3 from = At(star);
+            foreach (var o in MonoBehaviourSingleton<Manager.ObjectInfoManager>.Instance.allObjectInfos)
+            {
+                if (o == null || o.parentObjectInfo != star || o.objectTypes != Data.EObjectTypes.Planet) continue;
+                var d = (At(o) - from).normalized;
+                xx += d.x * d.x; yy += d.y * d.y; xy += d.x * d.y; xz += d.x * d.z; yz += d.y * d.z;
+            }
+            double det = xx * yy - xy * xy;   // the plane z = -a x - b y with the least squares
+            var n = new Vector3((float)((xy * yz - yy * xz) / det), (float)((xy * xz - xx * yz) / det), 1f).normalized;
+            if (known.Count > 20) known.Clear();
+            known[star] = new KeyValuePair<float, Vector3>(Time.unscaledTime, n);
+            return n;
+        }
+    }
+
     [HarmonyPatch(typeof(SpawnPoinObjectOnOrbit), "Update")]
     static class HoldPatch
     {
@@ -1013,7 +1041,7 @@ namespace MirrorStationKeeping
                         SolarCannonModel.Tick(Time.frameCount, tc == null || tc.CurrentTimeScale > 0f ? Time.unscaledDeltaTime : 0f);
                         var bo = BodyOf(parent, mo);
                         int target = bo == null ? 0 : CannonTarget(parent.GetInstanceID(), __instance.GetInstanceID(), g, bo);
-                        SolarCannonModel.Place(mo.gameObject, toSun, pos - center, inPlane, Vector3.Cross(toSun, inPlane).normalized, parent.GetInstanceID(), target);
+                        SolarCannonModel.Place(mo.gameObject, toSun, pos - center, inPlane, Vector3.Cross(toSun, inPlane).normalized, PlanetPlane.North(bo), parent.GetInstanceID(), target);
                     }
                 }
                 else if (cannon)
