@@ -1,5 +1,7 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Facility Order 1.6.0 - BepInEx 5 plugin for Solar Expanse.
+// Facility Order 1.7.0 - BepInEx 5 plugin for Solar Expanse.
+// 1.7.0: the headquarters comes first on the page, before the modules (domingo's suggestion on the Workshop).
+// It is a group of its own, "hq", in the order option, so it can be moved. Before, it was filed under production.
 // 1.6.0: one-time projects (such as the super greenhouse gas project) come right after the modules, before
 // the population buildings. A project is a terraforming building with no upkeep, power, crew or off switch.
 // 1.5.0: group order, modules-first and the per-building log are config options (BepInEx\config).
@@ -15,6 +17,7 @@
 // facility's group is logged once to BepInEx\LogOutput.log for checking.
 // The planet/station page lists facilities and modules in the order they were built, so every
 // body looks different. This sorts that list the same way everywhere (default order, configurable):
+//   0 Headquarters
 //   1 Automated modules (construction equipment first, then the rest by the groups below), then one-time projects
 //   2 Habitation  3 Power  4 Surface transport (mass drivers, rails, launch facilities)
 //   5 Research labs  6 Hydroponics / food  7 Vehicle assembly  8 Mining  9 Production  10 Everything else
@@ -41,7 +44,7 @@ using Game.UI.Windows.Windows;
 
 namespace FacilityOrder
 {
-    [BepInPlugin("com.grimacester.solarexpanse.facilityorder", "Facility Order", "1.6.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.facilityorder", "Facility Order", "1.7.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.facilityorder";
@@ -57,13 +60,15 @@ namespace FacilityOrder
         const int Ability_Refiner = 2, Ability_BuildSpacecraft = 4, Ability_CrewCapacity = 8, Ability_Lab = 16, Ability_EnergyProduction = 32,
                   Ability_EnergyStorage = 64, Ability_Mining = 1024, Ability_ConstructionEquipment = 4096, Ability_CrewTransport = 8192, Ability_MirrorOrShade = 16384;
 
-        // Kind numbers: 0 construction, 1 habitation, 3 power, 4 transport, 5 research, 6 food,
-        // 7 vehicle assembly, 8 mining, 9 production, 10 other (2 unused). The config order maps each
+        // Kind numbers: 0 construction, 1 habitation, 2 headquarters, 3 power, 4 transport, 5 research, 6 food,
+        // 7 vehicle assembly, 8 mining, 9 production, 10 other. The config order maps each
         // kind to a rank. Modules get +0, facilities +100 when ModulesFirst is on.
-        static readonly string[] KindNames = { "construction", "habitation", "-", "power", "transport", "research", "food", "assembly", "mining", "production", "other" };
-        const string DefaultOrder = "construction,habitation,power,transport,research,food,assembly,mining,production,other";
+        static readonly string[] KindNames = { "construction", "habitation", "hq", "power", "transport", "research", "food", "assembly", "mining", "production", "other" };
+        const int KindHq = 2;
+        const string OrderBefore17 = "construction,habitation,power,transport,research,food,assembly,mining,production,other";
+        const string DefaultOrder = "hq,construction,habitation,power,transport,research,food,assembly,mining,production,other";
         static readonly int[] rank = new int[11];
-        static bool modulesFirst = true, projectsEarly = true, verbose;
+        static bool modulesFirst = true, projectsEarly = true, hqTop = true, verbose;
 
         void Awake()
         {
@@ -72,7 +77,9 @@ namespace FacilityOrder
             started = true;
             Log = Logger;
             // 1.5.0: the group order, the modules-first split and the per-building log are config options.
-            string order = Config.Bind("Order", "Groups", DefaultOrder, "Group order for finished buildings, comma separated. Names: " + string.Join(", ", KindNames) + ". Groups left out go after the listed ones. Terraforming is always last, except one-time projects (see ProjectsAfterModules).").Value;
+            var groups = Config.Bind("Order", "Groups", DefaultOrder, "Group order for finished buildings, comma separated. Names: " + string.Join(", ", KindNames) + ". Groups left out go after the listed ones, except hq. With hq at the start of the list, or left out, the headquarters is the very first building, before the modules; anywhere else it takes that place among the ground facilities. Terraforming is always last, except one-time projects (see ProjectsAfterModules).");
+            if (groups.Value.Replace(" ", "") == OrderBefore17) groups.Value = DefaultOrder;   // never changed by the player: show hq in the list
+            string order = groups.Value;
             modulesFirst = Config.Bind("Order", "ModulesFirst", true, "Show station / automated modules before ground facilities").Value;
             projectsEarly = Config.Bind("Order", "ProjectsAfterModules", true, "Show one-time projects (terraforming buildings with no upkeep, power, crew or off switch) right after the modules. Off: they stay last with the other terraforming buildings").Value;
             verbose = Config.Bind("Debug", "LogGroups", false, "Write each building's group to the BepInEx log once").Value;
@@ -84,6 +91,7 @@ namespace FacilityOrder
                 if (idx >= 0 && rank[idx] >= 40) rank[idx] = pos++;
                 else if (raw.Trim().Length > 0) Log.LogWarning("Facility Order: unknown group '" + raw.Trim() + "' in config, ignored");
             }
+            hqTop = rank[KindHq] == 0 || rank[KindHq] >= 40;
             fMine = AccessTools.Field(typeof(FacilityBaseDescriptor), "resourcesToMine");
             fSorting = AccessTools.Field(typeof(FacilityBaseDescriptor), "sortingShop");
             fWorkers = AccessTools.Field(typeof(FacilityBaseDescriptor), "needWorkersToWork");
@@ -96,7 +104,7 @@ namespace FacilityOrder
             var setData = AccessTools.Method(typeof(Game.UI.Windows.Elements.ObjectInfoElements.UIFacilityList), "SetData", new[] { typeof(List<Facility>) });
             if (setData != null) new Harmony(HarmonyId).Patch(setData, postfix: new HarmonyMethod(typeof(Plugin).GetMethod("SetDataPost", BindingFlags.Static | BindingFlags.NonPublic)));
             else Log.LogWarning("UIFacilityList.SetData not found; tile positions not fixed");
-            if (replaced == 1) Log.LogInfo("Facility Order 1.6.0 active");
+            if (replaced == 1) Log.LogInfo("Facility Order 1.7.0 active");
             else Log.LogWarning("Facility Order: expected 1 sort step, found " + replaced + " (game updated?)");
         }
 
@@ -157,7 +165,7 @@ namespace FacilityOrder
             if (groupCache.TryGetValue(d, out g)) return g;
             int k = Kind(d);
             // modules are 0-50 when they come first, ground facilities 100-150; projects go in between
-            g = projectsEarly && IsProject(d) ? (modulesFirst ? 90 : -1) : IsTerraform(d) ? 900 : (modulesFirst && d.facilityType != FacilityBaseDescriptor.EFacilityType.Module ? 100 : 0) + (k >= 0 && k < rank.Length ? rank[k] : 50);
+            g = k == KindHq && hqTop ? -10 : projectsEarly && IsProject(d) ? (modulesFirst ? 90 : -1) : IsTerraform(d) ? 900 : (modulesFirst && d.facilityType != FacilityBaseDescriptor.EFacilityType.Module ? 100 : 0) + (k >= 0 && k < rank.Length ? rank[k] : 50);
             groupCache[d] = g;
             if (verbose && groupCache.Count <= 300) Log.LogInfo("Group " + g + " shop " + Shop(d) + " type " + d.facilityType + " ability " + (int)d.specialAbilityFacilityNew + " : " + d.ID);
             return g;
@@ -222,10 +230,18 @@ namespace FacilityOrder
             return bits > 4 ? 0 : ab;
         }
 
+        // The game marks the headquarters by its id only (build_hq); its type is Other and its ability Refiner.
+        static bool IsHq(string id)
+        {
+            return id.IndexOf("headquarter", StringComparison.OrdinalIgnoreCase) >= 0
+                || id.Split('_').Any(w => w.Equals("hq", StringComparison.OrdinalIgnoreCase));
+        }
+
         static int Kind(FacilityBaseDescriptor d)
         {
             int ab = Ab(d);
             string id = d.ID ?? "";
+            if (IsHq(id)) return KindHq;
             if ((ab & Ability_ConstructionEquipment) != 0 || id.IndexOf("construction", StringComparison.OrdinalIgnoreCase) >= 0 && id.IndexOf("equip", StringComparison.OrdinalIgnoreCase) >= 0) return 0;
             if ((ab & Ability_Lab) != 0) return 5;
             if (IsFood(d)) return 6;
