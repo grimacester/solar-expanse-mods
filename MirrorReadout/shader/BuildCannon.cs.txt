@@ -1,0 +1,16 @@
+// Unity editor script: same steps as BuildPlanetLight.cs.txt, project with Assets\SolarCannon.shader and Assets\CannonLight.shader. Run
+// BuildCannon.Run, then copy Out\cannon_shaders.bundle to MirrorReadout\embedded\. The model, solar_cannon.bundle, comes from the author's 3D Modeling project.
+using System.IO;
+using UnityEditor;
+
+public static class BuildCannon
+{
+    public static void Run() { if (!Build()) EditorApplication.Exit(3); }
+    public static bool Build()
+    {
+        PlayerSettings.colorSpace = UnityEngine.ColorSpace.Gamma;
+        Directory.CreateDirectory("Out");
+        var b = new AssetBundleBuild { assetBundleName = "cannon_shaders.bundle", assetNames = new[] { "Assets/SolarCannon.shader", "Assets/CannonLight.shader", "Assets/CannonSpot.shader" } };
+        return BuildPipeline.BuildAssetBundles("Out", new[] { b }, BuildAssetBundleOptions.ChunkBasedCompression | BuildAssetBundleOptions.StrictMode, BuildTarget.StandaloneWindows64) != null;
+    }
+}

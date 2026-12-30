@@ -109,6 +109,7 @@ namespace MirrorStationKeeping
                 + "Venus ~1,011,000 km = 167 radii, Mercury ~220,000 km = 90 radii. That far they are too small to see, so the default is a display distance.");
             MirrorBehind.Bind(Config);
             MirrorModel.Init(Config, m => Log.LogInfo(m), m => Log.LogError(m));
+            SolarCannonModel.Init(Config, m => Log.LogInfo(m), m => Log.LogError(m));
             MirrorOrbit = Config.Bind("Orbit", "MirrorOrbit", true,
                 "Mirrors fly a dawn-dusk polar orbit: the ring turns along the day/night line, so they never pass into the body's shadow.");
             OrbitClock = Config.Bind("Orbit", "OrbitClock", "Visual",
@@ -207,6 +208,27 @@ namespace MirrorStationKeeping
                 foreach (var f in facs) if (f != null && MirrorReadout.Plugin.IsCannon(fFacDesc(f))) { cannonHomes.Add(__instance); return; }
             }
             catch { }
+        }
+        // 1.18.0: how many cannons at this body aim at which target (target id + 1), all companies together. Only those switched on.
+        internal static void CannonAims(ObjectInfo body, Dictionary<int, long> into)
+        {
+            foreach (var d in cannonHomes)
+            {
+                if (d == null || d.ListFacility == null) continue;
+                var oi = fObjectInfo(d);
+                if (oi == null || fParent(oi) != body) continue;
+                foreach (var x in d.ListFacility)
+                {
+                    var f = x as Game.ObjectInfoDataScripts.CustomFacilitiesAndModules.SpaceMirrorOrShadeFacility;
+                    if (f == null || f.Targets == null || !MirrorReadout.Plugin.IsCannon(fFacDesc(f))) continue;
+                    foreach (var t in f.Targets)
+                    {
+                        var o = t != null && t.allocatedCount > 0 ? (ObjectInfo)t.target : null;
+                        if (o == null) continue;
+                        long n; into.TryGetValue(o.id + 1, out n); into[o.id + 1] = n + t.allocatedCount;
+                    }
+                }
+            }
         }
         static void DrawCannons()
         {
@@ -429,6 +451,13 @@ namespace MirrorStationKeeping
             }
             return g;
         }
+        static int CannonTarget(int key, int id, Group g, ObjectInfo body)
+        {
+            var want = SolarCannonModel.Ask(key, Time.unscaledTime);   // once a second
+            if (want != null) { ExtraModelsPatch.CannonAims(body, want); SolarCannonModel.Share(key, MemberIds(g)); }
+            return SolarCannonModel.TargetOf(key, id);
+        }
+        static IEnumerable<int> MemberIds(Group g) { foreach (var m in g.members) if (m != null) yield return m.GetInstanceID(); }
         static void Reindex(Group g)
         {
             g.index.Clear();
@@ -484,21 +513,22 @@ namespace MirrorStationKeeping
         internal static int RingCapacity(double r0, double s) { return RingCap(r0, s, 0) * MaxRings; }
         // 1.5.1: how many rings are in use. One ring until it is half full; past that the mirrors spread over two rings
         // (more only when the inner ring can't hold its share).
-        internal static int RingsUsed(int total, double r0, double s)
+        internal static int RingsUsed(int total, double r0, double s, int most = int.MaxValue)
         {
-            int cap0 = RingCap(r0, s, 0);
+            int cap0 = Math.Min(most, RingCap(r0, s, 0));   // 1.18.0: most = what fits of the wedge-shaped cannons
             if (MaxRings <= 1 || total <= Math.Max(1, cap0 / 2)) return 1;
             return Math.Min(MaxRings, Math.Max(2, (total + cap0 - 1) / cap0));
         }
         // 1.5.1: the models take turns between the rings (lower, upper, lower ...), interleaved.
-        // 1.17.2: every ring has the same number of places, so the rings alternate all the way round. A total that does not divide by the rings
-        // leaves the last place on the outer rings open for the next model, which then moves nobody. Before, such rings were spaced by their
-        // own count (29: 14 + 15): in step on one side and side by side on the other, which looked as if one ring turned slower.
+        // 1.17.2 gave every ring the same number of places, which left a gap in the outer rings when the total does not divide by the rings.
+        // 1.19.0: every ring is filled evenly all the way round, whatever the total; the odd ones go to the outermost rings, which have the most room.
         internal static int RingSlot(int index, int total, int rings, out int slot, out int places)
         {
             total = Math.Max(1, total); rings = Math.Max(1, Math.Min(rings, total));
-            slot = index / rings; places = (total + rings - 1) / rings;
-            return index % rings;
+            int each = total / rings, more = total % rings;
+            if (index < each * rings) { slot = index / rings; int ring = index % rings; places = each + (ring >= rings - more ? 1 : 0); return ring; }
+            slot = each; places = each + 1;
+            return rings - more + (index - each * rings);
         }
         // Angle of a slot: each ring starts one shared step after the one inside it, which makes the zigzag.
         internal static float RingAngle(int ring, int slot, int places, int rings)
@@ -656,6 +686,22 @@ namespace MirrorStationKeeping
             var mf = r.GetComponent<MeshFilter>();
             return mf != null && mf.sharedMesh != null && mf.sharedMesh.name.StartsWith("SphereHighPoly", StringComparison.Ordinal);
         }
+        // 1.19.0: every drawn mesh of a body except this mod's own models. Their rigs are left out as a whole: with 70 solar cannons that is
+        // about 2,000 meshes, which were all looked at every two seconds.
+        static readonly List<MeshRenderer> own = new List<MeshRenderer>();
+        static List<MeshRenderer> OwnMeshes(ObjectInfo body)
+        {
+            own.Clear();
+            if (body.GetComponentInParent<SpawnPoinObjectOnOrbit>() == null) Walk(body.transform);
+            return own;
+        }
+        static void Walk(Transform t)
+        {
+            SpawnPoinObjectOnOrbit rig; MeshRenderer r;
+            if (!t.gameObject.activeSelf || t.TryGetComponent(out rig)) return;
+            if (t.TryGetComponent(out r)) own.Add(r);
+            for (int i = 0; i < t.childCount; i++) Walk(t.GetChild(i));
+        }
         static BodyInfo Measure(Transform parent, ObjectInfo body)
         {
             BodyInfo have;
@@ -682,7 +728,7 @@ namespace MirrorStationKeeping
                 // Now: list every drawing renderer once per body in the log, and take the smallest planet-sized one
                 // (>= 25% of the largest, so markers and lights are skipped). BodyRadiusPick = Largest restores 1.3.6.
                 var cands = new List<MeshRenderer>(); float maxR = 0f;
-                foreach (var rr in body.GetComponentsInChildren<MeshRenderer>(false))
+                foreach (var rr in OwnMeshes(body))
                 {
                     if (rr.GetComponentInParent<SpawnPoinObjectOnOrbit>() != null) continue;   // our own models
                     if (rr.GetComponentInParent<Game.VisualizationScripts.ObjectOrbitVisualization>() != null) continue;   // 1.6.5: the drag-and-drop ring
@@ -730,10 +776,11 @@ namespace MirrorStationKeeping
             var info = Measure(parent, body);
             if (info == null) return;
             float visR = info.visR, rendR = info.rendR, colR = info.colR; double realKm = info.realKm; string rendName = info.rendName;
-            bool own = k == Kind.Mirror && MirrorModel.On;
-            float size = own ? MirrorModel.Dress(ooo.gameObject).lossyScale.x * MirrorModel.HeightUnits : LocalSize(sp.Spawn) * (k == Kind.Shade ? ShadeSide : 1f);   // 1.3.6: the shade mesh is a square set corner-up in its own box, so its side = box / sqrt 2
+            bool own = k == Kind.Mirror && MirrorModel.On, gun = k == Kind.Cannon && SolarCannonModel.On;
+            float size = own ? MirrorModel.Dress(ooo.gameObject).lossyScale.x * MirrorModel.HeightUnits : gun ? SolarCannonModel.Dress(ooo.gameObject).lossyScale.x * SolarCannonModel.HeightUnits : LocalSize(sp.Spawn) * (k == Kind.Shade ? ShadeSide : 1f);   // 1.3.6: the shade mesh is a square set corner-up in its own box, so its side = box / sqrt 2
             float wantKm = k == Kind.Shade ? Plugin.ShadeSizeKm.Value : Plugin.MirrorSizeKm.Value;
             if (own) wantKm *= MirrorModel.HeightKm / MirrorModel.SlotKm;   // 1.16.0: MirrorSizeKm stays the slot on the ring, the model is taller
+            if (gun) wantKm *= SolarCannonModel.HeightKm / MirrorModel.SlotKm;   // 1.18.0
             float want = visR > 0f ? (float)(wantKm * visR / realKm) : 0f;
             // 1.3.7: every shade the same drawn size at every body, not scaled to the body (the game draws planets at
             // different km per unit: Venus 1.49 units per 1000 km, Mercury ~3). FixedShadeUnits 1.457 = 978 km at Venus's scale.
@@ -835,8 +882,10 @@ namespace MirrorStationKeeping
                 }
 
                 // Centre of this model's array, then its slot in the hexagon.
-                Vector3 inPlane = Vector3.Cross(toSun, Vector3.up);
-                if (inPlane.sqrMagnitude < 1e-8f) inPlane = Vector3.Cross(toSun, Vector3.forward);
+                // 1.19.0: measured from Z, which stands upright on the plane the planets move in. Before it was Y, which lies in that plane:
+                // twice a year the Sun line swept past it, and every ring and shade array made a quick half turn.
+                Vector3 inPlane = Vector3.Cross(toSun, Vector3.forward);
+                if (inPlane.sqrMagnitude < 1e-8f) inPlane = Vector3.Cross(toSun, Vector3.up);
                 inPlane.Normalize();
                 int slot = index; Vector3 c = toSun;
                 if (k == Kind.Mirror)
@@ -845,7 +894,7 @@ namespace MirrorStationKeeping
                     float a = Plugin.MirrorAngle.Value * Mathf.Deg2Rad;
                     c = (toSun * Mathf.Cos(a) + inPlane * side * Mathf.Sin(a)).normalized;
                 }
-                Vector3 u = Vector3.Cross(c, Vector3.up);
+                Vector3 u = Vector3.Cross(c, Vector3.forward);
                 if (u.sqrMagnitude < 1e-8f) u = inPlane;
                 u.Normalize();
                 Vector3 v = Vector3.Cross(u, c).normalized;
@@ -866,13 +915,20 @@ namespace MirrorStationKeeping
                     float baseRadii = Plugin.MirrorOrbitRadii.Value > 0f ? Plugin.MirrorOrbitRadii.Value : (known ? radial.magnitude / ob.visR : 1.2f);
                     if (cannon) baseRadii = CannonBase(parent, ob, known, baseRadii);
                     else if (known && MirrorModel.On && g.members.Count > 1) baseRadii = Mathf.Max(baseRadii, (float)(MirrorModel.FirstRingKm / ob.realKm));   // 1.16.0: small moons: the station ends must not meet in the middle
+                    int most = int.MaxValue;
+                    if (cannon && known && SolarCannonModel.On)
+                    {
+                        double slotKm = MirrorModel.SlotKm / Math.Max(1f, Plugin.MirrorSizeKm.Value);   // the setting scales the models: count in kilometres of the unscaled one
+                        baseRadii = Mathf.Max(baseRadii, (float)(SolarCannonModel.FirstRingKm(ob.realKm * slotKm, g.members.Count) / (ob.realKm * slotKm)));
+                        most = SolarCannonModel.Places(ob.realKm * baseRadii * slotKm);
+                    }
                     int slot0 = index, onRing = Mathf.Max(1, g.members.Count), ringNo = 0, ringsUsed = 1;
                     if (known)
                     {
                         double sz = DesignSize(__instance, k) * Mathf.Max(1f, Plugin.Spacing.Value);
                         if (sz > 0)
                         {
-                            ringsUsed = RingsUsed(g.members.Count, baseRadii * ob.visR, sz);
+                            ringsUsed = RingsUsed(g.members.Count, baseRadii * ob.visR, sz, most);
                             ringNo = RingSlot(index, g.members.Count, ringsUsed, out slot0, out onRing); ringRadii = (float)(RingR(baseRadii * ob.visR, sz, ringNo, cannon) / ob.visR);
                         }
                     }
@@ -947,7 +1003,20 @@ namespace MirrorStationKeeping
                 //   Mirror: face bisects the Sun and the body (bounces sunlight down onto it); edge along the ring.
                 //   Shade: face square to the Sun; edge along the body's north-south line, so the array lines up.
                 Vector3 pos = spawn.position;
-                if (cannon)
+                if (cannon && SolarCannonModel.On)
+                {
+                    var mo = Model(__instance);
+                    if (mo != null)
+                    {
+                        SolarCannonModel.Dress(mo.gameObject);
+                        var tc = MonoBehaviourSingleton<Manager.TimeController>.Instance;
+                        SolarCannonModel.Tick(Time.frameCount, tc == null || tc.CurrentTimeScale > 0f ? Time.unscaledDeltaTime : 0f);
+                        var bo = BodyOf(parent, mo);
+                        int target = bo == null ? 0 : CannonTarget(parent.GetInstanceID(), __instance.GetInstanceID(), g, bo);
+                        SolarCannonModel.Place(mo.gameObject, toSun, pos - center, inPlane, Vector3.Cross(toSun, inPlane).normalized, parent.GetInstanceID(), target);
+                    }
+                }
+                else if (cannon)
                     Orient(__instance, k, toSun, Vector3.Cross(toSun, pos - center));   // flat: face square to the Sun, no tilt toward the body
                 else if (k == Kind.Mirror && MirrorModel.On)
                 {

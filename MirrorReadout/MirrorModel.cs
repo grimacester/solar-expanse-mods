@@ -1,7 +1,7 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // The mirrors' own model (part of Realistic Mirrors and Shades since 1.16.0): a tall, slightly bowed frame, 1480 x 800 km, that holds 288 flat
 // mirror sheets, 950,000 km2 together, each turned a little differently. Red lights on the dark back, a control station on the edge nearest the
-// planet. The solar cannon keeps the game's mirror model.
+// planet. The solar cannon has its own (SolarCannonModel.cs).
 // Model: embedded\space_mirror.bundle, from the author's 3D Modeling project (1 unit = 100 km, +Z = mirror side, -Y = station end).
 // Film: embedded\mirrorsheet.bundle (shader\MirrorSheet.shader). The sheets flash one by one when they throw the Sun at the camera.
 using System;
@@ -41,19 +41,12 @@ namespace MirrorStationKeeping
             if (!on.Value) return;
             try
             {
-                var sh = Load("mirrorsheet.bundle").OfType<Shader>().FirstOrDefault();
+                var sh = Film();
                 model = Load("space_mirror.bundle").OfType<GameObject>().FirstOrDefault();
                 if (sh == null || !sh.isSupported || model == null) { error("Mirror model: " + (model == null ? "model" : "film shader") + " did not load, mirrors keep the game's model"); return; }
                 film = new Material(sh) { name = "MirrorFilm", hideFlags = HideFlags.HideAndDontSave };
                 film.SetFloat("_Flash", flash.Value * 0.85f); flash.SettingChanged += delegate { film.SetFloat("_Flash", flash.Value * 0.85f); };
-                // the dark back: a black film with a faint sheen, so the sheets can be told apart
-                back = new Material(sh) { name = "MirrorBack", hideFlags = HideFlags.HideAndDontSave };
-                back.SetColor("_Silver", new Color(0.04f, 0.043f, 0.052f)); back.SetFloat("_Flash", 0f); back.SetFloat("_Glare", 0.10f);
-                // the red lights, which would vanish in the distance, where they are smaller than a pixel
-                lamp = new Material(sh) { name = "MirrorLamp", hideFlags = HideFlags.HideAndDontSave };
-                lamp.SetColor("_Silver", new Color(2.4f, 0.18f, 0.10f) * LampLight); lamp.SetFloat("_Lamp", 1f);
-                dot = new Material(lamp) { name = "MirrorLampDot", hideFlags = HideFlags.HideAndDontSave };
-                dot.SetColor("_Silver", new Color(1.3f, 0.10f, 0.06f) * LampLight); dot.SetFloat("_Lamp", 2f); dot.SetFloat("_Cull", 0f);
+                Paints();
                 dots = Dots();
                 block = new MaterialPropertyBlock();
                 ready = true;
@@ -62,7 +55,29 @@ namespace MirrorStationKeeping
             catch (Exception e) { error("Mirror model failed to load, mirrors keep the game's model: " + e); }
         }
 
-        static UnityEngine.Object[] Load(string file)
+        static Shader filmShader;
+        static Shader Film() { if (filmShader == null) filmShader = Load("mirrorsheet.bundle").OfType<Shader>().FirstOrDefault(); return filmShader; }
+
+        // The lamps, the same on mirrors and solar cannons (SolarCannonModel.cs).
+        internal static Material Lamp { get { return lamp; } }
+        internal static Material Dot { get { return dot; } }
+        internal static bool Paints()
+        {
+            if (back != null && lamp != null && dot != null) return true;
+            var sh = Film();
+            if (sh == null || !sh.isSupported) return false;
+            // the dark back: a black film with a faint sheen, so the sheets can be told apart
+            back = new Material(sh) { name = "MirrorBack", hideFlags = HideFlags.HideAndDontSave };
+            back.SetColor("_Silver", new Color(0.04f, 0.043f, 0.052f)); back.SetFloat("_Flash", 0f); back.SetFloat("_Glare", 0.10f);
+            // the red lights, which would vanish in the distance, where they are smaller than a pixel
+            lamp = new Material(sh) { name = "MirrorLamp", hideFlags = HideFlags.HideAndDontSave };
+            lamp.SetColor("_Silver", new Color(2.4f, 0.18f, 0.10f) * LampLight); lamp.SetFloat("_Lamp", 1f);
+            dot = new Material(lamp) { name = "MirrorLampDot", hideFlags = HideFlags.HideAndDontSave };
+            dot.SetColor("_Silver", new Color(1.3f, 0.10f, 0.06f) * LampLight); dot.SetFloat("_Lamp", 2f); dot.SetFloat("_Cull", 0f);
+            return true;
+        }
+
+        internal static UnityEngine.Object[] Load(string file)
         {
             using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(file))
             {
@@ -128,7 +143,13 @@ namespace MirrorStationKeeping
                 if (k < 0) sum.Add(new Vector4(v.x, v.y, v.z, 1)); else sum[k] += new Vector4(v.x, v.y, v.z, 1);
             }
             foreach (var s in sum) at.Add((Vector3)s / s.w);
-            PickLamps(at); int whole = at.Count; at = lampsOn;
+            PickLamps(at);
+            log("Mirror model: " + lampsOn.Count + " of " + at.Count + " lamps lit");
+            return DotMesh(lampsOn);
+        }
+
+        internal static Mesh DotMesh(List<Vector3> at)
+        {
             var pos = new List<Vector3>(); var turn = new List<Vector4>(); var tri = new List<int>();
             foreach (var p in at)
             {
@@ -138,7 +159,6 @@ namespace MirrorStationKeeping
             }
             var mesh = new Mesh { name = "MirrorLampDots", hideFlags = HideFlags.HideAndDontSave };
             mesh.SetVertices(pos); mesh.SetNormals(pos.Select(x => Vector3.back).ToList()); mesh.SetUVs(3, turn); mesh.SetTriangles(tri, 0); mesh.RecalculateBounds();
-            log("Mirror model: " + at.Count + " of " + whole + " lamps lit");
             return mesh;
         }
 
