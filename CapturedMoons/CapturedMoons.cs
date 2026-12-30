@@ -50,7 +50,7 @@ using Game.Info;
 
 namespace CapturedMoons
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.10.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.10.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -237,6 +237,7 @@ namespace CapturedMoons
         {
             BeltSlots.Tick();
             if (sizeOn && Time.realtimeSinceStartup >= nextSize) { nextSize = Time.realtimeSinceStartup + 1f; SizeTick(); }
+            SizeSome();
             if (pending.Count == 0 || Time.realtimeSinceStartup < nextCheck) return;
             nextCheck = Time.realtimeSinceStartup + 0.5f;
             if (Manager.LoadSaveManager.OnExtractAllFromSaveData) return;
@@ -397,10 +398,24 @@ namespace CapturedMoons
                 foreach (var o in sized.Keys.Where(x => x == null).ToList()) sized.Remove(o);
                 captives.RemoveWhere(x => x == null);
                 if (sizeMoons) SizeMoons();
-                foreach (var a in captives.ToList()) SizeCaptive(a);
+                if (toSize.Count == 0) foreach (var a in captives) toSize.Enqueue(a);
                 LogEnds();
             }
             catch (Exception e) { if (sizeErr++ < 3) Log.LogWarning("Drawn sizes skipped: " + e.Message); }
+        }
+        // 1.10.2: the captured bodies take turns, a few in every frame. All of them at once took about 10 ms, a small stutter every second.
+        static readonly Queue<ObjectInfo> toSize = new Queue<ObjectInfo>();
+        static void SizeSome()
+        {
+            if (toSize.Count == 0) return;
+            if (Manager.LoadSaveManager.OnExtractAllFromSaveData) { toSize.Clear(); return; }
+            for (int n = 1 + captives.Count / 40; n > 0 && toSize.Count > 0; n--)
+            {
+                var a = toSize.Dequeue();
+                if (a == null || !captives.Contains(a)) continue;
+                try { SizeCaptive(a); }
+                catch (Exception e) { if (sizeErr++ < 3) Log.LogWarning("Drawn sizes skipped: " + e.Message); }
+            }
         }
 
         static readonly List<ObjectInfo> plainMoons = new List<ObjectInfo>();   // moons the game draws at its one common size (or smaller)
