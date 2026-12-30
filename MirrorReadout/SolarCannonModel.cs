@@ -336,6 +336,7 @@ namespace MirrorStationKeeping
         internal static Vector3 Spot(int key, int target, Vector3 north)
         {
             Crew c; Sky s;
+            if (key == ViewKey) return ViewAim;
             return crews.TryGetValue(key, out c) && c.spots.TryGetValue(target, out s) ? At(s, clock, north) : Vector3.forward;
         }
 
@@ -383,6 +384,16 @@ namespace MirrorStationKeeping
         {
             Crew c; int t;
             return crews.TryGetValue(key, out c) && c.aims.TryGetValue(id, out t) ? t : 0;
+        }
+
+        // The cannon in the building's info window: stands still, firing from its back.
+        const int ViewKey = int.MinValue; static readonly Vector3 ViewAim = new Vector3(0.42f, 0.30f, -0.86f).normalized;
+        internal static void Pose(GameObject host, Vector3 toSun, Vector3 up)
+        {
+            Dressed d;
+            if (!dressed.TryGetValue(host.GetInstanceID(), out d) || d.go == null) return;
+            d.axis = -ViewAim; d.behind = true; d.target = 1; d.light = d.heatBack = d.heatRing = 1; d.heat = 0;
+            Place(host, toSun, up, Vector3.Cross(up, toSun).normalized, up, up, ViewKey, 1);
         }
 
         // Places one cannon: panels toward the Sun, wide end away from the planet, gun toward its target's spot (0 = none).
