@@ -2,7 +2,8 @@
 // Lists on a planet's page show all their rows instead of two or three; spacecraft and launch vehicles scroll after four.
 // How: the game sizes each list to (rows, but at most maxRows) x rowHeight. This raises maxRows, and Keeper corrects the height when
 // rows are taller than the game expects or arrive later, then lets the page lay itself out again.
-// The icon grids are laid out for eight columns but only seven fit, so the eighth was cut off: the number that fits is worked out here.
+// The icon grids have eight columns, but with up to two rows the game spaces them so wide that the eighth is cut off: they get the smaller
+// gap the game uses for longer lists. Should even that not fit, the grid gets fewer columns.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -89,6 +90,11 @@ namespace CameraChanges
             float gap = spread != null ? spread.gridSpacingMax : grid.spacing.x;
             float room = box.rect.width - grid.padding.left - grid.padding.right;
             int fit = Mathf.FloorToInt((room + gap) / (grid.cellSize.x + gap));
+            if (spread != null && fit < grid.constraintCount && Mathf.FloorToInt((room + spread.gridSpacingMin) / (grid.cellSize.x + spread.gridSpacingMin)) >= grid.constraintCount)
+            {
+                spread.gridSpacingMax = spread.gridSpacingMin;                          // all of them fit with the smaller gap the game uses for long lists
+                return;
+            }
             if (fit < 3 || fit >= grid.constraintCount) return;
             if ((int)columns.GetValue(list) == grid.constraintCount) columns.SetValue(list, fit);
             grid.constraintCount = fit;
@@ -110,6 +116,7 @@ namespace CameraChanges
                 if (ships) want = Mathf.Min(want, (int)maxRows.GetValue(list) * row);
                 if (n == 0) want = game;
                 if (Mathf.Abs(want - high) > 1f) { box.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, want); high = box.rect.height; }
+                if (ships && content > high + 1f && scroll.verticalScrollbar != null) scroll.verticalScrollbar.gameObject.SetActive(true);   // the game lets a list scroll only while its bar shows
             }
             bool moved = Mathf.Abs(high - seenBox) > 0.5f;
             seenBox = high; seenContent = content;
