@@ -25,7 +25,7 @@ namespace ColonyOverview
     public class OverviewWindow : UIWindow
     {
         internal const EWindowType Type = (EWindowType)7301;
-        const float W = 660, Top = 130, Tabs = 57, Side = 14;
+        const float W = 720, Top = 130, Tabs = 57, Side = 14;
         static readonly string[] TabNames = { "POWER", "LIFE", "RESOURCES", "LAUNCH" };
 
         // ---- building ----
@@ -38,7 +38,7 @@ namespace ColonyOverview
             var windows = AccessTools.Field(typeof(UIManager), "windows").GetValue(ui) as Dictionary<EWindowType, UIWindow>;
             var model = ui.GetWindow<ExplorationWindow>();
             var search = ui.GetWindow<SearchObjectWindow>();
-            if (windows == null || model == null || search == null) { Plugin.Log.LogWarning("the game's windows were not found, nothing added"); return false; }
+            if (windows == null || model == null || search == null) { Plugin.Log.LogDebug("no game windows here"); return false; } // the main menu has none
             if (windows.ContainsKey(Type) && windows[Type] != null) return false;
 
             // copied while switched off, so nothing in the copy starts before it is ready
@@ -177,8 +177,8 @@ namespace ColonyOverview
             var ph = input.placeholder as TMP_Text;
             if (ph != null) ph.text = "Find a destination";
             input.onValueChanged.AddListener(_ => { table.ToTop(); Rebuild(true); });
-            ddAdd = Drop(dropModel, launchBar, 320, 39, 150, PickAdd);
-            ddOptions = Drop(dropModel, launchBar, 480, 39, full - 480, PickOption);
+            ddAdd = Drop(dropModel, launchBar, 320, 39, 200, PickAdd);
+            ddOptions = Drop(dropModel, launchBar, 530, 39, full - 530, PickOption);
 
             note = Label("", body, 0, 90, full, 60);
             note.alignment = TextAlignmentOptions.Top;
@@ -246,6 +246,7 @@ namespace ColonyOverview
             d.onValueChanged = new TMP_Dropdown.DropdownEvent();
             d.ClearOptions();
             d.interactable = true;
+            if (d.itemText != null) { d.itemText.enableWordWrapping = false; d.itemText.overflowMode = TextOverflowModes.Ellipsis; }
             var arrow = g.transform.Find("ArrowButton");
             if (arrow != null)
             {
@@ -277,7 +278,8 @@ namespace ColonyOverview
 
         public override void Show()
         {
-            base.Show();
+            quiet = true; // switching the window on makes the tab group pick its first tab
+            try { base.Show(); } finally { quiet = false; }
             Guard("open", () =>
             {
                 bodiesKnown = null;
@@ -413,7 +415,7 @@ namespace ColonyOverview
 
         // ---- power ----
 
-        static readonly Col[] PowerCols = { new Col("Place", 250, true), new Col("Generation / day", 125), new Col("Consumption / day", 135), new Col("Balance", 110) };
+        static readonly Col[] PowerCols = { new Col("Place", 220, true), new Col("Generation / day", 150), new Col("Consumption / day", 165), new Col("Balance / day", 135) };
 
         void Power()
         {
@@ -486,7 +488,7 @@ namespace ColonyOverview
         // ---- resources ----
 
         static readonly string[] Measures = { "Quantity", "Net", "Lasts" };
-        static readonly Col[] ResourceCols = { new Col("Place", 150, true), new Col("Resource", 135, true), new Col("Quantity", 75), new Col("In / day", 70), new Col("Out / day", 70), new Col("Net", 75), new Col("Lasts", 55) };
+        static readonly Col[] ResourceCols = { new Col("Place", 172, true), new Col("Resource", 130, true), new Col("Quantity", 80), new Col("In / day", 74), new Col("Out / day", 82), new Col("Net", 76), new Col("Lasts", 60) };
         readonly List<ResourceDefinition> goods = new List<ResourceDefinition>();
 
         static bool Counts(ResourceDefinition rd)
@@ -709,7 +711,7 @@ namespace ColonyOverview
             Rebuild(true);
         }
 
-        static readonly Col[] LaunchCols = { new Col("Destination", 128, true), new Col("", 60, true), new Col("Depart", 86), new Col("In", 48), new Col("Δv", 50), new Col("Arrive", 86), new Col("Fuel", 108), new Col("Alarm", 44, Cell.Tick), new Col("", 22, Cell.Cross) };
+        static readonly Col[] LaunchCols = { new Col("Destination", 110, true), new Col("", 74, true), new Col("Depart", 104), new Col("In", 58), new Col("Δv", 42), new Col("Arrive", 104), new Col("Fuel min / max", 124), new Col("Alarm", 56, Cell.Tick), new Col("", 22, Cell.Cross) };
         static readonly Col[] LaunchColsNoDv = { LaunchCols[0], LaunchCols[1], LaunchCols[2], LaunchCols[3], LaunchCols[5], LaunchCols[6], LaunchCols[7], LaunchCols[8] };
 
         void Launch()
@@ -738,7 +740,7 @@ namespace ColonyOverview
                 var s = Finder.Get(o.id);
                 if (s == null || !s.Trips[0].Ok) return double.PositiveInfinity;
                 var t = s.Trips[0];
-                return by == "Arrive" ? t.Arr : by == "Δv" || by == "Fuel" ? t.Dv : t.Dep;
+                return by == "Arrive" ? t.Arr : by == "Δv" || by.StartsWith("Fuel") ? t.Dv : t.Dep;
             };
             to.Sort((a, b) =>
             {

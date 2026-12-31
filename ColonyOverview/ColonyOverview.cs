@@ -82,6 +82,7 @@ namespace ColonyOverview
             go.transform.SetAsLastSibling();
             var button = go.GetComponent<Button>();
             button.onClick = new Button.ButtonClickedEvent();
+            button.interactable = true; // the copied one is locked until its building stands
             button.onClick.AddListener(() => UIManager.Instance.Open(OverviewWindow.Type, null));
             var tip = go.GetComponent<ShowToolTip>();
             if (tip != null) { tip.KeyTooltip = ""; tip.CustomTextFromCode = "COLONY OVERVIEW"; }
