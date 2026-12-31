@@ -56,6 +56,8 @@ namespace ColonyOverview
             catch (Exception e) { Log.LogError("the game's menu was not found (game updated?), no button: " + e.Message); }
             try { h.Patch(AccessTools.Method(typeof(TimeController), "SetupFutureReferenceTimestamps"), postfix: new HarmonyMethod(typeof(Alarms), nameof(Alarms.Hook))); }
             catch (Exception e) { Log.LogError("day hook not found (game updated?), no launch alarms: " + e.Message); }
+            try { h.Patch(Memo.Saver(), postfix: new HarmonyMethod(typeof(Memo), nameof(Memo.OnSave)) { priority = Priority.Last }); }
+            catch (Exception e) { Log.LogError("save hook not found (game updated?), launch list and alarms are not saved: " + e.Message); }
         }
 
         internal static void Warn(string where, Exception e) { if (errors++ < 8) Log.LogWarning(where + ": " + e); }

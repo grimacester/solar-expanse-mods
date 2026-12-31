@@ -288,6 +288,27 @@ namespace ColonyOverview
         internal static void Set(string k, int v) { Store[Pre + k] = v; }
         internal static void Remove(string k) { Store.Remove(Pre + k); }
 
+        internal static System.Reflection.MethodBase Saver()
+        {
+            foreach (var m in typeof(DictionaryStringInt).GetMethods())
+                if (m.Name == "op_Implicit" && m.ReturnType == typeof(DictionaryStringInt)) return m;
+            throw new MissingMethodException("DictionaryStringInt.op_Implicit");
+        }
+
+        // The game makes the entries for the save but never puts them in the list, so it saves an empty one.
+        // Only our own are added. Runs last: Workable World Government adds its entries only to an empty list.
+        internal static void OnSave(Dictionary<string, int> __0, DictionaryStringInt __result)
+        {
+            try
+            {
+                var list = AccessTools.Field(typeof(DictionaryStringInt), "stringInt").GetValue(__result) as List<StringInt>;
+                if (list == null || __0 == null) return;
+                foreach (var kv in __0)
+                    if (kv.Key.StartsWith(Pre, StringComparison.Ordinal) && !list.Exists(x => x.key == kv.Key)) list.Add(new StringInt { key = kv.Key, val = kv.Value });
+            }
+            catch (Exception e) { Plugin.Warn("save", e); }
+        }
+
         internal static List<KeyValuePair<string, int>> All(string start)
         {
             var list = new List<KeyValuePair<string, int>>();
