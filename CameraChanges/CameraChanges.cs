@@ -1,5 +1,9 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Camera Changes 1.1.0 - BepInEx 5 plugin for Solar Expanse.
+// Camera & Interface 1.2.0 (Camera Changes until 1.1.0) - BepInEx 5 plugin for Solar Expanse.
+// This file: the camera on moons. Clicks.cs: clicks on the map and planning. PageLists.cs: lists on a planet's page. Notices.cs: notices.
+// The ideas for those three come from UXTweaks by Kahitar (github.com/Kahitar/SolarExpanse_UXTweaks); the code is our own.
+// With UXTweaks installed they stay off, so nothing is done twice.
+//
 // Problem: zoomed in on a moon while paused, the camera jumps out to the planet as soon as time runs.
 // Cause: above a time speed of 1000 (the slowest play speed is 5000) the game swaps the camera target from a moon to the body
 // it circles, because at high speed the planet would whirl through the view.
@@ -26,7 +30,7 @@ using UnityEngine;
 
 namespace CameraChanges
 {
-    [BepInPlugin("com.grimacester.solarexpanse.camerachanges", "Camera Changes", "1.1.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.camerachanges", "Camera & Interface", "1.2.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.camerachanges";
@@ -83,6 +87,7 @@ namespace CameraChanges
             }
             catch (Exception e) { Log.LogError("Camera fields not found (game updated?), mod stays off: " + e.Message); return; }
             try { conditional = AccessTools.FieldRefAccess<ObjectInfo, bool>("conditionalOrbitVisibility"); } catch (Exception e) { Warn("Small bodies", e); }
+            Clicks.Settings(Config); PageLists.Settings(Config); Notices.Settings(Config);
             var h = new Harmony(HarmonyId);
             int z = 0;
             try
@@ -101,7 +106,7 @@ namespace CameraChanges
                   + Hook(h, typeof(TimeController), "TimeStep", null, nameof(AfterStep))
                   + Hook(h, typeof(ObjectLabel2), "LateUpdate", nameof(Settle), null);
             Camera.onPreCull += BeforeDraw;
-            Log.LogInfo("Camera Changes active, " + n + "/5 hooks, closer zoom " + z + "/1");
+            Log.LogInfo("Camera active, " + n + "/5 hooks, closer zoom " + z + "/1");
             var go = new GameObject("CameraChanges") { hideFlags = HideFlags.HideAndDontSave };
             DontDestroyOnLoad(go);
             go.AddComponent<Runner>();
@@ -117,7 +122,33 @@ namespace CameraChanges
             catch (Exception e) { Log.LogWarning("Hook " + method + " failed (game updated?): " + e.Message); return 0; }
         }
 
-        static void Warn(string where, Exception e) { if (warned++ < 3) Log.LogWarning(where + " skipped: " + e.Message); }
+        internal static int Hook(Harmony h, Type from, System.Reflection.MethodInfo method, string pre, string post)
+        {
+            try
+            {
+                h.Patch(method, pre == null ? null : new HarmonyMethod(from, pre), post == null ? null : new HarmonyMethod(from, post));
+                return 1;
+            }
+            catch (Exception e) { Log.LogWarning("Hook for " + (pre ?? post) + " failed (game updated?): " + e.Message); return 0; }
+        }
+
+        // In the first frame, when every other mod is loaded.
+        internal static void Interface()
+        {
+            foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
+                if (a.GetType("SolarExpanseUXTweaks.Patches.ObjectInfoListExpansionPatch", false) != null)
+                {
+                    Log.LogInfo("UXTweaks is installed: clicks, planet page lists and notices are left to it");
+                    return;
+                }
+            var h = new Harmony(HarmonyId);
+            var done = new List<string>();
+            foreach (var part in new Func<Harmony, string>[] { Clicks.Patch, PageLists.Patch, Notices.Patch })
+                try { done.Add(part(h)); } catch (Exception e) { Log.LogWarning("Part stays off (game updated?): " + e.Message); }
+            Log.LogInfo("Interface active: " + string.Join(", ", done));
+        }
+
+        internal static void Warn(string where, Exception e) { if (warned++ < 3) Log.LogWarning(where + " skipped: " + e.Message); }
 
         // The game switches at or above its limit. Halfway between speeds would do; a little above the chosen speed is enough.
         static float StayLimit()
@@ -372,6 +403,7 @@ namespace CameraChanges
 
     public class Runner : MonoBehaviour
     {
+        void Start() { Plugin.Interface(); }
         void Update() { Plugin.Tick(); }
     }
 }
