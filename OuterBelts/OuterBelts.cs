@@ -41,7 +41,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.7.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.7.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -84,6 +84,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         float nextCheck;
         void Update()
         {
+            if (Belts.Busy) { Belts.NextStep(); return; }
             if (Time.realtimeSinceStartup < nextCheck) return;
             nextCheck = Time.realtimeSinceStartup + 5f;
             try { Belts.Tick(); }
@@ -218,11 +219,17 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         internal static bool IsOurs(ObjectInfo o, out BeltDef def)
         {
             def = null;
-            if (o == null || o.idTranslation == null) return false;
+            if (o == null) return false;
+            string id = o.idTranslation;
+            if (id == null) return false;
+            if (beltOf.TryGetValue(id, out def)) return def != null;
             foreach (var d in defs)
-                if (o.idTranslation.StartsWith(d.prefix) || d.named.Any(b => b.name == o.idTranslation)) { def = d; return true; }
-            return false;
+                if (id.StartsWith(d.prefix, StringComparison.Ordinal) || d.named.Any(b => b.name == id)) { def = d; break; }
+            beltOf[id] = def;
+            return def != null;
         }
+        // 1.7.2: the belt follows from the name alone, so every name is looked at once (null = not one of ours).
+        static readonly Dictionary<string, BeltDef> beltOf = new Dictionary<string, BeltDef>();
 
         // Adds the three groups to the game's group list (needed before a save loads: GetGroupByID, search window).
         internal static void EnsureGroups(object manager)
@@ -274,7 +281,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         {
             if (Plugin.RoundMinRadius.Value <= 0) return;
             var all = All();
-            var ceres = all.FirstOrDefault(o => o != null && o.idTranslation != null && o.idTranslation.EndsWith(".Ceres"))
+            var ceres = all.FirstOrDefault(o => o != null && o.idTranslation != null && o.idTranslation.EndsWith(".Ceres", StringComparison.Ordinal))
                 ?? all.FirstOrDefault(o => o != null && o.id == 86 && o.ObjectName != null && o.ObjectName.ToUpper().Contains("CERES"));
             if (ceres == null && warned++ < 3) Plugin.Log.LogWarning("Ceres not found: no round models");
             if (ceres == null || ceres.viewRener == null) return;
@@ -592,7 +599,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         static void ApplyMasses()
         {
             var all = All();
-            var ceres = all.FirstOrDefault(o => o != null && o.idTranslation != null && o.idTranslation.EndsWith(".Ceres"));
+            var ceres = all.FirstOrDefault(o => o != null && o.idTranslation != null && o.idTranslation.EndsWith(".Ceres", StringComparison.Ordinal));
             if (ceres == null || ceres.NBody == null) return;
             double ceresMass = ceres.Mass, ceresDep = Deposits(ceres);
             if (ceresMass <= 1 && ceresMass > 0.999 || ceresDep <= 0) return;
@@ -669,7 +676,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
                 var clone = UnityEngine.Object.Instantiate(src.gameObject, src.transform.parent);
                 clone.name = "OuterBelts_ring_" + d.id;
                 // Map scene units by Neptune (30.1 AU): the Centaurs ring ends just inside the Kuiper Belt's inner line.
-                var nep = All().FirstOrDefault(o => o != null && o.idTranslation != null && o.idTranslation.EndsWith(".Neptune"));
+                var nep = All().FirstOrDefault(o => o != null && o.idTranslation != null && o.idTranslation.EndsWith(".Neptune", StringComparison.Ordinal));
                 var srcRend = src.GetComponentInChildren<Renderer>(true);
                 if (nep == null || srcRend == null) { Plugin.Log.LogWarning("Neptune or ring renderer not found; no Centaurs ring"); ringsFailed = true; return; }
                 float perAU = Vector3.Distance(nep.transform.position, src.transform.position) / 30.1f;
@@ -710,19 +717,26 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
 
         // The game flags its asteroids pushable when the push tech unlocks (and on load); asteroids created later miss it.
         static string lastPushSummary;
+        // 1.7.2: read directly instead of by name through reflection, for every body every 5 s. A class of its own: if a game
+        // update renames one, only this step stops.
+        static class Push
+        {
+            internal static readonly AccessTools.FieldRef<ObjectInfo, bool> push2 = AccessTools.FieldRefAccess<ObjectInfo, bool>("pushAsteroid2");
+            internal static readonly AccessTools.FieldRef<ObjectInfo, bool> orbitOnly = AccessTools.FieldRefAccess<ObjectInfo, bool>("pushOnlyToOrbitAsteroid");
+            internal static readonly AccessTools.FieldRef<ObjectInfo, int> target = AccessTools.FieldRefAccess<ObjectInfo, int>("pushOnlyToOrbitAsteroidToTargetID");
+        }
         static void MirrorPushable()
         {
             var all = All();
-            var combos = new Dictionary<string, int>();
+            var counts = new Dictionary<(bool, bool, int), int>();
             foreach (var o in all)
             {
                 BeltDef d0;
-                if (o == null || IsOurs(o, out d0)) continue;
-                var t = Traverse.Create(o);
-                if ((int)t.Field("objectTypes").GetValue<Data.EObjectTypes>() != 2) continue;
-                string k = t.Field("pushAsteroid2").GetValue<bool>() + "|" + t.Field("pushOnlyToOrbitAsteroid").GetValue<bool>() + "|" + t.Field("pushOnlyToOrbitAsteroidToTargetID").GetValue<int>();
-                combos[k] = combos.TryGetValue(k, out var c) ? c + 1 : 1;
+                if (o == null || (int)o.objectTypes != 2 || IsOurs(o, out d0)) continue;
+                var k = (Push.push2(o), Push.orbitOnly(o), Push.target(o));
+                counts[k] = counts.TryGetValue(k, out var c) ? c + 1 : 1;
             }
+            var combos = counts.ToDictionary(x => x.Key.Item1 + "|" + x.Key.Item2 + "|" + x.Key.Item3, x => x.Value);
             string summary = string.Join(", ", combos.OrderByDescending(x => x.Value).Select(x => x.Key + " x" + x.Value));
             if (summary != lastPushSummary) { lastPushSummary = summary; Plugin.Log.LogInfo("Game asteroids push flags (push2|orbitOnly|target): " + summary); }
             var best = combos.Where(x => !x.Key.StartsWith("False|False")).OrderByDescending(x => x.Value).Select(x => x.Key).FirstOrDefault();
@@ -734,11 +748,8 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             {
                 BeltDef d;
                 if (o == null || !IsOurs(o, out d)) continue;
-                var t = Traverse.Create(o);
-                if (t.Field("pushAsteroid2").GetValue<bool>() == p2 && t.Field("pushOnlyToOrbitAsteroid").GetValue<bool>() == oo) continue;
-                t.Field("pushAsteroid2").SetValue(p2);
-                t.Field("pushOnlyToOrbitAsteroid").SetValue(oo);
-                t.Field("pushOnlyToOrbitAsteroidToTargetID").SetValue(tid);
+                if (Push.push2(o) == p2 && Push.orbitOnly(o) == oo) continue;
+                Push.push2(o) = p2; Push.orbitOnly(o) = oo; Push.target(o) = tid;
                 n++;
             }
             if (n > 0) Plugin.Log.LogInfo("Gave " + n + " Outer Belts bodies the game asteroids' push flags (" + best + ")");
@@ -750,7 +761,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         static void ApplySpin()
         {
             var all = All();
-            var ceres = all.FirstOrDefault(o => o != null && o.idTranslation != null && o.idTranslation.EndsWith(".Ceres"));
+            var ceres = all.FirstOrDefault(o => o != null && o.idTranslation != null && o.idTranslation.EndsWith(".Ceres", StringComparison.Ordinal));
             if (ceres == null) return;
             var rot = ceres.GetComponentsInChildren<PlanetsScripts.RotateObject>(true).FirstOrDefault();
             if (!spinLogged) { spinLogged = true; Plugin.Log.LogInfo("Ceres spin: " + (rot == null ? "none found" : "on '" + rot.name + "' (view '" + (ceres.viewRener ? ceres.viewRener.name : "-") + "'), speed " + rot.planetSpeedRotation + ", axis " + rot.directionRotation)); }
@@ -886,17 +897,39 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             bool ready = sawLoad ? Time.realtimeSinceStartup >= readyAt : Time.realtimeSinceStartup - firstSeen > 60f;
             if (!ready) return;
             if (!loggedReady) { loggedReady = true; Plugin.Log.LogInfo("Outer Belts running (" + (sawLoad ? "loaded save" : "new game") + ")"); WarnDoubles(); }
-            Regroup();
-            HideEmptyDisabled();
-            if (Plugin.NamedKnown.Value) MarkNamedKnown();
-            if (Plugin.UpdateOld.Value) UpdateOldDeposits();
-            CheckSearchRows();
-            ApplyRoundModels();
-            if (Plugin.ScaleMass.Value && !OtherSetsMass()) ApplyMasses();
-            MirrorPushable();
-            ApplySpin();
-            if (Plugin.Rings.Value) ApplyRings();
-            if (Plugin.Populate.Value && !broken) Fill();
+            step = 0;
+        }
+
+        // 1.7.2: one step per frame. All of them in one frame took 8 to 13 ms, a small stutter every 5 s (Frame Timer 2026-12-31).
+        // A step that fails is named in the log and no longer keeps the later ones, such as creating the bodies, from running.
+        static readonly (string name, Action run)[] steps =
+        {
+            ("groups", () => Regroup()),
+            ("empty groups", HideEmptyDisabled),
+            ("known bodies", () => { if (Plugin.NamedKnown.Value) MarkNamedKnown(); }),
+            ("old deposits", () => { if (Plugin.UpdateOld.Value) UpdateOldDeposits(); }),
+            ("search list", CheckSearchRows),
+            ("models", ApplyRoundModels),
+            ("masses", () => { if (Plugin.ScaleMass.Value && !OtherSetsMass()) ApplyMasses(); }),
+            ("push flags", MirrorPushable),
+            ("spin", ApplySpin),
+            ("rings", () => { if (Plugin.Rings.Value) ApplyRings(); }),
+            ("new bodies", () => { if (Plugin.Populate.Value && !broken) Fill(); }),
+        };
+        static readonly int[] stepWarned = new int[steps.Length];
+        static int step = -1;
+        internal static bool Busy { get { return step >= 0; } }
+        internal static void NextStep()
+        {
+            int i = step;
+            step = i + 1 < steps.Length ? i + 1 : -1;
+            try
+            {
+                var m = Manager();
+                if (m == null || loading || LoadPending() || !ReferenceEquals(m, lastMgr)) { step = -1; return; }   // a load began in between: start over after it
+                steps[i].run();
+            }
+            catch (Exception e) { if (stepWarned[i]++ < 3) Plugin.Log.LogWarning("Outer Belts step '" + steps[i].name + "' failed: " + e); }
         }
 
         // Asteroids are saved under the game's Outer Belt; move ours back into their own groups.
@@ -1027,9 +1060,9 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         // Giants are KBO-BIG-1234 (1.5.1); saves from 1.5.0 keep their 5-digit KBO-12345 giants. Ordinary random bodies 4 digits.
         internal static bool IsGiant(string id, BeltDef d)
         {
-            if (id == null || d == null || !id.StartsWith(d.prefix)) return false;
+            if (id == null || d == null || !id.StartsWith(d.prefix, StringComparison.Ordinal)) return false;
             var rest = id.Substring(d.prefix.Length);
-            if (rest.StartsWith("BIG-")) return true;
+            if (rest.StartsWith("BIG-", StringComparison.Ordinal)) return true;
             return rest.Length == 5 && rest.All(char.IsDigit);
         }
 
