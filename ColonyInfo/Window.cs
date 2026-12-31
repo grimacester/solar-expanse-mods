@@ -401,12 +401,14 @@ namespace ColonyInfo
             if (!int.TryParse(s.TrimEnd('+', '-'), out col) || col < 0 || col >= columns) col = 0;
         }
 
-        static void Clicked(BepInEx.Configuration.ConfigEntry<string> e, int col, int columns, bool downFirst)
+        static string Next(string sort, int col, int columns, bool downFirst)
         {
             int was; bool down;
-            ReadSort(e.Value, columns, out was, out down);
-            e.Value = col + ((was == col ? !down : downFirst) ? "-" : "+");
+            ReadSort(sort, columns, out was, out down);
+            return col + ((was == col ? !down : downFirst) ? "-" : "+");
         }
+
+        static void Clicked(BepInEx.Configuration.ConfigEntry<string> e, int col, int columns, bool downFirst) { e.Value = Next(e.Value, col, columns, downFirst); }
 
         static int Compare(double a, double b) { return a.CompareTo(b); }
         static int ByName(string a, string b) { return string.Compare(a, b, StringComparison.OrdinalIgnoreCase); }
@@ -417,22 +419,32 @@ namespace ColonyInfo
 
         static readonly Col[] PowerCols = { new Col("Place", 220, true), new Col("Generation / day", 150), new Col("Consumption / day", 165), new Col("Balance / day", 135) };
 
+        string powerSort = "3+"; // not remembered: every loaded game starts with the worst balance on top
+
         void Power()
         {
+            int col; bool down;
+            ReadSort(powerSort, 4, out col, out down);
             var lines = new List<Line>();
             foreach (var kv in Places())
             {
                 double made = kv.Value.EnergyProduction, used = kv.Value.EnergyConsumptionMax;
                 if (made < 0.005 && used < 0.005) continue;
                 var l = Place(kv.Key, 4);
-                l.K = made - used;
+                double net = made - used;
+                l.K = col == 1 ? made : col == 2 ? used : net;
                 l.T[1] = Energy(made);
                 l.T[2] = Energy(used);
-                l.T[3] = Net(l.K, "UI.EnergyFormat");
+                l.T[3] = Net(net, "UI.EnergyFormat");
                 lines.Add(l);
             }
-            lines.Sort((a, b) => { int c = Compare(a.K, b.K); return c != 0 ? c : ByName(a.Name, b.Name); });
-            table.Set(PowerCols, lines, -1, false, null);
+            lines.Sort((a, b) =>
+            {
+                int c = col == 0 ? ByName(a.Name, b.Name) : Compare(a.K, b.K);
+                if (down) c = -c;
+                return c != 0 ? c : ByName(a.Name, b.Name);
+            });
+            table.Set(PowerCols, lines, col, down, c => { powerSort = Next(powerSort, c, 4, c == 1 || c == 2); Rebuild(true); });
             Empty(lines.Count, "No place makes or uses power yet.");
         }
 
@@ -493,14 +505,18 @@ namespace ColonyInfo
 
         static bool Counts(ResourceDefinition rd)
         {
-            return rd != null && rd.ID != "id_resource_energy" && rd.ID != "id_resource_human" && rd.ID != "id_resource_empty";
+            return rd != null && rd.ShowOnUI && rd.ID != "id_resource_energy" && rd.ID != "id_resource_human" && rd.ID != "id_resource_empty";
         }
+
+        static bool InUse(RowResourcesData r) { return r != null && Counts(r.ResourcesType) && (r.Value >= 0.005 || r.InTake >= 0.005 || r.OutTake >= 0.005); }
 
         void FillResources()
         {
             goods.Clear();
-            foreach (var rd in SerializedMonoBehaviourSingleton<AllScriptableObjectManager>.Instance.AllResourceDefinitions.ListNotEmpty)
-                if (Counts(rd)) goods.Add(rd);
+            // only what the player has, makes or uses somewhere: the game also knows resources that are not in play
+            foreach (var kv in Places())
+                if (kv.Value.ListRowResourcesData != null)
+                    foreach (var r in kv.Value.ListRowResourcesData) if (InUse(r) && !goods.Contains(r.ResourcesType)) goods.Add(r.ResourcesType);
             goods.Sort((a, b) => ByName(Craft.Plain(a.Name), Craft.Plain(b.Name)));
             quiet = true;
             ddResource.ClearOptions();
@@ -528,6 +544,7 @@ namespace ColonyInfo
         void Resources()
         {
             string want = Plugin.SortResource.Value;
+            if (!goods.Exists(g => g.ID == want)) want = ""; // chosen in another game
             int measure = Math.Max(0, Array.IndexOf(Measures, Plugin.SortBy.Value));
             var places = new List<Stock>();
             foreach (var kv in Places())
@@ -537,8 +554,7 @@ namespace ColonyInfo
                 var s = new Stock { Oi = kv.Key, Name = kv.Key.ObjectName };
                 foreach (var r in rows)
                 {
-                    if (r == null || !Counts(r.ResourcesType)) continue;
-                    if (r.Value < 0.005 && r.InTake < 0.005 && r.OutTake < 0.005) continue;
+                    if (!InUse(r)) continue;
                     bool chosen = r.ResourcesType.ID == want;
                     if (chosen)
                     {
@@ -672,10 +688,6 @@ namespace ColonyInfo
             flag("Next window", Plugin.ShowNext);
             flag("Delta-v", Plugin.ShowDv);
             flag("Undiscovered", Plugin.ShowUndiscovered);
-            flag("Alarm pauses", Plugin.AlarmPauses);
-            int[] lead = { 0, 7, 30, 90 };
-            names.Add("Alarm " + Plugin.AlarmDays.Value + " d before");
-            options.Add(() => { int i = Array.IndexOf(lead, Plugin.AlarmDays.Value); Plugin.AlarmDays.Value = lead[(i + 1) % lead.Length]; });
             quiet = true;
             ddOptions.ClearOptions();
             ddOptions.AddOptions(names);
@@ -711,8 +723,8 @@ namespace ColonyInfo
             Rebuild(true);
         }
 
-        static readonly Col[] LaunchCols = { new Col("Destination", 110, true), new Col("", 74, true), new Col("Depart", 104), new Col("In", 58), new Col("Δv", 42), new Col("Arrive", 104), new Col("Fuel min / max", 124), new Col("Alarm", 56, Cell.Tick), new Col("", 22, Cell.Cross) };
-        static readonly Col[] LaunchColsNoDv = { LaunchCols[0], LaunchCols[1], LaunchCols[2], LaunchCols[3], LaunchCols[5], LaunchCols[6], LaunchCols[7], LaunchCols[8] };
+        static readonly Col[] LaunchCols = { new Col("Destination", 110, true), new Col("", 74, true), new Col("Depart", 104), new Col("In", 58), new Col("Δv", 42), new Col("Arrive", 104), new Col("Fuel min / max", 124), new Col("", 22, Cell.Cross) };
+        static readonly Col[] LaunchColsNoDv = { LaunchCols[0], LaunchCols[1], LaunchCols[2], LaunchCols[3], LaunchCols[5], LaunchCols[6], LaunchCols[7] };
 
         void Launch()
         {
@@ -732,7 +744,7 @@ namespace ColonyInfo
             Finder.Fresh = false;
             var cols = dv ? LaunchCols : LaunchColsNoDv;
             int col; bool down;
-            ReadSort(Plugin.LaunchSort.Value, cols.Length - 2, out col, out down);
+            ReadSort(Plugin.LaunchSort.Value, cols.Length - 1, out col, out down);
             // the columns after "In" move by one when delta-v is shown
             string by = cols[col].Title;
             Func<ObjectInfo, double> key = o =>
@@ -770,7 +782,6 @@ namespace ColonyInfo
                     else { l.T[0] = ""; l.Icon = null; }
                     l.T[1] = KindNames[k];
                     l.C[1] = Grey;
-                    int alarm = cols.Length - 2;
                     var trip = s == null ? new Trip() : s.Trips[k];
                     if (trip.Ok)
                     {
@@ -785,21 +796,19 @@ namespace ColonyInfo
                         l.T[c] = craft == null || sail ? "-" : Mass(craft.FuelFor(trip.Dv, 0)) + " / " + Mass(craft.FuelFor(trip.Dv, craft.Cargo));
                         if (far) for (int i = 2; i <= c; i++) l.C[i] = Red;
                         if (far && l.T[c] != "-") l.T[c] = Craft.Plain(l.T[c]);
-                        l.T[alarm] = Alarms.IsSet(kind, from.id, o.id) ? "1" : "0";
                     }
                     else l.T[2] = s == null ? "..." : "none";
                     if (!trip.Ok) l.C[2] = Grey;
                     l.OnCell = c =>
                     {
-                        if (c == alarm && trip.Ok) Alarms.Toggle(kind, from.id, o.id, s.Date(trip.Dep));
-                        else if (c == alarm + 1) Memo.Remove("to." + o.id);
+                        if (c == cols.Length - 1) Memo.Remove("to." + o.id);
                         Rebuild(true);
                     };
                     lines.Add(l);
                     first = false;
                 }
             }
-            table.Set(cols, lines, col, down, c => { if (c == 1 || c >= cols.Length - 2) return; Clicked(Plugin.LaunchSort, c, cols.Length - 2, false); Rebuild(true); });
+            table.Set(cols, lines, col, down, c => { if (c == 1 || c >= cols.Length - 1) return; Clicked(Plugin.LaunchSort, c, cols.Length - 1, false); Rebuild(true); });
             Empty(lines.Count, "Add destinations with the Add list or the search box.");
         }
 

@@ -4,7 +4,7 @@
 // The window is a real game window (it closes with Escape, and opening another one replaces it) and does nothing while it is closed.
 // The ideas come from Power Tracker and Life Support Tracker by jfmmm and Resource Tracker and Launch Windows by stockmaj;
 // the code here is written from scratch.
-// Files: ColonyInfo.cs (plugin, button), Window.cs (window and lists), Launch.cs (transfer search, alarms).
+// Files: ColonyInfo.cs (plugin, button), Window.cs (window and lists), Launch.cs (transfer search).
 using System;
 using System.IO;
 using System.Reflection;
@@ -25,9 +25,9 @@ namespace ColonyInfo
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
-        internal static ConfigEntry<int> Tab, AlarmDays;
+        internal static ConfigEntry<int> Tab;
         internal static ConfigEntry<string> SortResource, SortBy, LifeSort, LaunchSort;
-        internal static ConfigEntry<bool> OnlyChosen, ShowDv, ShowNext, ShowFastest, ShowReturn, ShowUndiscovered, AlarmPauses;
+        internal static ConfigEntry<bool> OnlyChosen, ShowDv, ShowNext, ShowFastest, ShowReturn, ShowUndiscovered;
         static int errors;
 
         void Awake()
@@ -45,8 +45,6 @@ namespace ColonyInfo
             ShowNext = Config.Bind("Launch", "ShowNextWindow", false, "Show the window after the first one.");
             ShowDv = Config.Bind("Launch", "ShowDeltaV", false, "Show the delta-v column.");
             ShowUndiscovered = Config.Bind("Launch", "ShowUndiscovered", false, "Search also finds bodies that are not discovered yet.");
-            AlarmDays = Config.Bind("Launch", "AlarmDaysBefore", 0, "How many days before the launch date an alarm goes off.");
-            AlarmPauses = Config.Bind("Launch", "AlarmPausesGame", true, "Pause the game when an alarm goes off.");
             var h = new Harmony("com.grimacester.solarexpanse.colonyinfo");
             try
             {
@@ -54,10 +52,10 @@ namespace ColonyInfo
                 Log.LogInfo("Colony Info active");
             }
             catch (Exception e) { Log.LogError("the game's menu was not found (game updated?), no button: " + e.Message); }
-            try { h.Patch(AccessTools.Method(typeof(TimeController), "SetupFutureReferenceTimestamps"), postfix: new HarmonyMethod(typeof(Alarms), nameof(Alarms.Hook))); }
-            catch (Exception e) { Log.LogError("day hook not found (game updated?), no launch alarms: " + e.Message); }
+            try { h.Patch(AccessTools.Method(typeof(TimeController), "SetupFutureReferenceTimestamps"), postfix: new HarmonyMethod(typeof(Finder), nameof(Finder.NewGame))); }
+            catch (Exception e) { Log.LogError("load hook not found (game updated?), launch windows of the last save may stay: " + e.Message); }
             try { h.Patch(Memo.Saver(), postfix: new HarmonyMethod(typeof(Memo), nameof(Memo.OnSave)) { priority = Priority.Last }); }
-            catch (Exception e) { Log.LogError("save hook not found (game updated?), launch list and alarms are not saved: " + e.Message); }
+            catch (Exception e) { Log.LogError("save hook not found (game updated?), the launch list is not saved: " + e.Message); }
         }
 
         internal static void Warn(string where, Exception e) { if (errors++ < 8) Log.LogWarning(where + ": " + e); }
@@ -76,15 +74,14 @@ namespace ColonyInfo
         // An ordinary child of the game's button list with its own Button, so it keeps working wherever another mod moves it.
         static void AddButton(ButtonsOpenWindows bar)
         {
-            var from = bar.transform.Find("ButtonStatistics");
-            if (from == null) from = bar.transform.Find("ButtonAuctionHouse");
+            var from = bar.transform.Find("ButtonSearchObject"); // one that is never greyed out
             if (from == null) from = bar.transform.GetChild(0);
             var go = Instantiate(from.gameObject, bar.transform, false);
             go.name = "ButtonColonyInfo";
             go.transform.SetAsLastSibling();
             var button = go.GetComponent<Button>();
             button.onClick = new Button.ButtonClickedEvent();
-            button.interactable = true; // the copied one is locked until its building stands
+            button.interactable = true;
             button.onClick.AddListener(() => UIManager.Instance.Open(OverviewWindow.Type, null));
             var tip = go.GetComponent<ShowToolTip>();
             if (tip != null) { tip.KeyTooltip = ""; tip.CustomTextFromCode = "COLONY INFO"; }

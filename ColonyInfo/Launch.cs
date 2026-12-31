@@ -1,6 +1,6 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Launch windows: looks for the cheapest and the quickest flight with the game's own Lambert solver over the same dates the
-// mission planner looks at. The search runs on a worker thread. Alarms are stored in the save and looked at once a game day.
+// mission planner looks at. The search runs on a worker thread.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -237,6 +237,9 @@ namespace ColonyInfo
         static volatile bool busy;
         internal static volatile bool Fresh;
 
+        // Runs when a game starts and on every load.
+        internal static void NewGame() { Clear(); }
+
         internal static void Clear() { found.Clear(); key = ""; generation++; }
 
         internal static Search Get(int id) { Search s; return found.TryGetValue(id, out s) && s.Done ? s : null; }
@@ -278,7 +281,7 @@ namespace ColonyInfo
         }
     }
 
-    // Whole numbers kept in the player's company, which the game saves: destinations, origin, craft and alarms travel with the save.
+    // Whole numbers kept in the player's company, which the game saves: destinations, origin and craft travel with the save.
     static class Memo
     {
         const string Pre = "overview.";
@@ -315,79 +318,6 @@ namespace ColonyInfo
             foreach (var kv in Store)
                 if (kv.Key.StartsWith(Pre + start, StringComparison.Ordinal)) list.Add(new KeyValuePair<string, int>(kv.Key.Substring(Pre.Length), kv.Value));
             return list;
-        }
-    }
-
-    static class Alarms
-    {
-        static readonly System.Reflection.FieldInfo noteText = AccessTools.Field(typeof(NotificationData), "notification");
-        static readonly System.Reflection.FieldInfo savedNotes = AccessTools.Field(typeof(NotificationManager), "notificationsDataSave");
-        static readonly DateTime zero = new DateTime(1900, 1, 1);
-
-        static string Key(Kind k, int from, int to) { return "alarm." + (int)k + "." + from + "." + to; }
-        internal static int Day(DateTime d) { return (int)(d - zero).TotalDays; }
-        internal static bool IsSet(Kind k, int from, int to) { return Memo.Get(Key(k, from, to), 0) != 0; }
-
-        internal static void Toggle(Kind k, int from, int to, DateTime date)
-        {
-            if (IsSet(k, from, to)) Memo.Remove(Key(k, from, to));
-            else Memo.Set(Key(k, from, to), Day(date));
-        }
-
-        // Runs when a game starts and on every load.
-        internal static void Hook(TimeController __instance)
-        {
-            Finder.Clear();
-            __instance.onEachDayChange -= OnDay;
-            __instance.onEachDayChange += OnDay;
-        }
-
-        static void OnDay(double _)
-        {
-            try
-            {
-                if (MonoBehaviourSingleton<GameManager>.Instance.Player == null) return;
-                List<KeyValuePair<string, int>> due = null;
-                int today = Day(MonoBehaviourSingleton<TimeController>.Instance.CurrentTime) + Plugin.AlarmDays.Value;
-                foreach (var kv in Memo.All("alarm."))
-                    if (today >= kv.Value) (due ?? (due = new List<KeyValuePair<string, int>>())).Add(kv);
-                if (due == null) return;
-                foreach (var kv in due)
-                {
-                    Memo.Remove(kv.Key);
-                    var p = kv.Key.Split('.');
-                    Ring((Kind)int.Parse(p[1]), int.Parse(p[2]), int.Parse(p[3]), zero.AddDays(kv.Value));
-                }
-            }
-            catch (Exception e) { Plugin.Warn("launch alarm", e); }
-        }
-
-        static void Ring(Kind kind, int from, int to, DateTime date)
-        {
-            var bodies = MonoBehaviourSingleton<ObjectInfoManager>.Instance;
-            var a = bodies.GetByID(from);
-            var b = bodies.GetByID(to);
-            if (a == null || b == null || b.IsInGameDestroy) return;
-            if (kind == Kind.Return) { var x = a; a = b; b = x; }
-            var nm = MonoBehaviourSingleton<NotificationManager>.Instance;
-            var src = nm.GetNotification(ENotificationActionAfterClick.Schedule);
-            if (src != null && noteText != null)
-            {
-                var note = UnityEngine.Object.Instantiate(src);
-                noteText.SetValue(note, "Launch window: {0} to {1}, {2}");
-                note.addExtraText = false;
-                // The game saves notices by type only; ours would come back with the original's text, so keep it out of the save.
-                IList saved = null;
-                var s = savedNotes == null ? null : savedNotes.GetValue(nm);
-                if (s != null) saved = AccessTools.Field(s.GetType(), "listNotification").GetValue(s) as IList;
-                int before = saved == null ? 0 : saved.Count;
-                var go = a;
-                nm.ShowNotification(note, MonoBehaviourSingleton<GameManager>.Instance.Player, b, () => go.MyOnMouseUpAsButton2(false, false),
-                    new object[] { a.ObjectNameHighLight, b.ObjectNameHighLight, OverviewWindow.Date(date) });
-                if (saved != null && saved.Count == before + 1) saved.RemoveAt(before);
-            }
-            if (Plugin.AlarmPauses.Value) MonoBehaviourSingleton<TimeController>.Instance.PauseGame();
-            Plugin.Log.LogInfo("Launch alarm: " + a.ObjectName + " to " + b.ObjectName + ", " + OverviewWindow.Date(date));
         }
     }
 }
