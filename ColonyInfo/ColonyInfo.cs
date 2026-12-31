@@ -1,10 +1,10 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Colony Overview
+// Colony Info
 // One button in the game's right-hand bar opens one window with four lists: power, life support, resources and launch windows.
 // The window is a real game window (it closes with Escape, and opening another one replaces it) and does nothing while it is closed.
 // The ideas come from Power Tracker and Life Support Tracker by jfmmm and Resource Tracker and Launch Windows by stockmaj;
 // the code here is written from scratch.
-// Files: ColonyOverview.cs (plugin, button), Window.cs (window and lists), Launch.cs (transfer search, alarms).
+// Files: ColonyInfo.cs (plugin, button), Window.cs (window and lists), Launch.cs (transfer search, alarms).
 using System;
 using System.IO;
 using System.Reflection;
@@ -19,9 +19,9 @@ using Manager;
 using UnityEngine;
 using UnityEngine.UI;
 
-namespace ColonyOverview
+namespace ColonyInfo
 {
-    [BepInPlugin("com.grimacester.solarexpanse.colonyoverview", "Colony Overview", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.colonyinfo", "Colony Info", "1.0.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -47,11 +47,11 @@ namespace ColonyOverview
             ShowUndiscovered = Config.Bind("Launch", "ShowUndiscovered", false, "Search also finds bodies that are not discovered yet.");
             AlarmDays = Config.Bind("Launch", "AlarmDaysBefore", 0, "How many days before the launch date an alarm goes off.");
             AlarmPauses = Config.Bind("Launch", "AlarmPausesGame", true, "Pause the game when an alarm goes off.");
-            var h = new Harmony("com.grimacester.solarexpanse.colonyoverview");
+            var h = new Harmony("com.grimacester.solarexpanse.colonyinfo");
             try
             {
                 h.Patch(AccessTools.Method(typeof(UIManager), "Start"), postfix: new HarmonyMethod(typeof(Plugin), nameof(AddToGame)));
-                Log.LogInfo("Colony Overview active");
+                Log.LogInfo("Colony Info active");
             }
             catch (Exception e) { Log.LogError("the game's menu was not found (game updated?), no button: " + e.Message); }
             try { h.Patch(AccessTools.Method(typeof(TimeController), "SetupFutureReferenceTimestamps"), postfix: new HarmonyMethod(typeof(Alarms), nameof(Alarms.Hook))); }
@@ -80,14 +80,14 @@ namespace ColonyOverview
             if (from == null) from = bar.transform.Find("ButtonAuctionHouse");
             if (from == null) from = bar.transform.GetChild(0);
             var go = Instantiate(from.gameObject, bar.transform, false);
-            go.name = "ButtonColonyOverview";
+            go.name = "ButtonColonyInfo";
             go.transform.SetAsLastSibling();
             var button = go.GetComponent<Button>();
             button.onClick = new Button.ButtonClickedEvent();
             button.interactable = true; // the copied one is locked until its building stands
             button.onClick.AddListener(() => UIManager.Instance.Open(OverviewWindow.Type, null));
             var tip = go.GetComponent<ShowToolTip>();
-            if (tip != null) { tip.KeyTooltip = ""; tip.CustomTextFromCode = "COLONY OVERVIEW"; }
+            if (tip != null) { tip.KeyTooltip = ""; tip.CustomTextFromCode = "COLONY INFO"; }
             var icon = go.transform.Find("ButtonIcon");
             var sprite = Icon();
             if (icon != null && sprite != null)
@@ -109,10 +109,10 @@ namespace ColonyOverview
             {
                 if (s == null) return null;
                 s.CopyTo(m);
-                var t = new Texture2D(2, 2, TextureFormat.RGBA32, true) { name = "ColonyOverviewIcon", hideFlags = HideFlags.DontSave };
+                var t = new Texture2D(2, 2, TextureFormat.RGBA32, true) { name = "ColonyInfoIcon", hideFlags = HideFlags.DontSave };
                 t.LoadImage(m.ToArray());
                 sprite = Sprite.Create(t, new Rect(0, 0, t.width, t.height), new Vector2(0.5f, 0.5f));
-                sprite.name = "ColonyOverviewIcon";
+                sprite.name = "ColonyInfoIcon";
                 sprite.hideFlags = HideFlags.DontSave;
                 return sprite;
             }

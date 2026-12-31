@@ -18,7 +18,7 @@ using Manager;
 using ScriptableObjectScripts;
 using UnityEngine;
 
-namespace ColonyOverview
+namespace ColonyInfo
 {
     enum Kind { Optimal, Next, Fastest, Return }
 

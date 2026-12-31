@@ -20,7 +20,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-namespace ColonyOverview
+namespace ColonyInfo
 {
     public class OverviewWindow : UIWindow
     {
@@ -47,7 +47,7 @@ namespace ColonyOverview
             GameObject go;
             try { go = Instantiate(model.gameObject, model.transform.parent, false); }
             finally { if (was) model.gameObject.SetActive(true); }
-            go.name = "ColonyOverviewWindow";
+            go.name = "ColonyInfoWindow";
             go.transform.SetSiblingIndex(model.transform.GetSiblingIndex() + 1);
             var old = go.GetComponent<ExplorationWindow>();
             var group = go.GetComponent<CanvasGroup>();
@@ -107,7 +107,7 @@ namespace ColonyOverview
             }
             var title = header.Find("WindowTitle/Title").GetComponent<TextMeshProUGUI>();
             Untranslate(title.gameObject);
-            title.text = "COLONY OVERVIEW";
+            title.text = "COLONY INFO";
             font = title.font;
             fontMaterial = title.fontSharedMaterial;
             var trivia = header.Find("ButtonTrivia");
