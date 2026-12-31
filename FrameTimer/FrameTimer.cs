@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Frame Timer 1.0.1 - BepInEx 5 plugin for Solar Expanse.
+// Frame Timer 1.0.3 - BepInEx 5 plugin for Solar Expanse.
 // Finds out what is using the time in each frame. It changes nothing in the game. While it is on it measures:
 //  1. every per-frame method (Update, LateUpdate, FixedUpdate, OnGUI) of the game and of every BepInEx mod, plus the game's
 //     daily, monthly and yearly jobs and its time step;
@@ -25,7 +25,7 @@ using UnityEngine.LowLevel;
 
 namespace FrameTimer
 {
-    [BepInPlugin("com.grimacester.solarexpanse.frametimer", "Frame Timer", "1.0.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.frametimer", "Frame Timer", "1.0.3")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.frametimer";
@@ -39,16 +39,17 @@ namespace FrameTimer
 
         void Awake()
         {
+            gameObject.hideFlags |= UnityEngine.HideFlags.DontSave;   // without this the object BepInEx puts all mods on stops at the game's start, and Update() never runs
             if (started || Harmony.HasAnyPatches(HarmonyId)) { Logger.LogInfo("Second copy loaded by the game's mod loader; already active, skipping"); return; }
             Logger.LogInfo(ModCredit.Line);
-            started = true; Log = Logger;
+            started = true; Log = Logger; self = this;
             Enabled = Config.Bind("General", "Enabled", true, "Measure what uses the time in each frame and write it to BepInEx\\FrameTimer.log. Turn off when you are done looking; it then does nothing.");
             TimePatches = Config.Bind("General", "TimeModPatches", true, "Also time the code mods add inside the game's own methods.");
             TimeEngine = Config.Bind("General", "TimeEngineSteps", true, "Also time Unity's own steps (UI rebuild, rendering, waiting for the screen).");
             ReportSeconds = Config.Bind("Report", "ReportSeconds", 60f, "Seconds between reports.");
             SlowFrameMs = Config.Bind("Report", "SlowFrameMs", 60f, "A frame longer than this is listed with what ran longest in it.");
             TopRows = Config.Bind("Report", "TopRows", 25, "Rows per list in a report.");
-            if (!Enabled.Value) { Log.LogInfo("Frame Timer 1.0.1 is off (config General.Enabled)"); enabled = false; return; }
+            if (!Enabled.Value) { Log.LogInfo("Frame Timer 1.0.3 is off (config General.Enabled)"); enabled = false; return; }
             harmony = new Harmony(HarmonyId);
             Clock.UseThisThread();
             try
@@ -56,7 +57,7 @@ namespace FrameTimer
                 string path = System.IO.Path.Combine(Paths.BepInExRootPath, "FrameTimer.log"), prev = System.IO.Path.Combine(Paths.BepInExRootPath, "FrameTimer.prev.log");
                 if (File.Exists(path)) File.Copy(path, prev, true);
                 file = path;
-                File.WriteAllText(file, "Frame Timer 1.0.1, " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + ". Times are milliseconds per frame unless a line says otherwise.\r\n");
+                File.WriteAllText(file, "Frame Timer 1.0.3, " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + ". Times are milliseconds per frame unless a line says otherwise.\r\n");
             }
             catch (Exception e) { Log.LogWarning("Report file not writable: " + e.Message); file = null; }
         }
@@ -131,7 +132,7 @@ namespace FrameTimer
                 catch (Exception e) { if (failed++ < 5) Log.LogInfo("Not timed: " + m.DeclaringType.Name + "." + m.Name + " (" + (e.InnerException ?? e).Message.Split('\n')[0].Trim() + ")"); }
             }
             if (todo.Count == 0)
-                Log.LogInfo("Frame Timer 1.0.1 active: " + hooked + " methods timed" + (failed > 0 ? ", " + failed + " left out" : "") + (skipped > 0 ? ", " + skipped + " left alone (timing would change them)" : "") + (TimeEngine.Value ? ", " + Loop.Insert() + " engine steps" : "") +
+                Log.LogInfo("Frame Timer 1.0.3 active: " + hooked + " methods timed" + (failed > 0 ? ", " + failed + " left out" : "") + (skipped > 0 ? ", " + skipped + " left alone (timing would change them)" : "") + (TimeEngine.Value ? ", " + Loop.Insert() + " engine steps" : "") +
                     ". Report every " + ReportSeconds.Value.ToString("0") + " s in " + file);
         }
 
@@ -157,8 +158,13 @@ namespace FrameTimer
             return s <= 0f ? "paused" : "running at speed " + s.ToString("0", CultureInfo.InvariantCulture);
         }
 
-        // Update runs once per frame, so from one Update to the next is one full frame.
-        void Update()
+        // 1.0.3: read right where Unity takes the time of a new frame. The length of a frame runs from that point to the same point
+        // of the next frame, so it now belongs to the work listed with it. Read from Update, everything that ran earlier in
+        // the frame (FixedUpdate with the daily jobs, other mods' Update) was listed with the wrong frame.
+        void Update() { if (!Loop.Drives) Frame(); }
+        internal static void FrameStart() { if (self != null && self.enabled) self.Frame(); }
+        static Plugin self;
+        void Frame()
         {
             try
             {
@@ -195,9 +201,9 @@ namespace FrameTimer
         {
             frameTop.Sort((x, y) => y.Value.CompareTo(x.Value));
             slowText.AppendFormat(CultureInfo.InvariantCulture, "  {0:HH:mm:ss} slow frame {1:0} ms ({2}){3}:", DateTime.Now, ms, st, gcs > 0 ? ", memory clean-up" : "");
-            for (int i = 0; i < frameTop.Count && i < 4; i++) slowText.Append(" " + Clock.Owners[frameTop[i].Key] + ":" + Clock.Names[frameTop[i].Key] + " " + F(frameTop[i].Value) + ";");
+            for (int i = 0; i < frameTop.Count && i < 6; i++) slowText.Append(" " + Clock.Owners[frameTop[i].Key] + ":" + Clock.Names[frameTop[i].Key] + " " + F(frameTop[i].Value) + ";");
             if (steps != null)
-                foreach (var s in Enumerable.Range(0, Loop.Count).Where(i => steps[i] > 5).OrderByDescending(i => steps[i]).Take(3)) slowText.Append(" [" + Loop.Names[s] + " " + F(steps[s]) + "]");
+                foreach (var s in Enumerable.Range(0, Loop.Count).Where(i => steps[i] > 3).OrderByDescending(i => steps[i]).Take(4)) slowText.Append(" [" + Loop.Names[s] + " " + F(steps[s]) + "]");
             slowText.Append("\r\n");
         }
 
@@ -246,6 +252,7 @@ namespace FrameTimer
         internal static readonly double[] Last = new double[MaxSteps];
         static readonly long[] ticks = new long[MaxSteps];
         static long begin;
+        internal static bool Drives;   // the frame is read from the marker behind Unity's own clock, not from Update
 
         struct MarkBegin { }
         struct MarkEnd { }
@@ -256,6 +263,7 @@ namespace FrameTimer
             {
                 var root = PlayerLoop.GetCurrentPlayerLoop();
                 if (root.subSystemList == null) return 0;
+                bool found = false;
                 for (int p = 0; p < root.subSystemList.Length; p++)
                 {
                     var phase = root.subSystemList[p];
@@ -268,12 +276,15 @@ namespace FrameTimer
                         if (Count >= MaxSteps) continue;
                         int id = Count++;
                         Names[id] = (phase.type != null ? phase.type.Name : "?") + "." + (s.type != null ? s.type.Name : "?");
-                        list.Add(new PlayerLoopSystem { type = typeof(MarkEnd), updateDelegate = () => { long now = Stopwatch.GetTimestamp(); ticks[id] += now - begin; begin = now; } });
+                        bool clock = s.type != null && s.type.Name == "WaitForLastPresentationAndUpdateTime";
+                        if (clock) found = true;
+                        list.Add(new PlayerLoopSystem { type = typeof(MarkEnd), updateDelegate = () => { long now = Stopwatch.GetTimestamp(); ticks[id] += now - begin; if (clock) { Plugin.FrameStart(); now = Stopwatch.GetTimestamp(); } begin = now; } });
                     }
                     phase.subSystemList = list.ToArray();
                     root.subSystemList[p] = phase;
                 }
                 PlayerLoop.SetPlayerLoop(root);
+                Drives = found;
                 return Count;
             }
             catch { return 0; }

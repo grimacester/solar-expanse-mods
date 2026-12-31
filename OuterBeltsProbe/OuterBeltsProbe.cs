@@ -25,6 +25,7 @@ namespace OuterBeltsProbe
 
         void Awake()
         {
+            gameObject.hideFlags |= UnityEngine.HideFlags.DontSave;   // without this Update() never runs
             Logger.LogInfo(ModCredit.Line);
             Log = Logger;
             Log.LogInfo("Outer Belts Probe active: dumps once after a save loads, Ctrl+F11 to repeat");
