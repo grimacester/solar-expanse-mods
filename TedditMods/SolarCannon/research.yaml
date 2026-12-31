@@ -16,6 +16,9 @@ research_terraforming_solar_cannon:
   requirementsResearch:
     - research_terraforming_6
     - research_power_powersat
+  # Without this Teddit keeps an empty first reward without an id in front of ours: the rival companies' search for a ship's tech stops
+  # with an error there.
+  replaceUnlocks: true
   unlocks:
     - action: UnlockFacility
       id: build_terraform_solar_cannon

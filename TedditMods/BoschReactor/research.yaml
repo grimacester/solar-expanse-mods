@@ -16,6 +16,9 @@ research_rc_bosch_reactor:
   requirementsResearch:
     - research_terraforming_2
     - research_chem_main4
+  # Without this Teddit keeps an empty first reward without an id in front of ours: the rival companies' search for a ship's tech stops
+  # with an error there.
+  replaceUnlocks: true
   unlocks:
     - action: UnlockFacility
       id: build_rc_bosch_reactor
@@ -36,6 +39,9 @@ research_rc_super_gas:
   requirementsResearch:
     - research_terraforming_2
     - research_chem_main4
+  # Without this Teddit keeps an empty first reward without an id in front of ours: the rival companies' search for a ship's tech stops
+  # with an error there.
+  replaceUnlocks: true
   unlocks:
     - action: UnlockFacility
       id: build_rc_super_gas

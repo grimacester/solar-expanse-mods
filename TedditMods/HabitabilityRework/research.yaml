@@ -18,6 +18,9 @@ research_hab_deployable_shield:
   requirementsResearch:
     - research_terraforming_magnet1
     - research_mat_superconductor2
+  # Without this Teddit keeps an empty first reward without an id in front of ours: the rival companies' search for a ship's tech stops
+  # with an error there.
+  replaceUnlocks: true
   unlocks:
     - action: UnlockFacility
       id: module_hab_deployable_shield
@@ -40,6 +43,9 @@ research_hab_lavatube:
   requirementsResearch:
     - research_lifesup_10
     - research_lifesup_12
+  # Without this Teddit keeps an empty first reward without an id in front of ours: the rival companies' search for a ship's tech stops
+  # with an error there.
+  replaceUnlocks: true
   unlocks:
     - action: UnlockFacility
       id: build_hab_lavatube
@@ -105,6 +111,9 @@ research_hab_aerostat:
   requirementsResearch:
     - research_lifesup_6
     - research_mat_fibre2
+  # Without this Teddit keeps an empty first reward without an id in front of ours: the rival companies' search for a ship's tech stops
+  # with an error there.
+  replaceUnlocks: true
   unlocks:
     - action: UnlockFacility
       id: build_hab_cloudcity
