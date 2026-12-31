@@ -2,7 +2,7 @@
 // Lists on a planet's page show all their rows instead of two or three; spacecraft and launch vehicles scroll after four.
 // How: the game sizes each list to (rows, but at most maxRows) x rowHeight. This raises maxRows, and Keeper corrects the height when
 // rows are taller than the game expects or arrive later, then lets the page lay itself out again.
-// The icon grids have eight columns, but with up to two rows the game spaces them so wide that the eighth is cut off: they get the smaller
+// The icon grids have eight columns. Should a gap ever be too wide for all eight to fit, they get the smaller
 // gap the game uses for longer lists. Should even that not fit, the grid gets fewer columns.
 using System;
 using System.Collections;
