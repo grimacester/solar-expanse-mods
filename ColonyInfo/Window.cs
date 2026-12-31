@@ -348,7 +348,7 @@ namespace ColonyInfo
 
         static string Net(double v, string unit)
         {
-            if (Math.Abs(v) < 0.005) return "0";
+            if (Math.Abs(v) < 1e-6) return "0";
             string c = v < 0 ? "#FF5C52" : "#66DE80";
             return "<color=" + c + ">" + (v < 0 ? "-" : "+") + "</color>" + MyExtensions.ToPostfixString(Math.Abs(v), LEManager.Get(unit, null), false, false, 0, "<color=" + c + ">{0}</color>");
         }

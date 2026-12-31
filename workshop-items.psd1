@@ -32,6 +32,7 @@
   EnterConfirms   = 'EnterConfirms'
   MoreFavorites   = 'MoreFavorites'
   FacilityOrder   = 'FacilityOrder'
+  ColonyInfo      = 'ColonyInfo'
   CameraChanges   = 'CameraChanges'
   MoonFreight     = 'MoonFreight', 'AirlessLauncherFix'                                                    # plus its Teddit data (tech Local Tug Fleets)
   TinyMoonOrbitRemover = 'TinyMoonOrbitRemover'
