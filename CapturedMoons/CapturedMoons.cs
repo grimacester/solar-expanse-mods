@@ -50,7 +50,7 @@ using Game.Info;
 
 namespace CapturedMoons
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.10.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.10.3")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -426,7 +426,7 @@ namespace CapturedMoons
             if (Time.realtimeSinceStartup < nextMoons && plainMoons.Count > 0 && plainMoons.All(m => m != null)) return;
             nextMoons = Time.realtimeSinceStartup + 10f;
             plainMoons.Clear();
-            var mgr = UnityEngine.Object.FindObjectOfType<Manager.ObjectInfoManager>();
+            var mgr = MonoBehaviourSingleton<Manager.ObjectInfoManager>.Instance;   // 1.10.3: asked for directly. Searching every loaded object for it took about 16 ms, a small stutter every 10 s.
             if (mgr == null || mgr.allObjectInfos == null) return;
             var moons = mgr.allObjectInfos.Where(o => o != null && o.objectTypes == EObjectTypes.Moons && !Gone(o) && FirstRadius(o) > 0f && o.RadiusKM > 0f).ToList();
             if (moons.Count < 3) return;
