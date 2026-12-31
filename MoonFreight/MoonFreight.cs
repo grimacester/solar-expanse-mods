@@ -39,7 +39,7 @@ using ScriptableObjectScripts;
 
 namespace MoonFreight
 {
-    [BepInPlugin("com.grimacester.solarexpanse.moonfreight", "Moon Freight", "1.4.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.moonfreight", "Moon Freight", "1.4.3")]
     public class Plugin : BaseUnityPlugin
     {
         internal const string Tech = "research_moonfreight";

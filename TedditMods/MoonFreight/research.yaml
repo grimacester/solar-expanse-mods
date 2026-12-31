@@ -17,4 +17,9 @@ research_moonfreight:
   newViewResearchTreeParent: research_sc_nike
   requirementsResearch:
     - research_sc_nike
-  unlocks: []
+  # Unlocks nothing. Not "unlocks: []": Teddit then leaves the unlock id empty (null), and the rival companies' search for the tech
+  # that unlocks a ship stops with an error at this one.
+  replaceUnlocks: true
+  unlocks:
+    - action: None
+      id: none

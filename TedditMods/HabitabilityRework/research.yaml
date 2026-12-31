@@ -59,7 +59,12 @@ research_hab_gravdrug_1:
   newViewResearchTreeParent: research_biotech_4
   requirementsResearch:
     - research_biotech_4
-  unlocks: []
+  # Unlocks nothing. Not "unlocks: []": Teddit then leaves the unlock id empty (null), and the rival companies' search for the tech
+  # that unlocks a ship stops with an error at this one.
+  replaceUnlocks: true
+  unlocks:
+    - action: None
+      id: none
 
 research_hab_gravdrug_2:
   name: "Gravity Countermeasures II"
@@ -77,7 +82,12 @@ research_hab_gravdrug_2:
   requirementsResearch:
     - research_hab_gravdrug_1
     - research_biotech_5
-  unlocks: []
+  # Unlocks nothing. Not "unlocks: []": Teddit then leaves the unlock id empty (null), and the rival companies' search for the tech
+  # that unlocks a ship stops with an error at this one.
+  replaceUnlocks: true
+  unlocks:
+    - action: None
+      id: none
 
 research_hab_aerostat:
   name: "Floating Cities"
