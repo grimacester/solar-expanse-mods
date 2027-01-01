@@ -14,6 +14,7 @@ using System.Reflection;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
+using Data;
 using Data.ScriptableObject;
 using Game.ObjectInfoDataScripts;
 using Game.UI.Windows.Elements.SpaceCraftConstructElements;
@@ -55,10 +56,12 @@ namespace NoQueuePopup
                 if (have != null) { h.Patch(have, prefix: new HarmonyMethod(typeof(QueueSkipAhead), "HavePre")); ok++; }
                 var tip = AccessTools.Method(typeof(UIRowFacility), "GetTooltip");
                 if (tip != null) { h.Patch(tip, postfix: new HarmonyMethod(typeof(QueueSkipAhead), "TipPost")); ok++; }
+                var shipTip = AccessTools.Method(typeof(UIRowRocket), "GetTooltip");
+                if (shipTip != null) { h.Patch(shipTip, postfix: new HarmonyMethod(typeof(QueueSkipAhead), "ShipTipPost")); ok++; }
             }
             catch (Exception e) { Log.LogError("Queue skip-ahead failed to hook: " + e); }
             if (fCompany == null || fObjectInfo == null || fRowValue == null || mRowType == null) Log.LogWarning("Queue skip-ahead: a game field was not found (game updated?)");
-            Log.LogInfo(string.Format("Queue skip-ahead: {0}/3 hooks; enabled {1}, waiting items hold back {2}", ok, enabled.Value, reserveWhole.Value ? "their whole order" : "one unit"));
+            Log.LogInfo(string.Format("Queue skip-ahead: {0}/4 hooks; enabled {1}, waiting items hold back {2}", ok, enabled.Value, reserveWhole.Value ? "their whole order" : "one unit"));
         }
 
         static T As<T>(object o, T sample) where T : class { return o as T; }
@@ -295,13 +298,32 @@ namespace NoQueuePopup
 
         static void TipPost(UIRowFacility __instance, ref ValueTuple<string, List<ValueTuple<string, string>>, string> __result)
         {
-            if (!enabled.Value || !tooltip.Value) return;
+            if (!tooltip.Value) return;
             try
             {
                 var f = fFacility.GetValue(__instance) as FacilityToConstructNotYetPay;
-                if (f == null) return;
-                var item = f.MyIDScriptableObjectProductionItemCountToBuild;
-                var d = f.ObjectInfoData;
+                if (f != null) AddLines(__instance, f.MyIDScriptableObjectProductionItemCountToBuild, f.ObjectInfoData, ref __result);
+            }
+            catch { }
+        }
+
+        static void ShipTipPost(UIRowRocket __instance, ref ValueTuple<string, List<ValueTuple<string, string>>, string> __result)
+        {
+            if (!tooltip.Value) return;
+            try
+            {
+                var row = __instance.CurrentRowRocketData;
+                var c = row == null ? null : row.rConstruct;
+                if (c is SpacecraftToConstructNotYetPay s) AddLines(__instance, s.MyIDScriptableObjectProductionItemCountToBuild, s.ObjectInfoData, ref __result);
+                else if (c is LaunchVehicleToConstructNotYetPay l) AddLines(__instance, l.MyIDScriptableObjectProductionItemCountToBuild, l.ObjectInfoData, ref __result);
+            }
+            catch { }
+        }
+
+        static void AddLines(object row, MyIDScriptableObjectProductionItemCountToBuild item, ObjectInfoData d, ref ValueTuple<string, List<ValueTuple<string, string>>, string> __result)
+        {
+            try
+            {
                 if (item == null || d == null || !IsPlayer(d)) return;
                 var q = d.ListProductionQuery;
                 int idx = q == null ? -1 : q.IndexOf(item);
@@ -313,12 +335,18 @@ namespace NoQueuePopup
                 if (!Fits(stock, none, price, out _))
                 {
                     // 1.3.0: the game names no resources in several branches (e.g. only "Launch Vehicle lacks ...").
-                    string needs = NeedsText(d, item, price, stock, StationDelivery.ListedByMoonFreight(__instance));
+                    string needs = NeedsText(d, item, price, stock, StationDelivery.ListedByMoonFreight(row));
                     if (!string.IsNullOrEmpty(needs)) __result.Item1 = (__result.Item1 ?? "") + Environment.NewLine + needs;
                     return;
                 }
-                if (Walk(d, q, idx, out var held, out var by, stock) == -2) return;
                 string line;
+                if (!enabled.Value)     // the game's strict order
+                {
+                    line = idx == 0 ? "Resources are on hand: construction starts at the next daily check" : "Resources are on hand, but " + ItemName(q[0]) + " is first in the queue";
+                    __result.Item1 = (__result.Item1 ?? "") + Environment.NewLine + "<color=#FFD24D>" + line + "</color>";
+                    return;
+                }
+                if (Walk(d, q, idx, out var held, out var by, stock) == -2) return;
                 if (Fits(stock, held, price, out _))
                     line = "Resources are on hand: construction starts at the next daily check";
                 else

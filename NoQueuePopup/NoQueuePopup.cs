@@ -1,5 +1,7 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// No Queue Popup 1.8.4 - BepInEx 5 plugin for Solar Expanse.
+// No Queue Popup 1.9.0 - BepInEx 5 plugin for Solar Expanse.
+// 1.9.0: ships and launch vehicles too: no question when you can't afford one, the rest of a Shift+click order waits in the
+// queue, and a waiting one lists what it needs (ShipOrders.cs, QueueSkipAhead.cs).
 // 1.8.3: no free delivery to captured moons when Captured Freight Fix (Bug Fixes, Captured Moons) says they need a ship.
 // 1.8.2: shorter tooltip when Moon Freight already lists where the missing goods are.
 // 1.8.1: with Moon Freight installed, those deliveries to captured moons wait for its tech, like dragging goods there does.
@@ -44,7 +46,7 @@ using Game.UI.Windows.Windows;
 
 namespace NoQueuePopup
 {
-    [BepInPlugin("com.grimacester.solarexpanse.noqueuepopup", "No Queue Popup", "1.8.4")]
+    [BepInPlugin("com.grimacester.solarexpanse.noqueuepopup", "No Queue Popup", "1.9.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.noqueuepopup";
@@ -66,13 +68,14 @@ namespace NoQueuePopup
             BuildSummary.Init(Config, Log, new Harmony(HarmonyId + ".summary"));
             StationDelivery.Init(Config, Log, new Harmony(HarmonyId + ".delivery"));
             DragLimit.Init(Config, Log, new Harmony(HarmonyId + ".draglimit"));
+            ShipOrders.Init(Log, new Harmony(HarmonyId + ".ships"));
             active = true;
             try
             {
                 var target = AccessTools.Method(typeof(ObjectInfoWindow), "FacilityListOnOnClickCreateFacilityPart1");
                 if (target == null) { Log.LogWarning("FacilityListOnOnClickCreateFacilityPart1 not found (game updated?); popup left on"); return; }
                 new Harmony(HarmonyId).Patch(target, transpiler: new HarmonyMethod(typeof(Plugin).GetMethod("Transpiler", BindingFlags.Static | BindingFlags.NonPublic)));
-                if (replaced == 1 && rest == 1) Log.LogInfo("No Queue Popup 1.8.4 active: confirmation skipped, " + rest + "/1 partial-order hook");
+                if (replaced == 1 && rest == 1) Log.LogInfo("No Queue Popup 1.9.0 active: confirmation skipped, " + rest + "/1 partial-order hook");
                 else Log.LogWarning("No Queue Popup: expected 1 popup call and 1 partial hook, got " + replaced + "/" + rest + " (game updated?)");
             }
             catch (Exception e) { Log.LogError("No Queue Popup failed to hook: " + e); }
@@ -136,7 +139,7 @@ namespace NoQueuePopup
         }
 
         // Same arguments as UIManager.ShowPopUP (instance first); runs the Yes action instead of asking.
-        static void AutoYes(UIManager self, string text, Action onOK, Action onNo, bool btnOkEnable, bool btnNoEnable,
+        internal static void AutoYes(UIManager self, string text, Action onOK, Action onNo, bool btnOkEnable, bool btnNoEnable,
             bool blockerOn, bool yesNoMenu, bool pauseTime, string tooltipBtnYes, Action onOK2, bool btnOk2Enable,
             string tooltipBtnYes2, string yesKey, string noKey, string yes2Key)
         {

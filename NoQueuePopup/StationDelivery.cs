@@ -126,12 +126,18 @@ namespace NoQueuePopup
         {
             if (item is FacilityToConstructNotYetPay f) f.MissionInfoToBuild = m;
             else if (item is SpacecraftConstructData s) s.MissionInfoToBuild = m;
+            if (!deliveries.TryGetValue(item, out var all)) deliveries.Add(item, all = new List<MissionInfo>());
+            all.Add(m);
         }
+
+        // All flights for one item: the game remembers only the last one.
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, List<MissionInfo>> deliveries = new System.Runtime.CompilerServices.ConditionalWeakTable<object, List<MissionInfo>>();
 
         static bool UnderWay(object item)
         {
             if (current != null && ReferenceEquals(current.Item, item)) return true;
             foreach (var t in waiting) if (ReferenceEquals(t.Item, item)) return true;
+            if (deliveries.TryGetValue(item, out var all) && all.Exists(x => x != null && !x.cancel && !x.complete)) return true;
             var m = Mission(item);
             return m != null && !m.cancel && !m.complete;
         }

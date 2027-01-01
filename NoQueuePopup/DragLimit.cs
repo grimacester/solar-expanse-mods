@@ -14,6 +14,7 @@ using System.Reflection.Emit;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
+using Data;
 using Game.Info;
 
 namespace NoQueuePopup
@@ -49,6 +50,20 @@ namespace NoQueuePopup
         // The game takes Math.Min(stock, limit) right after, so the stock is always the upper end.
         static double Limit() { return enabled.Value && !MultiplayerSession() ? double.MaxValue : GameLimit; }
 
+        // The second number is for two places with the same parent. Around a star those are far apart (two dwarf planets), so the game's limit stays.
+        static double SideLimit(ObjectInfo to)
+        {
+            var parent = to != null ? to.parentObjectInfo : null;
+            bool body = false;
+            if (parent != null)
+                switch (parent.objectTypes)
+                {
+                    case EObjectTypes.Planet: case EObjectTypes.Moons: case EObjectTypes.DwarfPlanet:
+                    case EObjectTypes.Protoplanet: case EObjectTypes.Asteroid: case EObjectTypes.Comet: body = true; break;
+                }
+            return body ? Limit() : GameLimit;
+        }
+
         // True while a session of Solar Expanse Multiplayer is on, or when that mod is there but no longer says so.
         static bool MultiplayerSession()
         {
@@ -70,13 +85,15 @@ namespace NoQueuePopup
         {
             replaced = 0;
             var limit = AccessTools.Method(typeof(DragLimit), "Limit");
+            var side = AccessTools.Method(typeof(DragLimit), "SideLimit");
             foreach (var ins in instructions)
             {
                 if (ins.opcode == OpCodes.Ldc_R8 && ins.operand is double d && d == GameLimit)
                 {
                     replaced++;
+                    if (replaced == 2) yield return new CodeInstruction(OpCodes.Ldarg_0).MoveLabelsFrom(ins);
                     ins.opcode = OpCodes.Call;
-                    ins.operand = limit;
+                    ins.operand = replaced == 2 ? side : limit;
                 }
                 yield return ins;
             }
