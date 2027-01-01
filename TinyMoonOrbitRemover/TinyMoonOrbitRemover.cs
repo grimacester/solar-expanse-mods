@@ -35,7 +35,7 @@ using ScriptableObjectScripts;
 
 namespace TinyMoonOrbitRemover
 {
-    [BepInPlugin("com.grimacester.solarexpanse.tinymoonsnoorbit", "Tiny Moon Orbit Remover", "1.0.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.tinymoonsnoorbit", "Tiny Moon Orbit Remover", "1.0.3")]
     public class Plugin : BaseUnityPlugin
     {
         const string Id = "com.grimacester.solarexpanse.tinymoonsnoorbit";
@@ -407,7 +407,7 @@ namespace TinyMoonOrbitRemover
                 {
                     if (f == null) continue;
                     if (f is SpaceModule && f.ProductionItemType is SpaceModuleDescriptor && f.Quantity > 0 && !Building(f)) continue;
-                    if (aboard == null) aboard = Aboard();
+                    if (aboard == null) aboard = AboardListed();
                     if (aboard.Contains(f)) continue;
                     return f.ProductionItemType != null ? f.ProductionItemType.ID : "a building";
                 }
@@ -424,6 +424,16 @@ namespace TinyMoonOrbitRemover
             if (fOnShip == null) return l;
             foreach (var s in Resources.FindObjectsOfTypeAll<Spacecraft>())
                 if (s != null && s.gameObject.scene.IsValid() && fOnShip.GetValue(s) is List<Facility> f) l.AddRange(f);
+            return l;
+        }
+
+        // The same from the game's list of ships: for the check that runs every day and only decides whether the orbit has to stay.
+        static List<Facility> AboardListed()
+        {
+            var l = new List<Facility>();
+            if (fOnShip == null || MonoBehaviourSingleton<ShipManager>.InstanceIsNull) return l;
+            foreach (var s in MonoBehaviourSingleton<ShipManager>.Instance.ListAllSpaceShip)
+                if (s != null && fOnShip.GetValue(s) is List<Facility> f) l.AddRange(f);
             return l;
         }
 
@@ -447,12 +457,14 @@ namespace TinyMoonOrbitRemover
                     t.Kinds++;
                 }
                 if (from.ListFacility == null || from.ListFacility.Count == 0) continue;
-                List<Facility> aboard = null;
+                List<Facility> aboard = null, listed = null;
                 foreach (var f in from.ListFacility.ToList())
                 {
                     var m = f as SpaceModule;
                     var what = m == null ? null : m.ProductionItemType as SpaceModuleDescriptor;
                     if (what == null || m.Quantity <= 0 || Building(m)) continue;
+                    if (listed == null) listed = AboardListed();     // the usual case, without the full search
+                    if (listed.Contains(m)) continue;
                     if (aboard == null) aboard = Aboard();
                     if (aboard.Contains(m)) continue;
                     long n = m.Quantity;
