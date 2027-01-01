@@ -50,7 +50,7 @@ using Game.Info;
 
 namespace CapturedMoons
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.10.3")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.10.4")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -380,6 +380,10 @@ namespace CapturedMoons
             var s = new Sized { t = o.viewRener.transform, before = o.viewRener.transform.localScale, beside = beside, firstR = now };
             s.after = s.before * f;
             s.t.localScale = s.after;   // the simpler models, aurora and magnetic field are its children
+            // 1.10.4: so is everything in orbit of a moon (stations, ships, mirrors). The game evens out the model's scale for those once,
+            // when the first one arrives, so a resize after that would pull them all in.
+            var inOrbit = s.t.Find("PointsOnOrbits");
+            if (inOrbit != null) inOrbit.localScale /= f;
             s.lod = s.t.GetComponent<LODGroup>();
             if (s.lod != null) { s.lodBefore = s.lod.size; s.lod.size = s.lodBefore / f; }   // stays visible from as far as before
             foreach (var r in new[] { o.viewLOD1, o.viewLOD2 })
