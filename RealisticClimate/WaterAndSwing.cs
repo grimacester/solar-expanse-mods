@@ -260,6 +260,7 @@ namespace RealisticClimate
 
             var sb = new StringBuilder();
             sb.Append(SectionTag).Append("\n\n<size=14><font=\"Oxanium-Medium SDF\"><b><color=white>WATER</color></b></font></size>\n");
+            if (!SmallWorlds.HoldsAir(o)) return sb.Append(SmallWorlds.TooSmall).Append(" Water can't be liquid here.").ToString();
             if (!(P >= k.pTr))
                 sb.Append("Air below ").Append(F(k.pTr, "0.###")).Append(" atm: water can't be liquid here, it boils off or freezes\n");
             else
