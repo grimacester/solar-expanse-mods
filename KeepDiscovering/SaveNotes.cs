@@ -1,6 +1,6 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // A few words of a mod that belong to one save. The save file has no room for them, so they go into a small text file in BepInEx\config:
-// one line for every save, playthrough|game time=key>value;key>value. Loading a save brings back what was noted when it was written.
+// one line for every save, playthrough|save name|game time=key>value;key>value. Loading a save brings back what was noted when it was written.
 // The same file is used by Keep Discovering and Airless Launcher Fix.
 using System;
 using System.Collections.Generic;
@@ -14,7 +14,7 @@ namespace SaveNotes
 {
     internal static class Notes
     {
-        const int Max = 500;
+        const int Max = 1000;
         static string path;
         static Func<Dictionary<string, string>> collect;
         static Action<Dictionary<string, string>> loaded;
@@ -38,16 +38,20 @@ namespace SaveNotes
             return c == null || string.IsNullOrEmpty(c.gameplayID) ? null : c.gameplayID;
         }
 
+        // Two saves can be written at the same moment of the game, so the name counts too. The game sets it when it saves and when it loads.
+        static string SaveName() { return (SerializedMonoBehaviourSingleton<LoadSaveManager>.Instance.LastSaveName ?? "").Replace('=', '_').Replace('|', '_'); }
+
         static List<string> Read() { return File.Exists(path) ? File.ReadAllLines(path).Where(l => l.Trim().Length > 0).ToList() : new List<string>(); }
 
-        // the line is about this playthrough at this moment (the game keeps its time as seconds, so allow for rounding)
+        // the line was written at this moment of this playthrough (the game keeps its time as seconds, so allow for rounding)
         static bool IsFor(string line, string game, DateTime now)
         {
             int e = line.IndexOf('='), b = e < 0 ? -1 : line.LastIndexOf('|', e);
             long t;
-            return b > 0 && line.Substring(0, b) == game && long.TryParse(line.Substring(b + 1, e - b - 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out t)
+            return b > 0 && line.StartsWith(game + "|", StringComparison.Ordinal) && long.TryParse(line.Substring(b + 1, e - b - 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out t)
                 && Math.Abs(t - now.Ticks) < TimeSpan.TicksPerMinute;
         }
+        static bool IsNamed(string line, string game, string save) { return line.StartsWith(game + "|" + save + "|", StringComparison.OrdinalIgnoreCase); }
 
         static void Saved(bool __result)
         {
@@ -58,10 +62,11 @@ namespace SaveNotes
                 var now = MonoBehaviourSingleton<TimeController>.Instance.CurrentTime;
                 var d = collect();
                 var lines = Read();
-                int gone = lines.RemoveAll(l => IsFor(l, game, now));
-                if (d.Count == 0 && gone == 0) return;
-                if (d.Count > 0) lines.Add(game + "|" + now.Ticks.ToString(CultureInfo.InvariantCulture) + "=" + string.Join(";", d.Select(k => k.Key + ">" + k.Value).ToArray()));
-                if (lines.Count > Max) lines.RemoveRange(0, lines.Count - Max);
+                // A save without notes gets a line too, so that it is not given those of another one written at the same moment.
+                string save = SaveName();
+                lines.RemoveAll(l => IsNamed(l, game, save));   // the file with this name was written over
+                lines.Add(game + "|" + save + "|" + now.Ticks.ToString(CultureInfo.InvariantCulture) + "=" + string.Join(";", d.Select(k => k.Key + ">" + k.Value).ToArray()));
+                while (lines.Count > Max) { int i = lines.FindIndex(l => l.EndsWith("=", StringComparison.Ordinal)); lines.RemoveAt(i < 0 ? 0 : i); }
                 File.WriteAllLines(path, lines.ToArray());
             }
             catch (Exception e) { warn("Notes for this save not written: " + e.Message); }
@@ -76,7 +81,9 @@ namespace SaveNotes
                 if (game != null)
                 {
                     var now = MonoBehaviourSingleton<TimeController>.Instance.CurrentTime;
-                    var line = Read().LastOrDefault(l => IsFor(l, game, now));
+                    var at = Read().Where(l => IsFor(l, game, now)).ToList();
+                    string save = SaveName();
+                    var line = at.LastOrDefault(l => IsNamed(l, game, save)) ?? at.LastOrDefault();   // a renamed or copied save has no line of its own
                     if (line != null)
                         foreach (var p in line.Substring(line.IndexOf('=') + 1).Split(';')) { int i = p.IndexOf('>'); if (i > 0) d[p.Substring(0, i)] = p.Substring(i + 1); }
                 }

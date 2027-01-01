@@ -22,6 +22,7 @@
 // objects leave the group before the pick, and nested OrderExploration / FindNextTargetRecurrently
 // calls are capped and logged.
 //
+// 1.4.1: two saves written at the same moment of the game keep their own notes.
 // 1.4.0: a target picked by hand is finished with all its resources, not only the first; an observatory moved from discovery
 // to observation keeps the days it had already searched; observatories stopped by hand stay stopped after loading a save;
 // those switched off or without power are not given work.
@@ -46,7 +47,7 @@ using Manager;
 
 namespace KeepDiscovering
 {
-    [BepInPlugin("com.grimacester.solarexpanse.keepdiscovering", "Keep Discovering", "1.4.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.keepdiscovering", "Keep Discovering", "1.4.1")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.keepdiscovering";
@@ -101,7 +102,7 @@ namespace KeepDiscovering
             want++;
             try { if (SaveNotes.Notes.Init(h, Path.Combine(Paths.ConfigPath, "com.grimacester.solarexpanse.keepdiscovering.saves.txt"), Collect, Loaded, s => { if (guardLogs++ < 20) Log.LogWarning(s); })) n++; }
             catch (Exception e) { Log.LogWarning("Save notes failed: " + e.Message); }
-            Log.LogInfo("Keep Discovering 1.4.0: " + n + "/" + want + " hooks, check every " + cfgDays.Value + " days, observation " + (cfgObserve.Value ? "on" : "off") + ", stacking hint " + (cfgHint.Value ? "on" : "off"));
+            Log.LogInfo("Keep Discovering 1.4.1: " + n + "/" + want + " hooks, check every " + cfgDays.Value + " days, observation " + (cfgObserve.Value ? "on" : "off") + ", stacking hint " + (cfgHint.Value ? "on" : "off"));
         }
 
         // Description keys of the ground observatory, the telescope facility and the space telescope module.
