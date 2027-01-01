@@ -42,8 +42,9 @@ namespace CameraChanges
             foreach (var arg in new[] { typeof(Transform), typeof(ObjectInfo) })
                 n += Plugin.Hook(h, typeof(Clicks), AccessTools.Method(typeof(MyCameraController), "ChangeTarget", new[] { arg, typeof(bool) }), nameof(BeforeTarget), null);
             if (n < 2) return "clicks off";         // without both, the camera would still move
-            foreach (var m in new[] { "MyOnMouseUpAsButton", "MyOnMouseUpAsButtonFromObjectLabel" })
-                n += Plugin.Hook(h, typeof(Clicks), AccessTools.Method(typeof(InfoBase), m), nameof(BeforeBody), nameof(AfterClick));
+            lastLabelClick = AccessTools.Field(typeof(InfoBase), "timeLastClick2");
+            n += Plugin.Hook(h, typeof(Clicks), AccessTools.Method(typeof(InfoBase), "MyOnMouseUpAsButton"), nameof(BeforeBehind), nameof(AfterClick));
+            n += Plugin.Hook(h, typeof(Clicks), AccessTools.Method(typeof(InfoBase), "MyOnMouseUpAsButtonFromObjectLabel"), nameof(BeforeBody), nameof(AfterClick));
             n += Plugin.Hook(h, typeof(Clicks), AccessTools.Method(typeof(MissionsLabelsMainUI), "UnityEngine.EventSystems.IPointerClickHandler.OnPointerClick"), nameof(BeforeShip), nameof(AfterShip));
             n += Plugin.Hook(h, typeof(Clicks), AccessTools.Method(typeof(LabelObject), "OnMouseDown"), nameof(BeforeLabel), nameof(AfterClick));
             n += Plugin.Hook(h, typeof(Clicks), AccessTools.Method(typeof(PlanMissionWindow), "ChangeTargetForCamera"), nameof(BeforePlanView), null);
@@ -74,11 +75,26 @@ namespace CameraChanges
             return calmClicks.Value && !second;
         }
 
+        // The game also reports a click to a body that lies behind a window or behind a name that was just clicked, and then ignores it.
+        static System.Reflection.FieldInfo lastLabelClick;
+        static bool OnWindow()
+        {
+            var es = UnityEngine.EventSystems.EventSystem.current;
+            return es != null && es.IsPointerOverGameObject() && !SerializedMonoBehaviourSingleton<UIManager>.Instance.HoveringOverPassThroughObject;
+        }
+
+        static void BeforeBehind(InfoBase __instance)
+        {
+            try { if (lastLabelClick != null && Time.time - (float)lastLabelClick.GetValue(null) < 0.01f) return; }
+            catch (Exception e) { Plugin.Warn("Click", e); }
+            BeforeBody(__instance);
+        }
+
         static void BeforeBody(InfoBase __instance)
         {
             try
             {
-                if (!First(__instance)) return;
+                if (OnWindow() || !First(__instance)) return;
                 quietFrame = Time.frameCount;
                 picked = Body(__instance as ObjectInfo);
             }
@@ -126,10 +142,11 @@ namespace CameraChanges
         }
 
         // Opened without a body, these windows take the one the camera is on. Now that is the body you clicked last.
-        static void BeforePlan(ref object obj) { if (obj == null && picked != null) obj = picked; }
+        static bool UsePicked { get { return picked != null && picked != MonoBehaviourSingleton<ObjectInfoManager>.Instance.mainObjectInfoSun; } }
+        static void BeforePlan(ref object obj) { if (obj == null && UsePicked) obj = picked; }
         static void BeforeOpen(EWindowType windowType, ref object obj)
         {
-            if (obj == null && windowType == EWindowType.ObjectInfo && picked != null && picked != MonoBehaviourSingleton<ObjectInfoManager>.Instance.mainObjectInfoSun) obj = picked;
+            if (obj == null && windowType == EWindowType.ObjectInfo && UsePicked) obj = picked;
         }
     }
 }

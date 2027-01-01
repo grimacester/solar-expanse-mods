@@ -30,7 +30,7 @@ using UnityEngine;
 
 namespace CameraChanges
 {
-    [BepInPlugin("com.grimacester.solarexpanse.camerachanges", "Camera & Interface", "1.2.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.camerachanges", "Camera & Interface", "1.2.1")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.camerachanges";
