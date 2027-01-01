@@ -241,8 +241,20 @@ namespace PlannerAutoSelect
                 + " planned for " + launch.ToString("yyyy-MM-dd") + " waits until after " + until.ToString("yyyy-MM-dd"));
         }
 
-        // The route's daily check passes again one day after the launch, when the building is free.
-        static void RetryAfter(SpaceCraftCyclicalMissionController c, DateTime launch) { fLastTry(c) = launch.AddDays(1 - GameRetryDays); }
+        // The route's daily check passes again one day after the launch, when the building is free, and at the latest after the game's own
+        // 30 days: the one-off mission can be cancelled, or another launcher can be free by then.
+        static void RetryAfter(SpaceCraftCyclicalMissionController c, DateTime launch)
+        {
+            var at = launch.AddDays(1 - GameRetryDays);
+            fLastTry(c) = at < Now ? at : Now;
+        }
+
+        // Booked by a route's shipment that has not left yet.
+        internal static bool IsBooked(ILaunchVehicleInfo info)
+        {
+            try { var lv = info as LaunchVehicle; return lv != null && On && PlannedShipments().Any(m => Uses(m, lv)); }
+            catch (Exception e) { Warn("Looking up a booking skipped", e); return false; }
+        }
 
         // The game counts a shipment towards the route's end when it is planned (<TryPlanCycleMission>b__0). Same conditions, backwards.
         static void Uncount(CycleMissionsData r, ObjectInfo start, CargoAll cargo)
@@ -300,6 +312,7 @@ namespace PlannerAutoSelect
                 var ship = fShip(__instance);
                 if (r == null || ship == null || r.Pause || r.wasSetPMParameterForCodeJobSystem || ship.CurrentPhase != Spacecraft.EPhase.None) return true;
                 var last = fLastTry(__instance);
+                if (last.HasValue && last.Value > Now) fLastTry(__instance) = last = null;   // 1.3.0 could put a route to sleep for years
                 if (last.HasValue && (Now - last.Value).TotalDays < GameRetryDays) return true;
                 if (r.Company != Player || !On) return true;
                 bool back = !ship.spacecraftType.LowOrbitContainer && ship.CurrentlyOnThisObject != r.A && ship.CurrentlyOnThisObject == r.B;
