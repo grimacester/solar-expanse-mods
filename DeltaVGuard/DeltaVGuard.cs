@@ -7,6 +7,7 @@
 // Now: when the start and the calculation target are the same body or orbit, a non-finite, negative or absurd
 // (> 1,000,000) delta-v is replaced by 0, since both ends share one orbit. Every bad value elsewhere is logged
 // (not changed) so the next case can be traced.
+// 1.0.4: the number on the label too: the planner shows its own broken value there, not the one it stored.
 // To remove: delete the plugin folder.
 using System;
 using BepInEx;
@@ -16,7 +17,7 @@ using Game.UI.Windows.Elements.PlanMissionElements;
 
 namespace DeltaVGuard
 {
-    [BepInPlugin("com.grimacester.solarexpanse.deltavguard", "Delta-V Guard", "1.0.3")]
+    [BepInPlugin("com.grimacester.solarexpanse.deltavguard", "Delta-V Guard", "1.0.4")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.deltavguard";
@@ -35,7 +36,16 @@ namespace DeltaVGuard
             var h = new Harmony(HarmonyId);
             var m = AccessTools.Method(typeof(PMMissionParameter), "SetDeltaV", new[] { typeof(double), typeof(double) });
             if (m != null) h.Patch(m, prefix: new HarmonyMethod(typeof(Plugin), "SetPre"));
-            Log.LogInfo("Delta-V Guard 1.0.3 active: " + (m != null ? "1/1 hooks" : "0/1 hooks (SetDeltaV not found)"));
+            var label = AccessTools.Method(AccessTools.Field(typeof(PMTabSchedule), "porkchop").FieldType, "SetRequiredDeltaV");
+            if (label != null) h.Patch(label, prefix: new HarmonyMethod(typeof(Plugin), "LabelPre"));
+            Log.LogInfo("Delta-V Guard 1.0.4 active: " + ((m != null ? 1 : 0) + (label != null ? 1 : 0)) + "/2 hooks");
+        }
+
+        static double? repaired;   // the sum of a delta-v just repaired; the label is set right after it
+        static void LabelPre(ref float __0)
+        {
+            if (repaired.HasValue && Bad(__0)) __0 = (float)repaired.Value;
+            repaired = null;
         }
 
         static bool Bad(double x) { return double.IsNaN(x) || double.IsInfinity(x) || x < 0 || x > 1e6; }
@@ -63,6 +73,7 @@ namespace DeltaVGuard
 
         static void SetPre(PMMissionParameter __instance, ref double __0, ref double __1)
         {
+            repaired = null;
             try
             {
                 var p = __instance;
@@ -78,6 +89,7 @@ namespace DeltaVGuard
                             Name(p, true), Name(p, false), __0, __1));
                     if (Bad(__0)) __0 = 0;
                     if (Bad(__1)) __1 = 0;
+                    repaired = __0 + __1;
                     return;
                 }
                 if (badLogs++ < 30)
