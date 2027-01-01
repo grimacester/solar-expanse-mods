@@ -40,6 +40,7 @@
 // 1.7.4: a leg held back because its cargo was gone no longer counts as flown for routes that end after N flights or X tonnes
 // (the game counts when it queues the leg, before this fix sees it; see Booking). The last leg of such a route is held too: the game
 // ended the route when it queued that leg, so nothing was left to hold; now the route ends when the leg is really planned.
+// 1.7.5: after a load the notices about a route's launcher no longer come back with the words of the game's own.
 // 1.7.2: a launcher that Airless Launcher Fix has switched off because of the air counts as gone here: once there is another
 // working launcher on that body (magnetic rails), the route moves to it.
 // 1.7.1: the switch below is written to the save too. The game saves its own copy of each route, made when the route was planned,
@@ -73,7 +74,7 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace CyclicFastestFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.7.4")]
+    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.7.5")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -133,7 +134,7 @@ namespace CyclicFastestFix
             ReserveTonnes = Config.Bind("CargoReserve", "ReserveTonnes", 10.0, "Tonnes of each cargo resource a cyclic route always leaves at its pickup body, so local industry using it keeps running (0 = off). Propellant and life-support supplies are not held back.");
             SwitchLauncher = Config.Bind("LostLauncher", "SwitchLauncher", true, "When the launch building a surface-to-orbit route uses no longer exists on that body, switch the route to the best launcher that is there, and say so in a notification. Off = the route waits forever, as in the base game.");
             new Harmony("com.grimacester.solarexpanse.cyclicfastestfix").PatchAll();
-            Log.LogInfo("Cyclic Fastest Fix 1.7.4 active (lost launcher switch " + (SwitchLauncher.Value ? "on" : "off") + ", cargo reserve " + ReserveTonnes.Value.ToString("0.#") + " t, no-transfer rescue, near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
+            Log.LogInfo("Cyclic Fastest Fix 1.7.5 active (lost launcher switch " + (SwitchLauncher.Value ? "on" : "off") + ", cargo reserve " + ReserveTonnes.Value.ToString("0.#") + " t, no-transfer rescue, near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
         }
     }
 
@@ -1050,7 +1051,7 @@ namespace CyclicFastestFix
                 var note = UnityEngine.Object.Instantiate(src);
                 text.SetValue(note, words.Replace("{", "(").Replace("}", ")"));
                 note.addExtraText = false;
-                nm.ShowNotification(note, cd.Company, cd.A, null, new object[0]);
+                UnsavedNotice.Show(nm, note, cd.Company, cd.A);
             }
             catch (Exception e) { if (warned++ < 6) Plugin.Log.LogWarning("Lost launcher notice: " + e.Message); }
         }
