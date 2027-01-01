@@ -38,4 +38,5 @@
   CameraChanges   = 'CameraChanges'
   MoonFreight     = 'MoonFreight', 'AirlessLauncherFix'                                                    # plus its Teddit data (tech Local Tug Fleets)
   TinyMoonOrbitRemover = 'TinyMoonOrbitRemover'
+  SurfaceToOrbitRebalance = 'SurfaceToOrbitRebalance'
 }
