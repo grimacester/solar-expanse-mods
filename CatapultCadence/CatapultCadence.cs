@@ -7,6 +7,7 @@
 // shot as usual. Each pod is a real ship, drawn on the map and delivered by the game when it lands.
 // Released pods' paths are hidden from every map layer by default (setting PodLayer: Hidden, Missions or
 // Cyclic). Only the player's catapults; at most MaxPodsPerCatapult pods in flight per site.
+// 2.7.1: a route that needs two or more catapults at once gets its turn on a shared stack.
 // 2.7.0: several routes can share one catapult and take turns (Turns below); a route that lacks goods does not hold up the others.
 // The catapult is offered for another route from the start, not only after the first pod is released. Extra pods are found again on
 // load even when Enabled is off. Routes that use several catapults at once move on with all their pods.
@@ -32,7 +33,7 @@ namespace CatapultCadence
 {
     public enum PodLayerChoice { Missions, Hidden, Cyclic }
 
-    [BepInPlugin("com.grimacester.solarexpanse.catapultcadence", "Catapult Cadence", "2.7.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.catapultcadence", "Catapult Cadence", "2.7.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -154,6 +155,9 @@ namespace CatapultCadence
         static readonly Dictionary<CycleMissionsData, DateTime> aheadSince = new Dictionary<CycleMissionsData, DateTime>();
         const double RetryDays = 30;   // the game tries a route without goods again after this many days
         const double PatienceDays = 3; // a route whose turn it is but that never tries (held back by something else) is passed over
+        // 2.7.1: a route that needs more catapults at once than are free now. The others wait for it, or they would take each one as it gets
+        // ready and it would never shoot; but no longer than a catapult needs to get ready.
+        static readonly Dictionary<CycleMissionsData, DateTime> shortSince = new Dictionary<CycleMissionsData, DateTime>();
 
         static Facility LauncherOf(Dictionary<ObjectInfoData.FacilityIntTuple, Spacecraft> fakes, Spacecraft sc)
         {
@@ -250,12 +254,21 @@ namespace CatapultCadence
                 bool canTry = ctl != null && !d.Pause && o.CurrentPhase == Spacecraft.EPhase.None && !Planned(o, d)
                     && (!last.HasValue || (now - last.Value).TotalDays >= RetryDays);
                 var t = canTry ? LastShot(o, d, now) : DateTime.MinValue;
-                if (!canTry || t > mineLast || t == mineLast && o.ID > sc.ID) { aheadSince.Remove(d); continue; }
+                if (!canTry || t > mineLast || t == mineLast && o.ID > sc.ID) { aheadSince.Remove(d); shortSince.Remove(d); continue; }
                 DateTime since;
+                if (Math.Min(PodsOf(o, d).Count(pods.Contains), units) > units - busy)
+                {
+                    aheadSince.Remove(d);   // its own time to try starts when enough are free
+                    if (!shortSince.TryGetValue(d, out since) || since > now) { shortSince[d] = now; return false; }
+                    if ((now - since).TotalDays <= Plugin.CooldownDays.Value + 1) return false;
+                    continue;
+                }
+                shortSince.Remove(d);
                 if (!aheadSince.TryGetValue(d, out since) || since > now) { aheadSince[d] = now; return false; }
                 if ((now - since).TotalDays < PatienceDays) return false;
             }
-            aheadSince.Remove(mine);
+            aheadSince.Remove(mine); shortSince.Remove(mine);
+            foreach (var kv in sharing) shortSince.Remove(kv.Value);   // one shot ahead of it, then they wait for it again
             return true;
         }
 
