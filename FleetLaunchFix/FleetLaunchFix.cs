@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Fleet Launch Fix 1.4.3 - BepInEx 5 plugin for Solar Expanse.
+// Fleet Launch Fix 1.4.5 - BepInEx 5 plugin for Solar Expanse.
 // A mission sometimes never departs: it launches, then sits at the start forever while its progress climbs
 // past 100% and its planned intercept drifts into the past. It happens to a ship that once flew as an
 // extra member of a multi-ship mission (one beyond the formation slots the game draws): the game switches
@@ -27,6 +27,8 @@
 //        arrives and the 1.2.0 repair sent it off again, empty, for ever (seen 2026-12-21: SAIL VT-GWEN, since 2267).
 //        The ship stays where it landed, and a notification says why.
 // 1.3.1: the off-route repair now finds the route's ship (the game's tick passes none; it was never firing).
+// 1.4.4: the ships of all routes are looked up once per frame instead of once for every idle ship.
+// 1.4.5: after a load its notice no longer comes back with the words of the game's own.
 // To remove: delete the plugin folder.
 using System;
 using BepInEx;
@@ -38,7 +40,7 @@ using Game.UI.Windows.Elements.PlanMissionElements;
 
 namespace FleetLaunchFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.fleetlaunchfix", "Fleet Launch Fix", "1.4.3")]
+    [BepInPlugin("com.grimacester.solarexpanse.fleetlaunchfix", "Fleet Launch Fix", "1.4.5")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.fleetlaunchfix";
@@ -118,7 +120,7 @@ namespace FleetLaunchFix
                 else Log.LogWarning("Route load hook not found (game updated?)");
             }
             catch (Exception e) { Log.LogWarning("Route load hook failed: " + e.Message); }
-            Log.LogInfo("Fleet Launch Fix 1.4.3 active: " + n + "/6 hooks");
+            Log.LogInfo("Fleet Launch Fix 1.4.5 active: " + n + "/6 hooks");
         }
 
         static string Name(Spacecraft sc)
@@ -187,6 +189,36 @@ namespace FleetLaunchFix
             return ui != null ? uiCurrent.GetValue(ui, null) : null;
         }
 
+        // Which ship belongs to which route or flying fleet, built at most once per frame. A hit is checked again by the caller.
+        static int frame, mapFrame = -1, mapRoutes;
+        static System.Collections.Generic.Dictionary<Spacecraft, Spacecraft> flyingWith;
+        static System.Collections.Generic.Dictionary<Spacecraft, CycleMissionsData> memberOf;
+        static void Map(CycleMissionManager m)
+        {
+            var have = fRoutes(m);
+            int routes = have == null ? 0 : have.Count;
+            if (mapFrame == frame && mapRoutes == routes && memberOf != null) return;
+            mapRoutes = routes;
+            var fly = new System.Collections.Generic.Dictionary<Spacecraft, Spacecraft>();
+            var of = new System.Collections.Generic.Dictionary<Spacecraft, CycleMissionsData>();
+            var dict = fRoutes(m);
+            if (dict != null)
+                foreach (var kv in dict)
+                {
+                    var lead = kv.Key;
+                    if (lead == null || Convert.ToInt32(lead.CurrentPhase) == 0) continue;
+                    var fl = lead.ListMultiMissionSC;
+                    if (fl != null) foreach (var i in fl) if (i is Spacecraft s && !ReferenceEquals(s, lead) && !fly.ContainsKey(s)) fly[s] = lead;
+                }
+            foreach (var cd in m.GetAllCycleMission())
+            {
+                var list = cd != null ? cd.ListSC : null;
+                if (list == null) continue;
+                foreach (var i in list) { var s = i as Spacecraft; if ((object)s != null && !of.ContainsKey(s)) of[s] = cd; }
+            }
+            flyingWith = fly; memberOf = of; mapFrame = frame;
+        }
+
         // The game's IsReadyToPlan already says no for the lead (it holds the route) and for members in flight
         // (they reach the route through their fleet parent). Idle members between legs slip through; stop them.
         static void ReadyPost(Spacecraft __instance, ref bool __result)
@@ -200,28 +232,18 @@ namespace FleetLaunchFix
                 var m = Manager();
                 if (m == null) return;
                 // 1.2.0: still listed in the fleet of a route lead that is flying a leg: it is on that flight.
-                var dict = fRoutes(m);
-                if (dict != null)
-                    foreach (var kv in dict)
-                    {
-                        var lead = kv.Key;
-                        if (lead == null || ReferenceEquals(lead, __instance) || Convert.ToInt32(lead.CurrentPhase) == 0) continue;
-                        var fl = lead.ListMultiMissionSC;
-                        if (fl == null || !fl.Contains(__instance)) continue;
-                        __result = false;
-                        if (IsPlayer(__instance) && keptIds.Add(__instance.ID) && keptLogs++ < 50)
-                            Log.LogInfo(Name(__instance) + " is flying in the fleet of " + Name(lead) + "; not offered for other missions");
-                        return;
-                    }
-                CycleMissionsData route = null;
-                foreach (var cd in m.GetAllCycleMission())
+                Map(m);
+                Spacecraft lead;
+                if (flyingWith.TryGetValue(__instance, out lead) && lead != null && Convert.ToInt32(lead.CurrentPhase) != 0
+                    && lead.ListMultiMissionSC != null && lead.ListMultiMissionSC.Contains(__instance))
                 {
-                    var list = cd != null ? cd.ListSC : null;
-                    if (list == null) continue;
-                    foreach (var s in list) if (ReferenceEquals(s, __instance)) { route = cd; break; }
-                    if (route != null) break;
+                    __result = false;
+                    if (IsPlayer(__instance) && keptIds.Add(__instance.ID) && keptLogs++ < 50)
+                        Log.LogInfo(Name(__instance) + " is flying in the fleet of " + Name(lead) + "; not offered for other missions");
+                    return;
                 }
-                if (route == null) return;
+                CycleMissionsData route;
+                if (!memberOf.TryGetValue(__instance, out route) || route.ListSC == null || !route.ListSC.Contains(__instance)) return;
                 var w = CurrentWindow() as PlanCyclicalMissionWindow;
                 if (w != null && Convert.ToInt32(w.CurrentMode) == 1 && ReferenceEquals(w.ToEdit, route)) return;   // editing this route: may be removed
                 __result = false;
@@ -419,13 +441,14 @@ namespace FleetLaunchFix
                 text.SetValue(note, ("Route " + route + (ended ? " has ended. " : " is paused. ") + weight.ObjectName + " is the counterweight of " + body + "'s space elevator, and ships can't dock there: they end up at " +
                     cur.ObjectName + ". " + (ended ? "The ship is free there; plan a new route to " + body + " if you want one." : "Delete the route or change it to " + body + ".")).Replace("{", "(").Replace("}", ")"));
                 note.addExtraText = false;
-                nm.ShowNotification(note, lead.GetCompany(), cur, null, new object[0]);
+                UnsavedNotice.Show(nm, note, lead.GetCompany(), cur);
             }
             catch (Exception e) { if (warned++ < 6) Log.LogWarning("Counterweight notice: " + e.Message); }
         }
 
         void Update()
         {
+            frame++;
             if (toRepair.Count == 0) return;
             Spacecraft[] items;
             lock (toRepair) { items = toRepair.ToArray(); toRepair.Clear(); }
