@@ -82,6 +82,7 @@ namespace EarthGov
                 if (fresh || Plugin.AlignSaves.Value) try { Market.Reset(); } catch (Exception e) { Plugin.Warn("prices", e); }
             }
             Ready = true;
+            if (fresh) try { Market.Open(); } catch (Exception e) { Plugin.Warn("first offers", e); }     // so that the first launch can buy fuel before a day has passed
             Plugin.Log.LogInfo(Now.ToString("yyyy-MM-dd") + (first ? fresh ? " new game: " : " first load of this save: " : " loaded: ") + Summary());
         }
 

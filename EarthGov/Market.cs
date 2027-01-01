@@ -35,7 +35,7 @@ namespace EarthGov
 
         internal static void Load()
         {
-            sales.Clear();
+            sales.Clear(); bought.Clear();
             foreach (var kv in Economy.Gov.CountSN) if (kv.Key.StartsWith("earthgov.s.")) sales[Plan.P + kv.Key.Substring(11)] = kv.Value / 100.0;
             last = Economy.Today; shown = -1;
         }
@@ -45,6 +45,7 @@ namespace EarthGov
         internal static void Sold(Offer o, double count)
         {
             if (!Economy.Ready || o == null || o.BuySell || o.Company != Economy.Gov || o.Rd == null) return;
+            if (ForLaunch(o.Rd.ID)) bought.Add(o.Rd);
             sales[o.Rd.ID] = Sales(o.Rd.ID) + count / 2;                     // fades over two years, so this settles at tonnes per year
         }
 
@@ -139,15 +140,21 @@ namespace EarthGov
                 if (Cheap(rd.ID)) now = Math.Min(now, normal);
                 p.marketClearingPrice = now;
             }
-            if (shown < 0) { shown = today; NoPower(); foreach (var rd in Goods.ToList()) Offers(rd); }     // the first day after loading: replace offers made before the mod
+            if (shown < 0) Open();     // the first day after loading: replace offers made before the mod
+            foreach (var rd in bought.ToList()) { bought.Remove(rd); Offers(rd); }     // filled up again the day after a launch
         }
+
+        static readonly HashSet<ResourceDefinition> bought = new HashSet<ResourceDefinition>();
+        static bool ForLaunch(string id) { return id == Plan.P + "fuel" || id == Plan.P + "hydrogen"; }
+
+        internal static void Open() { shown = Economy.Today; NoPower(); foreach (var rd in Goods.ToList()) Offers(rd); }
 
         // Power is no longer traded: offers already in the save go back to whoever made them.
         static void NoPower()
         {
             if (Plugin.TradePower.Value) return;
             foreach (var o in Mom.Offerts.Where(x => x != null && !x.OfferDone && x.Rd != null && x.Rd.ID == Plan.P + "energy").ToList())
-                if (o.Company == Economy.Gov) Cancel(o); else Mom.CancelOffer(o, true);
+                Cancel(o);
         }
 
         // EarthGov's own normal prices, set in the game's definition of the good before a save is read.
@@ -224,11 +231,11 @@ namespace EarthGov
             double price = Mom.GetMarketClearingPrice(rd, Economy.Earth), normal = rd.MarketClearingPriceBase, use = Plan.Get(Economy.UsePerDay, id) * 365;
             double size = Math.Max(100, rd.StartingSummedPreviousTradesQuantity * Plugin.OfferSize.Value) * (id == Plan.P + "human" ? 1 : Economy.Plan.StartScale(id, Economy.Year));
 
-            if (id == Plan.P + "fuel" || id == Plan.P + "hydrogen") size = Math.Max(size, 25000);     // one offer fills the biggest launch: Launch Fuel Fix buys from it
+            if (ForLaunch(id)) size = Math.Max(size, 25000);     // one offer fills the biggest launch: Launch Fuel Fix buys from it
 
             var sell = Find(rd, false);
             double spare = NeverSold(id) ? 0 : Economy.Stock(id) - use * Plugin.KeepYears.Value;
-            bool keep = sell != null && sell.CountLeft <= spare && (sell.CountLeft >= size * .4 || sell.CountLeft >= spare * .9) && Near(sell.PricePerUnit, price);
+            bool keep = sell != null && sell.CountLeft <= spare && (sell.CountLeft >= size * (ForLaunch(id) ? .79 : .4) || sell.CountLeft >= spare * .9) && Near(sell.PricePerUnit, price);
             if (!keep)
             {
                 bool had = sell != null;
@@ -266,8 +273,9 @@ namespace EarthGov
             double done = o.CountCompleted;
             Mom.CancelOffer(o, true);
             if (done <= 0) return;
-            if (o.BuySell) Economy.Gov.MoneyController.RemoveMoney(done * o.PricePerUnit);
-            else Economy.Data.RemoveResource(o.Rd, Math.Min(done, Economy.Data.CheckResources(o.Rd)));
+            if (o.BuySell) { o.Company.MoneyController.RemoveMoney(done * o.PricePerUnit); return; }
+            var at = o.WhereOffer.GetObjectInfoData(o.Company);
+            at.RemoveResource(o.Rd, Math.Min(done, at.CheckResources(o.Rd)));
         }
 
         static readonly FieldInfo prices = AccessTools.Field(typeof(MarketOfferManager), "resourceMarketPriceData");
