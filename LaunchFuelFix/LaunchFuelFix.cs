@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Launch Fuel Fix 1.0.1 - BepInEx 5 plugin for Solar Expanse. Ships only with EarthGov Economy and does not load without it:
+// Launch Fuel Fix 1.0.2 - BepInEx 5 plugin for Solar Expanse. Ships only with EarthGov Economy and does not load without it:
 // many players count on the base game's free fuel, and its Earth stops selling fuel after some decades.
 // When you plan a mission from your home body without enough propellant in storage, the game offers to buy the rest.
 // It takes the money and launches, but the fuel comes from nowhere: no offer shrinks, no seller loses fuel or gets paid,
@@ -12,6 +12,7 @@
 //   Block  the mission cannot be scheduled, and the button's tooltip says how much is missing (default).
 //   Allow  what is for sale is bought, and only the rest appears from nowhere at the market price, as in the base game.
 // 1.0.1: needs EarthGov Economy; was part of Bug Fixes for one evening, never released there.
+// 1.0.2: a ship in orbit that can fuel up there no longer brings up the game's question a second time, for $0.
 // Cyclic routes are not touched: the game never lets them buy fuel, they need it in storage.
 // To remove: delete the plugin. Nothing is stored in the save.
 using System;
@@ -34,7 +35,7 @@ namespace LaunchFuelFix
 {
     public enum Shortage { Block, Allow }
 
-    [BepInPlugin("com.grimacester.solarexpanse.launchfuelfix", "Launch Fuel Fix", "1.0.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.launchfuelfix", "Launch Fuel Fix", "1.0.2")]
     [BepInDependency(EarthGov)]
     public class Plugin : BaseUnityPlugin
     {
@@ -295,20 +296,38 @@ namespace LaunchFuelFix
     {
         static readonly MethodInfo click = AccessTools.Method(typeof(PMTabSchedule), "OnClickScheduleButton", new[] { typeof(bool), typeof(bool).MakeByRefType() });
 
-        static void Prefix(ref string text, ref Action onOK)
+        // The button can also bring up a contract's warning; only the fuel question carries a price.
+        static bool AsksForFuel(Action a)
+        {
+            var t = a == null || a.Target == null ? null : a.Target.GetType();
+            if (t == null) return false;
+            foreach (var f in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                if (f.Name == "FuelCostAllInDollar" || f.Name == "fuelNeedRemoveCostLvReduceOffMonySpend") return true;
+            return false;
+        }
+
+        static bool Prefix(ref string text, ref Action onOK)
         {
             var tab = ButtonPatch.Tab;
-            if (tab == null) return;
+            if (tab == null || !AsksForFuel(onOK)) return true;
             try
             {
                 var p = tab.PlanMissionWindow.PMMissionParameter;
-                if (!Fuel.Applies(p)) return;
+                if (!Fuel.Applies(p)) return true;
                 var n = Fuel.Missing(p);
-                if (!n.Any) return;
+                if (!n.Any)
+                {
+                    // Nothing to buy: the game sets the fuel on the ground aside for the ship first, although the ship can use what is in orbit,
+                    // and then finds too little for the launcher. Its own Yes takes the fuel from the right places.
+                    ButtonPatch.Tab = null;
+                    onOK();
+                    return false;
+                }
                 text = Fuel.Ask(p, n);
                 onOK = () => Yes(tab, p);
             }
             catch (Exception e) { Plugin.Warn("popup", e); }
+            return true;
         }
 
         static void Yes(PMTabSchedule tab, PMMissionParameter p)
