@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// UXTweaks Trim 1.6.4 - BepInEx 5 plugin for Solar Expanse.
+// UXTweaks Trim 1.6.5 - BepInEx 5 plugin for Solar Expanse.
 // Fixes for problems UXTweaks causes or leaves, in one place (bundled with the compatibility patches).
 // 1.6.0: SPACECRAFT / LAUNCH VEHICLES lists on a planet or station page ran down over the sections
 // below once 4+ ships were queued. UXTweaks lifts the lists' row cap (maxRows 1000), and a queue add
@@ -30,7 +30,7 @@ using Game.UI.Windows.Windows;
 
 namespace UXTweaksTrim
 {
-    [BepInPlugin("com.grimacester.solarexpanse.uxtweakstrim", "UXTweaks Trim", "1.6.4")]
+    [BepInPlugin("com.grimacester.solarexpanse.uxtweakstrim", "UXTweaks Trim", "1.6.5")]
     [BepInDependency("com.mod.solarexpanse.uxtweaks", BepInDependency.DependencyFlags.HardDependency)]
     public class Plugin : BaseUnityPlugin
     {
@@ -53,8 +53,8 @@ namespace UXTweaksTrim
             Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
-            bool cyc = Config.Bind("PlanetPage", "HideCyclicalRouteCargo", true, "Hide UXTweaks' cargo text on cyclical route rows (SimpleTweaks FullCycle shows this)").Value;
-            bool one = Config.Bind("PlanetPage", "HideOneWayMissionCargo", true, "Hide UXTweaks' cargo icons on one-way mission rows").Value;
+            bool cyc = Config.Bind("PlanetPage", "HideCyclicalRouteCargo", false, "Hide UXTweaks' cargo text on cyclical route rows (SimpleTweaks FullCycle shows this)").Value;
+            bool one = Config.Bind("PlanetPage", "HideOneWayMissionCargo", false, "Hide UXTweaks' cargo icons on one-way mission rows").Value;
             bool exp = Config.Bind("PlanetPage", "DisableListExpansion", false, "Stop UXTweaks resizing planet-page lists to show every row").Value;
             bool fix = Config.Bind("PlanetPage", "ResizeListsWhenRowsChange", true, "Re-size UXTweaks' expanded lists when rows are added after the window opened (fixes cyclic routes showing only a few rows)").Value;
             // 1.5.1: the 8th icon was cut off again after 1.5.0, so the cap is back on by default (new key, so the old 0 does not carry over).
@@ -84,7 +84,7 @@ namespace UXTweaksTrim
             int shipRows = Config.Bind("PlanetPage", "ShipListVisibleRows", 4, "Rows the SPACECRAFT and LAUNCH VEHICLES lists show before they scroll (3 or more; 0 = UXTweaks behaviour, show every row)").Value;
             bool shipLv = Config.Bind("PlanetPage", "ShipListIncludeLaunchVehicles", true, "Also make the LAUNCH VEHICLES list scroll the same way").Value;
             int shipHooks = shipRows > 0 ? ShipLists.Init(h, Logger, shipRows, shipLv) : 0;
-            Logger.LogInfo("UXTweaks Trim 1.6.4: maxPerRow=" + maxPerRow + ", cyclical=" + cyc + ", oneWay=" + one + ", listExpansion off=" + exp + ", resize on row change=" + resizeOn + ", ship lists " + (shipHooks > 0 ? Math.Max(3, shipRows) + " rows (" + shipHooks + " hooks)" : "off") + ", " + n + " UXTweaks features switched off, shared font material in " + SharedFonts(h) + "/2 places");
+            Logger.LogInfo("UXTweaks Trim 1.6.5: maxPerRow=" + maxPerRow + ", cyclical=" + cyc + ", oneWay=" + one + ", listExpansion off=" + exp + ", resize on row change=" + resizeOn + ", ship lists " + (shipHooks > 0 ? Math.Max(3, shipRows) + " rows (" + shipHooks + " hooks)" : "off") + ", " + n + " UXTweaks features switched off, shared font material in " + SharedFonts(h) + "/2 places");
         }
 
         // Reading or setting TMP_Text.fontMaterial makes a copy of the material that nothing ever destroys.
