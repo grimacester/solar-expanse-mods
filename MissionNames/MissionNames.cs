@@ -1,5 +1,7 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Mission Names 1.4.2 - BepInEx 5 plugin for Solar Expanse.
+// Mission Names - BepInEx 5 plugin for Solar Expanse.
+// 1.4.3: RenameExistingOnLoad also switches itself off in a game without routes; the name of a route whose ship is still being
+// built is saved; a route's cargo is listed in the same order before and after OK.
 // 1.4.1: editing a route whose name you typed yourself keeps that name.
 // 1.4.0: a plain orbit is named by its body alone (MARS ORBIT = MARS): only where a ship comes from and
 // goes to matters, not ground vs orbit. Names.ShowOrbit=true brings the ORBIT word back. If both ends
@@ -44,7 +46,7 @@ using Game.UI.Windows.Elements.PlanMissionElements;
 
 namespace MissionNames
 {
-    [BepInPlugin("com.grimacester.solarexpanse.missionnames", "Mission Names", "1.4.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.missionnames", "Mission Names", "1.4.3")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.missionnames";
@@ -54,6 +56,7 @@ namespace MissionNames
         static ConfigEntry<string> cfgOverrides, cfgCodes, cfgCycPrefix, cfgCataPrefix;
         static ConfigEntry<bool> cfgOneOff, cfgRenameAll, cfgShowOrbit;
         float nextCheck;
+        int noRoutes;
         static Dictionary<string, string> overrides = new Dictionary<string, string>();
         static Dictionary<string, string> codes = new Dictionary<string, string>();
         static string lastAuto;
@@ -95,7 +98,7 @@ namespace MissionNames
             if (def != null) { h.Patch(def, postfix: new HarmonyMethod(typeof(Plugin).GetMethod("DefaultPost", BindingFlags.Static | BindingFlags.NonPublic))); n++; }
             var sched = AccessTools.Method(typeof(PlanCyclicalMissionWindow), "OnClickSchedule");
             if (sched != null) { h.Patch(sched, prefix: new HarmonyMethod(typeof(Plugin).GetMethod("SchedulePre", BindingFlags.Static | BindingFlags.NonPublic)), postfix: new HarmonyMethod(typeof(Plugin).GetMethod("SchedulePost", BindingFlags.Static | BindingFlags.NonPublic))); n++; }
-            if (n == 3 && mApply != null) Log.LogInfo("Mission Names 1.4.2 active");
+            if (n == 3 && mApply != null) Log.LogInfo("Mission Names 1.4.3 active");
             else Log.LogWarning("Mission Names: only " + n + "/3 hooks found (game updated?)");
         }
 
@@ -108,7 +111,17 @@ namespace MissionNames
                 var mgr = MonoBehaviourSingleton<CycleMissionManager>.Instance;
                 if (mgr == null) return;
                 var all = mgr.GetAllCycleMission();
-                if (all == null || all.Count == 0) return;
+                if (all == null || Manager.LoadSaveManager.OnExtractAllFromSaveData) return;
+                if (!MonoBehaviourSingleton<Manager.GameManager>.InstanceIsNull && SerializedMonoBehaviourSingleton<Manager.LoadSaveManager>.Instance.IsScheduledToLoadAfterMainSceneReload) { noRoutes = 0; return; }
+                if (!all.Any(d => d != null && d.Company != null && d.Company.IsPlayer))
+                {
+                    var gm = MonoBehaviourSingleton<Manager.GameManager>.InstanceIsNull ? null : MonoBehaviourSingleton<Manager.GameManager>.Instance;
+                    if (gm == null || gm.Player == null || ++noRoutes < 3) return;
+                    Log.LogInfo("No routes to rename in this game; RenameExistingOnLoad switched off.");
+                    cfgRenameAll.Value = false;
+                    Config.Save();
+                    return;
+                }
                 int done = 0, mine = 0;
                 foreach (var cd in all)
                 {
@@ -119,7 +132,9 @@ namespace MissionNames
                         string name = RouteName(mgr, cd);
                         if (string.IsNullOrEmpty(name)) continue;
                         Log.LogInfo("Route renamed: \"" + cd.customNameFromPlanMission + "\" -> \"" + name + "\"");
+                        string was = cd.customNameFromPlanMission;
                         cd.customNameFromPlanMission = name;
+                        Saved(mgr, cd, was, name);
                         done++;
                     }
                     catch (Exception e) { Log.LogWarning("Route skipped: " + e.Message); }
@@ -159,7 +174,13 @@ namespace MissionNames
                         if (!codes.TryGetValue(id, out code)) code = id.ToUpperInvariant();
                         if (!res.Contains(code)) res.Add(code);
                     }
-                if (info.ListSM != null && info.ListSM.Count > 0 && !res.Contains("MOD")) res.Add("MOD");
+                if (info.ListSM != null)
+                    foreach (var m in info.ListSM)
+                    {
+                        bool people = m != null && (m.ID ?? "").StartsWith("module_crew", StringComparison.Ordinal);     // a route keeps people as the compartment they ride in
+                        if (people && !res.Contains("POPS")) res.Insert(0, "POPS");
+                        else if (!people && !res.Contains("MOD")) res.Add("MOD");
+                    }
             }
             catch { }
             return res;
@@ -194,6 +215,18 @@ namespace MissionNames
         static void DefaultPost(PMTabDestination __instance) { try { Apply(fTabWin(__instance)); } catch { } }
         static void SchedulePre(PlanCyclicalMissionWindow __instance) { Apply(__instance); }
 
+        // The saved copy of a route whose ship is still being built is not refreshed by the game.
+        static void Saved(CycleMissionManager mgr, CycleMissionsData cd, string was, string name)
+        {
+            if (mgr.toAddAfterBuild == null || cd.Company == null) return;
+            foreach (var kv in mgr.toAddAfterBuild)
+            {
+                if (kv.Key == null || !ReferenceEquals(kv.Value, cd)) continue;
+                var saved = mgr.GeListPMMissionParameterDataSave(cd.Company);
+                if (saved != null) foreach (var s in saved) if (s != null && s.scSpacecraftInfoID == kv.Key.ID && s.customNameFromPlanMission == was) s.customNameFromPlanMission = name;
+            }
+        }
+
         // After OK the route exists with its cargo lists; rename it if it still carries our auto name.
         static void SchedulePost()
         {
@@ -212,6 +245,7 @@ namespace MissionNames
                     if (string.IsNullOrEmpty(name)) continue;
                     if (logged++ < 40) Log.LogInfo("New route named: " + name);
                     cd.customNameFromPlanMission = name;
+                    Saved(mgr, cd, lastAuto, name);
                 }
             }
             catch (Exception e) { Log.LogWarning("New route name skipped: " + e.Message); }
@@ -278,18 +312,19 @@ namespace MissionNames
             CargoAll outC = null, backC = null;
             try { if (win.PMTabCargo != null) outC = fCargo(win.PMTabCargo); } catch { }
             if (cyc != null) { try { var tb = mCargoB != null ? mCargoB.Invoke(cyc, null) as PMTabCargo : null; if (tb != null) backC = fCargo(tb); } catch { } }
-            var outW = Codes(outC);
-            if (outW.Count == 0) outW = Codes(par.CargoAll);
+            bool asListed = cyc != null;
+            var outW = Codes(outC, asListed);
+            if (outW.Count == 0) outW = Codes(par.CargoAll, asListed);
             List<string> backW = null;
             if (cyc != null)
             {
-                backW = Codes(backC);
+                backW = Codes(backC, true);
                 CycleMissionsDataData dd = null;
                 try { dd = cyc.CycleMissionsDataData; } catch { }
                 if (dd != null)
                 {
-                    if (outW.Count == 0) try { outW = Codes(dd.CargoAllStart); } catch { }
-                    if (backW.Count == 0) try { backW = Codes(dd.CargoAllEnd); } catch { }
+                    if (outW.Count == 0) try { outW = Codes(dd.CargoAllStart, true); } catch { }
+                    if (backW.Count == 0) try { backW = Codes(dd.CargoAllEnd, true); } catch { }
                 }
             }
             if (logged < 40) Log.LogInfo("Cargo found: out [" + string.Join(" ", outW.ToArray()) + "] back [" + (backW == null ? "-" : string.Join(" ", backW.ToArray())) + "] (out list " + Count(outC) + ", param list " + Count(par.CargoAll) + ", back list " + Count(backC) + ")");
@@ -315,9 +350,11 @@ namespace MissionNames
 
         static int Count(CargoAll all) { return all == null || all.listCargo == null ? -1 : all.listCargo.Count; }
 
-        static List<string> Codes(CargoAll all)
+        // Most first; for a route, which has no amounts, in the order of its slots: people, goods, modules (as Tab and RouteName have it).
+        static List<string> Codes(CargoAll all, bool asListed = false)
         {
             var res = new List<string>();
+            var order = new List<string>();
             if (all == null || all.listCargo == null) return res;
             var mass = new Dictionary<string, double>();
             foreach (var c in all.listCargo)
@@ -339,9 +376,11 @@ namespace MissionNames
                 }
                 catch { continue; }
                 if (string.IsNullOrEmpty(code)) continue;
+                if (!order.Contains(code)) order.Add(code);
                 double prev; mass.TryGetValue(code, out prev);
                 mass[code] = prev + m;
             }
+            if (asListed) return order.OrderBy(c => c == "POPS" ? 0 : c == "MOD" ? 2 : 1).ToList();
             foreach (var kv in mass.OrderByDescending(k => k.Value)) res.Add(kv.Key);
             return res;
         }
