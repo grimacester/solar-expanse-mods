@@ -1,11 +1,11 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Keep Discovering 1.2.0 - BepInEx 5 plugin for Solar Expanse.
+// Keep Discovering - BepInEx 5 plugin for Solar Expanse.
 // Observatories in asteroid-discovery mode switch themselves off when nothing is left to find, and
 // never come back on when new undiscovered asteroids appear later (e.g. after you delete one).
 // SimpleTweaks' KeepScanning only checks at the moment an asteroid is destroyed, before its
 // replacement exists. This re-checks every few in-game days: each idle observatory of yours is
 // given a discovery order while undiscovered asteroids are waiting. Observatories you stop by hand
-// stay off until you start them again (this session; after a reload they count as idle).
+// stay off until you start them again.
 //
 // 1.1.0 adds the same for observation (resource exploration) mode. In the game, an observing
 // observatory that runs out of targets switches to discovery, and nothing ever switches one back
@@ -22,12 +22,17 @@
 // objects leave the group before the pick, and nested OrderExploration / FindNextTargetRecurrently
 // calls are capped and logged.
 //
+// 1.4.0: a target picked by hand is finished with all its resources, not only the first; an observatory moved from discovery
+// to observation keeps the days it had already searched; observatories stopped by hand stay stopped after loading a save;
+// those switched off or without power are not given work.
+//
 // 1.3.0 adds one line to the telescope/observatory descriptions (build list tooltips): telescopes at
 // one place work on one target together, speed 2*(1-0.5^n) (ObservatoryFacility::MyUpdate), so past
 // about 8 they add nothing; more places run more targets. Option Tooltip.StackingHint.
 // Delete the folder to undo.
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using BepInEx;
@@ -41,7 +46,7 @@ using Manager;
 
 namespace KeepDiscovering
 {
-    [BepInPlugin("com.grimacester.solarexpanse.keepdiscovering", "Keep Discovering", "1.3.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.keepdiscovering", "Keep Discovering", "1.4.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.keepdiscovering";
@@ -72,7 +77,7 @@ namespace KeepDiscovering
             int n = 0, want = 0;
             n += Hook(h, "MyUpdate", null, "UpdatePost", ref want);
             n += Hook(h, "StopOperation", "StopPre", null, ref want);
-            n += Hook(h, "OrderDiscovery", "OrderPre", null, ref want);
+            n += Hook(h, "OrderDiscovery", "OrderPre", "DiscoveryPost", ref want);
             n += Hook(h, "OrderExploration", "OrderPre", null, ref want);
             n += Hook(h, "ScheduleNextExplorationStep", "ExplStepPre", "StepPost", ref want);
             n += Hook(h, "OnObjectDiscovered", "StepPre", "StepPost", ref want);
@@ -93,7 +98,10 @@ namespace KeepDiscovering
                 }
                 catch (Exception e) { Log.LogWarning("Tooltip hook failed: " + e.Message); }
             }
-            Log.LogInfo("Keep Discovering 1.3.0: " + n + "/" + want + " hooks, check every " + cfgDays.Value + " days, observation " + (cfgObserve.Value ? "on" : "off") + ", stacking hint " + (cfgHint.Value ? "on" : "off"));
+            want++;
+            try { if (SaveNotes.Notes.Init(h, Path.Combine(Paths.ConfigPath, "com.grimacester.solarexpanse.keepdiscovering.saves.txt"), Collect, Loaded, s => { if (guardLogs++ < 20) Log.LogWarning(s); })) n++; }
+            catch (Exception e) { Log.LogWarning("Save notes failed: " + e.Message); }
+            Log.LogInfo("Keep Discovering 1.4.0: " + n + "/" + want + " hooks, check every " + cfgDays.Value + " days, observation " + (cfgObserve.Value ? "on" : "off") + ", stacking hint " + (cfgHint.Value ? "on" : "off"));
         }
 
         // Description keys of the ground observatory, the telescope facility and the space telescope module.
@@ -230,6 +238,7 @@ namespace KeepDiscovering
             if (busy || __instance == null) return;
             stoppedByHand.Add(__instance);
             manual.Remove(__instance);
+            searched.Remove(__instance);
         }
 
         // An order that neither this plugin nor the game's own "next target" step gave is the player's.
@@ -237,13 +246,75 @@ namespace KeepDiscovering
         {
             if (busy || __instance == null) return;
             stoppedByHand.Remove(__instance);
-            if (gameStep == 0) manual.Add(__instance);
+            if (gameStep == 0 && Ours(__instance)) manual.Add(__instance);
+        }
+
+        // ---------- days already searched ----------
+        // Discovery takes about two years. An observatory this plugin takes away from it goes on where it was when it comes back.
+        static readonly Dictionary<ObservatoryFacility, double> searched = new Dictionary<ObservatoryFacility, double>();
+        static readonly FieldInfo fDays = AccessTools.Field(typeof(ObservatoryFacility), "workingDaysToFinishWork");
+        static double DaysLeft(ObservatoryFacility o) { try { return fDays != null ? (double)fDays.GetValue(o) : 0; } catch { return 0; } }
+        static void DiscoveryPost(ObservatoryFacility __instance, bool __result)
+        {
+            double left;
+            if (!__result || __instance == null || !searched.TryGetValue(__instance, out left)) return;
+            searched.Remove(__instance);
+            if (left > 0 && left < DaysLeft(__instance)) fDays.SetValue(__instance, left);
+        }
+
+        // ---------- kept with each save (SaveNotes.cs) ----------
+        // place.building > stop (stopped by hand), hand (target picked by hand), or the days an interrupted discovery still needs
+        static string KeyOf(ObservatoryFacility o) { return o.ObjectInfoData.ObjectInfo.id + "." + o.ID; }
+        static bool Ours(ObservatoryFacility o) { return o != null && o.ObjectInfoData != null && o.ObjectInfoData.ObjectInfo != null && o.ObjectInfoData.company != null && o.ObjectInfoData.company.IsPlayer; }
+
+        static Dictionary<string, string> Collect()
+        {
+            var d = new Dictionary<string, string>();
+            foreach (var k in searched) if (Ours(k.Key)) d[KeyOf(k.Key)] = k.Value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var o in manual) if (Ours(o) && Mode(o) != Idle) d[KeyOf(o)] = "hand";
+            foreach (var o in stoppedByHand) if (Ours(o) && Mode(o) == Idle) d[KeyOf(o)] = "stop";
+            return d;
+        }
+
+        static void Loaded(Dictionary<string, string> notes)
+        {
+            stoppedByHand.Clear(); manual.Clear(); searched.Clear();
+            gameStep = 0; lastCheck = DateTime.MinValue;
+            var player = MonoBehaviourSingleton<GameManager>.Instance.Player;
+            if (notes.Count == 0 || player == null) return;
+            foreach (var oi in MonoBehaviourSingleton<ObjectInfoManager>.Instance.allObjectInfos)
+            {
+                var d = oi == null ? null : oi.GetObjectInfoData(player);
+                if (d == null) continue;
+                foreach (var f in d.ListFacility)
+                {
+                    var o = f as ObservatoryFacility; string v; double left;
+                    if (!Ours(o) || !notes.TryGetValue(KeyOf(o), out v)) continue;
+                    if (v == "stop") stoppedByHand.Add(o);
+                    else if (v == "hand") manual.Add(o);
+                    else if (double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out left)) searched[o] = left;
+                }
+            }
         }
 
         // The game moves on by itself once a target is done: a hand-picked target is finished, back to automatic.
         static void StepPre(ObservatoryFacility __instance) { gameStep++; if (__instance != null) manual.Remove(__instance); }
-        // ScheduleNextExplorationStep(true) is the first step inside OrderExploration itself; only (false) means a target was finished.
-        static void ExplStepPre(ObservatoryFacility __instance, bool __0) { gameStep++; if (__instance != null && !__0) manual.Remove(__instance); }
+        // The first step inside OrderExploration itself leaves the order as it is; the others come after every resource, and the
+        // target is finished when none is left.
+        static readonly MethodInfo mUnexplored = AccessTools.Method(typeof(ObservatoryFacility), "GetListOfUnexploredResource");
+        static void ExplStepPre(ObservatoryFacility __instance)
+        {
+            gameStep++;
+            if (__instance == null || orderDepth > 0 || !manual.Contains(__instance)) return;
+            try
+            {
+                var t = TargetOf(__instance);
+                var rows = mUnexplored != null ? mUnexplored.Invoke(__instance, null) as System.Collections.ICollection : null;
+                if (t != null && !t.IsInGameDestroy && rows != null && rows.Count > 0) return;
+            }
+            catch { }
+            manual.Remove(__instance);
+        }
         static void StepPost() { if (gameStep > 0) gameStep--; }
 
         static void UpdatePost()
@@ -265,6 +336,12 @@ namespace KeepDiscovering
         static bool FromShip(ObservatoryFacility o)
         {
             try { return o.facilityDescriptor != null && o.facilityDescriptor.ObservatoryFacilityFromSC; } catch { return false; }
+        }
+
+        // Switched on and with power: the others make no progress.
+        static bool Works(ObservatoryFacility o)
+        {
+            try { return o.Enabled > 0 && o.FinalEfficiencyBasedOnPowerDeliveryAndWorkforceAllocationAndResources > 0; } catch { return true; }
         }
 
         static int Mode(ObservatoryFacility o) { return (int)o.WorkMode; }
@@ -300,30 +377,36 @@ namespace KeepDiscovering
                     if (o != null && o.Quantity >= 1) obs.Add(o);
                 }
             }
+            if (stoppedByHand.Count + manual.Count + searched.Count > 0)
+            {
+                var now = new HashSet<ObservatoryFacility>(obs);
+                stoppedByHand.IntersectWith(now); manual.IntersectWith(now);
+                foreach (var k in searched.Keys.Where(k => !now.Contains(k)).ToList()) searched.Remove(k);
+            }
             if (obs.Count == 0) return;
 
             bool observeOn = cfgObserve.Value && mObservable != null && mTargetData != null;
             var targets = observeOn ? ObservableTargets(all, obs) : new List<ObjectInfo>();
-            Func<ObservatoryFacility, bool> isIdle = o => Mode(o) == Idle && !stoppedByHand.Contains(o);
+            Func<ObservatoryFacility, bool> isIdle = o => Mode(o) == Idle && !stoppedByHand.Contains(o) && Works(o);
             Func<ObservatoryFacility, bool> canObserve = o => !FromShip(o);
 
             // 1. Something to observe and nobody observing: an idle observatory first, else take one of 2+ on discovery.
-            if (targets.Count > 0 && !obs.Any(o => Mode(o) == Observe))
+            if (targets.Count > 0 && !obs.Any(o => Mode(o) == Observe && Works(o)))
             {
                 var pick = obs.FirstOrDefault(o => isIdle(o) && canObserve(o));
                 if (pick == null)
                 {
-                    var disc = obs.Where(o => Mode(o) == Discover).ToList();
-                    if (disc.Count >= 2) pick = disc.FirstOrDefault(o => canObserve(o) && !manual.Contains(o));
-                    if (pick != null) pick.StopOperation();
+                    var disc = obs.Where(o => Mode(o) == Discover && Works(o)).ToList();
+                    if (disc.Count >= 2) pick = disc.Where(o => canObserve(o) && !manual.Contains(o)).OrderByDescending(DaysLeft).FirstOrDefault();   // the one that has done the least
+                    if (pick != null) { searched[pick] = DaysLeft(pick); pick.StopOperation(); }
                 }
                 if (pick != null) StartObserving(pick, targets);
             }
 
             // 2. Something to discover and nobody discovering: likewise, taking one of 2+ observers if none is idle.
-            if (free > 0 && !obs.Any(o => Mode(o) == Discover) && !obs.Any(isIdle))
+            if (free > 0 && !obs.Any(o => Mode(o) == Discover && Works(o)) && !obs.Any(isIdle))
             {
-                var exp = obs.Where(o => Mode(o) == Observe).ToList();
+                var exp = obs.Where(o => Mode(o) == Observe && Works(o)).ToList();
                 var pick = exp.Count >= 2 ? exp.FirstOrDefault(o => !manual.Contains(o)) : null;
                 if (pick != null) { pick.StopOperation(); if (pick.OrderDiscovery(null)) { free--; Note("Moved an observatory at " + Where(pick) + " from observation to discovery"); } }
             }
