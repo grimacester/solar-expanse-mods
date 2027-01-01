@@ -1,5 +1,6 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Deposit Selector Fix 1.4.0 - BepInEx 5 plugin for Solar Expanse.
+// Deposit Selector Fix 1.4.1 - BepInEx 5 plugin for Solar Expanse.
+// 1.4.1: a click on a deposit that is not surveyed yet, which Deposit Selector ignores, no longer undoes "stop mining".
 // 1.4.0: right-click a resource (deposit list or stored goods) to stop mining it on that body, new deposits included; again to resume (MineSwitch.cs).
 // 1.3.0: choices survive a save file that was edited or repaired outside the game (Deposit Selector throws them away when the
 // file's checksum changed), and a chosen deposit that vanishes and comes back (a gas that runs out for a while) stays chosen;
@@ -28,7 +29,7 @@ using Game.UI.Windows.Elements.ObjectInfoElements;
 
 namespace DepositSelectorFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.depositselectorfix", "Deposit Selector Fix", "1.4.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.depositselectorfix", "Deposit Selector Fix", "1.4.1")]
     [BepInDependency("local.depositselector", BepInDependency.DependencyFlags.HardDependency)]
     public class Plugin : BaseUnityPlugin
     {
@@ -67,7 +68,7 @@ namespace DepositSelectorFix
             }
             else Logger.LogWarning("Deposit Selector click logic not found (mod updated?); none-selected still means none mined");
             Log = Logger;
-            Logger.LogInfo("Deposit Selector Fix 1.4.0 active: " + replaced + " deposit-list reads made null-safe in Deposit Selector's save; none selected = normal mining: " + autoBack + "; right-click stops mining a resource: " + rightClick);
+            Logger.LogInfo("Deposit Selector Fix 1.4.1 active: " + replaced + " deposit-list reads made null-safe in Deposit Selector's save; none selected = normal mining: " + autoBack + "; right-click stops mining a resource: " + rightClick);
         }
 
         static BepInEx.Logging.ManualLogSource Log;
@@ -83,7 +84,7 @@ namespace DepositSelectorFix
         {
             try
             {
-                if (__0 == null || __0.ObservedData == null) return;
+                if (__0 == null || __0.ObservedData == null || !__0.ExploredFullyOrPreliminary) return;
                 var owner = mOwner.Invoke(null, new object[] { __0 }) as Game.ObjectInfoDataScripts.ObjectInfoData;
                 if (owner == null || owner.ObjectInfo == null) return;
                 var body = owner.ObjectInfo;
