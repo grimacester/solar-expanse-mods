@@ -28,7 +28,7 @@ using ScriptableObjectScripts;
 
 namespace ImpactMaterials
 {
-    [BepInPlugin("com.grimacester.solarexpanse.impactmaterials", "Impact Materials", "1.5.3")]
+    [BepInPlugin("com.grimacester.solarexpanse.impactmaterials", "Impact Materials", "1.5.4")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -195,7 +195,6 @@ namespace ImpactMaterials
         {
             __state = new List<Pending>();
             bool vaporize = Plugin.Vaporizes(__instance);
-            try { CrashNote.Record(__1, vaporize); } catch { }
             try
             {
                 var ast = __1; if (ast == null) return;
@@ -209,8 +208,12 @@ namespace ImpactMaterials
                         __state.Add(new Pending { rd = d.ResourcesType, value = d.Value, gas = true });
                         deposits.RemoveAt(i);
                     }
-                if (ast.ObjectsInfoData != null)
-                    foreach (var data in ast.ObjectsInfoData)
+                var all = new List<ObjectInfoData>();
+                if (ast.ObjectsInfoData != null) all.AddRange(ast.ObjectsInfoData);
+                // 1.5.4: the asteroid's own low orbit is destroyed with it; what is stored there counts too
+                var low = ast.LowOrbitCustom == null ? null : ast.LowOrbitCustom.GetObjectInfo();
+                if (low != null && low != ast && low.ObjectsInfoData != null) all.AddRange(low.ObjectsInfoData);
+                    foreach (var data in all)
                     {
                         if (data == null || data.ListRowResourcesData == null) continue;
                         var company = Traverse.Create(data).Field("company").GetValue<Game.Company>();
@@ -312,9 +315,8 @@ namespace ImpactMaterials
     // Diagnostic: who puts big lumps of stock into a stockpile (e.g. NASA storage at VENUS [ORBIT] after an asteroid crash).
     static class CrashNote
     {
-        static readonly Dictionary<ObjectInfo, string> notes = new Dictionary<ObjectInfo, string>();
         static string pending; static int logs;
-        static MethodInfo show2, getMi; static PropertyInfo miStart;
+        static MethodInfo show2, getMi; static PropertyInfo miStart, miTarget;
 
         internal static void Patch(Harmony hm)
         {
@@ -324,6 +326,7 @@ namespace ImpactMaterials
             var impact = AccessTools.Method(typeof(CustomUpdate.Spacecraft), "ShowNotificationAsteroidImpact");
             getMi = AccessTools.Method(typeof(CustomUpdate.Spacecraft), "GetMissionInfo", Type.EmptyTypes);
             miStart = getMi == null ? null : AccessTools.Property(getMi.ReturnType, "start");
+            miTarget = getMi == null ? null : AccessTools.Property(getMi.ReturnType, "target");
             if (show == null || show2 == null || impact == null || miStart == null) { Plugin.Log.LogWarning("Crash notice: game code not found; not active"); return; }
             hm.Patch(impact, prefix: new HarmonyMethod(typeof(CrashNote), "ImpactPre"), finalizer: new HarmonyMethod(typeof(CrashNote), "ImpactFin"));
             hm.Patch(show, prefix: new HarmonyMethod(typeof(CrashNote), "ShowPre"));
@@ -355,8 +358,6 @@ namespace ImpactMaterials
         }
         static string Fmt(double t) { return t >= 1e6 ? (t / 1e6).ToString("0.##") + "M" : t >= 1e3 ? (t / 1e3).ToString("0.#") + "K" : t.ToString("0"); }
 
-        internal static void Record(ObjectInfo ast, bool vaporize) { if (Plugin.CrashNotice.Value && ast != null) { var s = Build(ast, vaporize); if (s != null) notes[ast] = s; } }
-
         static void ImpactPre(CustomUpdate.Spacecraft __instance)
         {
             pending = null;
@@ -364,8 +365,8 @@ namespace ImpactMaterials
             {
                 var mi = getMi.Invoke(__instance, null); var ast = mi == null ? null : miStart.GetValue(mi, null) as ObjectInfo;
                 if (ast == null) return;
-                string s; if (!notes.TryGetValue(ast, out s)) s = Build(ast, Plugin.Vaporize.Value); else notes.Remove(ast);
-                pending = s;
+                // the notice comes before the crash itself, so ask here whether the target can hold air
+                pending = Build(ast, Plugin.Vaporizes(miTarget == null ? null : miTarget.GetValue(mi, null) as ObjectInfo));
             }
             catch (Exception e) { if (logs++ < 3) Plugin.Log.LogWarning("Crash notice: " + e.Message); }
         }
