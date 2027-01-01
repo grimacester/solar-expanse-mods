@@ -24,4 +24,5 @@
   SlowExitFix             = 'the game closes in a few seconds after a long session instead of hanging for up to 40.'
   LoadTimeFix             = 'loading a late save is much quicker: no search of the whole scene for every asteroid and every object in orbit, and no fixed 10 second wait.'
   FlightMemoryFix         = 'finished flights no longer pile up in memory until you close the game (about 0.4 MB each, several GB in a long session).'
+  TinyLeftoversFix        = 'stored resources below 0.01 t that just lie around are removed, so planets and orbits no longer list "<0.01 t" of everything.'
 }
