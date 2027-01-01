@@ -4,6 +4,7 @@
 // radiation dose, the gear needed outdoors, confinement, explosive air, volcanism), scored per kind of housing, and it
 // drives supply use and population growth. Ships with the Teddit data (teddit.json + yaml in the same folder) that adds
 // magnetic shields, lava-tube and floating cities, gravity countermeasures and water recycling.
+// 2.9.3: after a load its notice about a floating city no longer comes back as "production stopped".
 // 2.9.2: magnetic shields without power no longer protect; where even a shield is not enough for a landing the radiation tooltip says so;
 //        spin habitats in a plain orbit no longer lose points for outdoor gear; old generators in an orbit are swapped too; queued crew
 //        compartments take no station slot either; the Mars shield contract can be finished with Model = Game.
@@ -49,7 +50,7 @@ using UnityEngine;
 
 namespace HabitabilityRework
 {
-    [BepInPlugin("com.grimacester.solarexpanse.habitabilityrework", "Habitability Rework", "2.9.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.habitabilityrework", "Habitability Rework", "2.9.3")]
     [BepInDependency("com.grimacester.solarexpanse.realisticclimate", BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
@@ -150,7 +151,7 @@ namespace HabitabilityRework
             FarmTech.Patch(h, ref ok);
             Hab.PatchThrive(h, ref ok);
             CityView.Init(Config, h, ref ok);
-            Log.LogInfo("Habitability Rework 2.9.2: " + ok + " hooks; habitability " + HabModel.Value + ", supply x" +
+            Log.LogInfo("Habitability Rework 2.9.3: " + ok + " hooks; habitability " + HabModel.Value + ", supply x" +
                 SupplyMult.Value.ToString("0.##", CultureInfo.InvariantCulture) + ", population growth " + PopModel.Value +
                 " (max " + (PopMaxRate.Value * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%/yr)");
         }

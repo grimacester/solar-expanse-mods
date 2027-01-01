@@ -445,7 +445,7 @@ namespace HabitabilityRework
                 }
                 if (noteText != null) noteText.SetValue(cloudNote, text.Replace("{", "(").Replace("}", ")"));
                 cloudNote.addExtraText = false;
-                nm.ShowNotification(cloudNote, player, o, null, new object[] { SafeName(o) });
+                UnsavedNotice.Show(nm, cloudNote, player, o, SafeName(o));
             }
             catch (Exception ex) { if (habErrors++ < 5) Plugin.Log.LogWarning("floating city check skipped: " + ex); }
         }
