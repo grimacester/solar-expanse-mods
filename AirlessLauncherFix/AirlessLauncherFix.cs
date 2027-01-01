@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Airless Launcher Fix 1.0.0 - BepInEx 5 plugin for Solar Expanse.
+// Airless Launcher Fix 1.0.1 - BepInEx 5 plugin for Solar Expanse.
 // Game bug: the Electromagnetic Catapult and the Stationary Mass Driver can only be built where there is no air (0 to 0.0001 atm in the
 // game's data, CanBuildParameter.terraformParameterCanBuild), but the game asks this once, when they are built. On a world that gets
 // an atmosphere later they go on working for ever, and nobody ever needs the Magnetic Launch Rails, which are made for air.
@@ -10,10 +10,12 @@
 //   cancel, which gives the goods back.
 // - Routes that need it wait ("cannot start") instead of loading goods for a launch that is cancelled, and go on by themselves later.
 // - The building's window says why it is off and which launcher works in this air; one notification lists what was switched off.
+// 1.0.1: how many were on is noted for each save, so after loading one the same number comes back when the air is gone.
 // Which launchers: every launch building whose own rule starts at no air at all (min 0). Launch rails (0.0001 to 2 atm) are left alone.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using BepInEx;
@@ -36,7 +38,7 @@ using EParameter = Game.ContractsObjectives.Objective.ChangeHabitabilityParamete
 
 namespace AirlessLauncherFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.airlesslauncherfix", "Airless Launcher Fix", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.airlesslauncherfix", "Airless Launcher Fix", "1.0.1")]
     public class Plugin : BaseUnityPlugin
     {
         const string Guid = "com.grimacester.solarexpanse.airlesslauncherfix";
@@ -54,15 +56,17 @@ namespace AirlessLauncherFix
             bool on = Config.Bind("General", "Enabled", true, "Electromagnetic Catapults stop working on a world that has air, by the game's own rule for building them. They are not removed and work again without air. false: they work for ever once built, as in the base game.").Value;
             drivers = Config.Bind("General", "MassDrivers", true, "The same for Stationary Mass Drivers, which have the same building rule. false: only Electromagnetic Catapults stop.");
             tell = Config.Bind("General", "Notification", true, "One notification that lists the launchers that were switched off.");
-            if (!on) { Log.LogInfo("Airless Launcher Fix 1.0.0 disabled in config"); return; }
+            if (!on) { Log.LogInfo("Airless Launcher Fix 1.0.1 disabled in config"); return; }
             var h = new Harmony(Guid);
             int n = Hook(h, typeof(ObjectInfo), "UpdateHabitabilityAndOrVisualization", null, nameof(Monthly))
                   + Hook(h, typeof(ObjectInfoData), "OnAfterLoad", null, nameof(Loaded))
                   + Hook(h, typeof(Facility), "set_Enabled", nameof(StayOff), null)
                   + Hook(h, typeof(SpaceCraftCyclicalMissionController), "TryPlanCycleMission", nameof(RouteWaits), null)
                   + Hook(h, typeof(FacilityBaseDescriptor), "GetFacilityStats", null, nameof(SayWhy));
-            string line = "Airless Launcher Fix 1.0.0: " + n + "/5 hooks, mass drivers " + (drivers.Value ? "too" : "left alone");
-            if (n == 5) Log.LogInfo(line); else Log.LogWarning(line + " (game updated?)");
+            try { if (SaveNotes.Notes.Init(h, Path.Combine(Paths.ConfigPath, Guid + ".saves.txt"), Collect, d => notes = d, s => { if (warned++ < 8) Log.LogWarning(s); })) n++; }
+            catch (Exception e) { Warn("Save notes", e); }
+            string line = "Airless Launcher Fix 1.0.1: " + n + "/6 hooks, mass drivers " + (drivers.Value ? "too" : "left alone");
+            if (n == 6) Log.LogInfo(line); else Log.LogWarning(line + " (game updated?)");
             var go = new GameObject("AirlessLauncherFix") { hideFlags = HideFlags.HideAndDontSave };
             DontDestroyOnLoad(go);
             go.AddComponent<AfterLoad>();
@@ -87,6 +91,33 @@ namespace AirlessLauncherFix
         class State { public bool seen, off, all; public long before; }
         static ConditionalWeakTable<Facility, State> states = new ConditionalWeakTable<Facility, State>();
         static readonly HashSet<Facility> off = new HashSet<Facility>();
+
+        // ---- how many were on, kept with each save (SaveNotes.cs): place.company.building > number,all ----
+        static Dictionary<string, string> notes = new Dictionary<string, string>();
+        static string Key(Facility f)
+        {
+            var d = f.ObjectInfoData;
+            return d == null || d.ObjectInfo == null || d.company == null ? null : d.ObjectInfo.id + "." + d.company.ID + "." + f.ID;
+        }
+        static Dictionary<string, string> Collect()
+        {
+            var r = new Dictionary<string, string>();
+            foreach (var f in off)
+            {
+                State s; string k = f == null ? null : Key(f);
+                if (k != null && states.TryGetValue(f, out s) && s.off) r[k] = s.before.ToString(CultureInfo.InvariantCulture) + "," + (s.all ? "1" : "0");
+            }
+            return r;
+        }
+        static bool Recall(Facility f, State s)
+        {
+            string v, k = Key(f); long n;
+            if (k == null || !notes.TryGetValue(k, out v)) return false;
+            var p = v.Split(',');
+            if (p.Length != 2 || !long.TryParse(p[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) return false;
+            s.before = n; s.all = p[1] == "1";
+            return true;
+        }
 
         // The air pressure part of a launcher's own building rule, if the launcher is made for no air at all.
         static CanBuildParameter.TerraformParameterOneCanBuild AirRule(Facility f)
@@ -138,6 +169,7 @@ namespace AirlessLauncherFix
             foreach (var o in MonoBehaviourSingleton<ObjectInfoManager>.Instance.allObjectInfos.ToArray())
                 if (o != null) try { Check(o); } catch (Exception e) { Warn("Air check", e); }
             Log.LogInfo("Launchers checked after loading: " + off.Count + " switched off by air");
+            notes = new Dictionary<string, string>();
         }
 
         static void Check(ObjectInfo o)
@@ -161,19 +193,25 @@ namespace AirlessLauncherFix
         {
             bool air = TooMuchAir(f);
             var s = states.GetOrCreateValue(f);
+            // Found switched off right after loading: by this fix before the save was written, if it kept the number. Also when the air
+            // has gone since.
+            bool mine = !s.seen && f.Enabled == 0 && Recall(f, s);
+            if (mine && !air) s.off = true;
             if (air && !s.off)
             {
                 s.off = true;
-                // Found switched off right after loading: most likely by this fix before the save was written.
-                s.before = f.Enabled;
-                s.all = f.Enabled >= f.Quantity || !s.seen && f.Enabled == 0;
+                if (!mine)
+                {
+                    s.before = f.Enabled;
+                    s.all = f.Enabled >= f.Quantity || !s.seen && f.Enabled == 0;
+                }
                 off.Add(f);
                 f.Enabled = 0;
                 int cancelled = CancelWaiting(o, d, (FacilityBonus)f);
                 int routes = Routes(d).Count(r => LauncherOf(r.Key, r.Value) == f);
                 Log.LogInfo(string.Format(CultureInfo.InvariantCulture, "{0} on {1} ({2}): off, {3} atm is above {4}; {5} were on, {6} waiting missions cancelled, {7} routes wait",
                     f.Name, o.ObjectName, d.company == null ? "?" : d.company.ID, Atm(o.HabitabilityParameters.pressure), Atm(AirRule(f).max), s.before, cancelled, routes));
-                if (s.before > 0 && d.company != null && d.company.IsPlayer) AfterLoad.News.Add(new Item { at = o, name = f.Name, routes = routes, limit = AirRule(f).max });
+                if (!mine && s.before > 0 && d.company != null && d.company.IsPlayer) AfterLoad.News.Add(new Item { at = o, name = f.Name, routes = routes, limit = AirRule(f).max });
             }
             else if (!air && s.off)
             {
