@@ -77,6 +77,7 @@ namespace MoonFreight
             foreach (var o in MonoBehaviourSingleton<ObjectInfoManager>.Instance.allObjectInfos)
             {
                 if (o == null || o.IsInGameDestroy || o.IsUseInSpaceElevator) continue;
+                if (o.interstellarConstructionFacility || o.interstellarConstructionFacilityFinish) continue;   // its stock is for the ship being built there
                 bool yes;
                 if (rule == Plugin.Rule.Free) yes = Plugin.Root(o) == root;
                 else if (above != null && o == above) yes = true;
@@ -155,14 +156,17 @@ namespace MoonFreight
                     {
                         if (left <= 1e-7) break;
                         double take = Math.Min(left, a.stock);
-                        var p = new ResourcePrice(new List<ResourcePriceOne> { new ResourcePriceOne(w.What, take) });
-                        if (!a.o.GetObjectInfoData(Me()).RemoveResource(p)) continue;
-                        there.AddResources(p);
+                        var goods = new ResourcePrice(new List<ResourcePriceOne> { new ResourcePriceOne(w.What, take) });
+                        if (!a.o.GetObjectInfoData(Me()).RemoveResource(goods)) continue;
+                        there.AddResources(goods);
                         left -= take;
                         said.Add(take.ToString("0.##") + " " + w.What.ID + " from " + a.o.ObjectName);
                     }
                 }
                 Plugin.Log.LogInfo("Shift-click to " + to.ObjectName + ": " + string.Join(", ", said));
+                // the goods are for this project, so it goes first in the queue, as when a mission brings them
+                if (__instance is UIRowFacility f && f.Facility is FacilityToConstructNotYetPay p) there.MoveUpInQuery(p);
+                else if (__instance is UIRowRocket r && r.CurrentRowRocketData != null && r.CurrentRowRocketData.rConstruct is SpacecraftConstructData s) there.MoveUpInQuery(s);
                 there.AddToProductionFromQuery(false);
                 var win = ((UnityEngine.Component)__instance).GetComponentInParent<ObjectInfoWindow>();
                 if (win != null && win.Open) win.SetData(win.ObjectInfoCurrent.GetObjectInfoData(Me()));
