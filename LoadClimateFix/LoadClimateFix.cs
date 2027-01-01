@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Load Climate Fix 1.1.1 - BepInEx 5 plugin for Solar Expanse (part of the Bug Fixes bundle and of Realistic Climate).
+// Load Climate Fix 1.1.2 - BepInEx 5 plugin for Solar Expanse (part of the Bug Fixes bundle and of Realistic Climate).
 // Problem: loading a save changes the climate. Europa was saved at 18 C and came back at -53 C.
 // Cause (build 0.26.12.2.15): ObjectInfo.AfterLoadState runs preWarmInitCalculationsPerObject (15) climate steps for every
 // body, and each one really moves vapour, water and ice (HabitabilityParametersNew.UpdateDepositStates), a month's worth,
@@ -9,7 +9,7 @@
 // pressure once from the saved air and water, and move nothing. The next monthly step goes on from there. The saved
 // temperature is the starting point, because the game does not save temperatureWithAtmosphereOld.
 // 1.1.0: worlds under 0.08 m/s2 (Mimas, Phobos, asteroids) get a real temperature instead of a fixed 0 or -130 C (SmallWorlds.cs).
-// Bodies without a saved climate (new games) keep the game's own steps.
+// Bodies without a saved climate keep the game's own steps. 1.1.2: and so does every new game: its start is read like a save.
 using System;
 using BepInEx;
 using BepInEx.Configuration;
@@ -21,7 +21,7 @@ using Manager;
 
 namespace LoadClimateFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.loadclimatefix", "Load Climate Fix", "1.1.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.loadclimatefix", "Load Climate Fix", "1.1.2")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.loadclimatefix";
@@ -32,6 +32,11 @@ namespace LoadClimateFix
         static float logAt = -1f;
         static readonly AccessTools.FieldRef<ObjectInfo, bool> moves = AccessTools.FieldRefAccess<ObjectInfo, bool>("enableUpdateDepositStates");
         static readonly System.Reflection.MethodInfo mUpdate = AccessTools.Method(typeof(ObjectInfo), "UpdateAndSumUpHabitabilityParameters");
+
+        // A new game goes through InitFromStartGameConfiguration, which calls the same loader a save uses.
+        static bool newGame;
+        static void NewPre() { newGame = true; }
+        static void NewFin() { newGame = false; }
 
         void Awake()
         {
@@ -47,7 +52,10 @@ namespace LoadClimateFix
                 var m = AccessTools.Method(typeof(ObjectInfo), "Manager.ISaveStateDataProvider.AfterLoadState");
                 if (m == null || mUpdate == null) { Log.LogError("Load Climate Fix: the game's load step was not found, nothing changed"); return; }
                 new Harmony(HarmonyId).Patch(m, prefix: new HarmonyMethod(typeof(Plugin), nameof(Pre)) { priority = Priority.First }, finalizer: new HarmonyMethod(typeof(Plugin), nameof(Fin)));
-                Log.LogInfo("Load Climate Fix 1.1.1 active" + (enabledCfg.Value ? "" : ", switched off in config") + "; small world temperatures: " + small);
+                var start = AccessTools.Method(typeof(GameManager), "InitFromStartGameConfiguration");
+                if (start == null) Log.LogWarning("Load Climate Fix: the start of a new game was not found; new games are treated like saves");
+                else new Harmony(HarmonyId).Patch(start, prefix: new HarmonyMethod(typeof(Plugin), nameof(NewPre)), finalizer: new HarmonyMethod(typeof(Plugin), nameof(NewFin)));
+                Log.LogInfo("Load Climate Fix 1.1.2 active" + (enabledCfg.Value ? "" : ", switched off in config") + "; small world temperatures: " + small);
             }
             catch (Exception e) { Log.LogError("Load Climate Fix hook failed: " + e.Message); }
         }
@@ -72,6 +80,7 @@ namespace LoadClimateFix
                 if (hp == null || hp.saturationPressureForBoilingOld == null || hp.saturationPressureForBoilingOld.Count == 0) return;
                 var cfg = AllScriptableObjectManager.Instance.TerraformationConfig.Habitability;
                 double t = hp.temperature - cfg.temperature.minKelwin;
+                if (newGame) return;
                 if (double.IsNaN(t) || double.IsInfinity(t) || t < 2) return;
                 if (!hp.temperatureWithAtmosphereOld.HasValue) hp.temperatureWithAtmosphereOld = t;
                 mUpdate.Invoke(__instance, null);
