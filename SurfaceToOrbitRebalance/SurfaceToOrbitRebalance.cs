@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Surface to Orbit Rebalance 1.1.0 - BepInEx 5 plugin for Solar Expanse.
+// Surface to Orbit Rebalance 1.2.0 - BepInEx 5 plugin for Solar Expanse.
 // The Rotary Launcher whirls its payload up to thousands of g, yet it lifts finished modules as gladly as steel plates,
 // so the early rockets have little left to do.
 // Now the Rotary Launcher takes loose goods only: no modules. (The base game already refuses people on it, and modules on the
@@ -8,6 +8,7 @@
 // background flights all follow it, and the launcher page says why. Flights that are already planned still go.
 // A route that sends modules up with a Rotary Launcher stops planning new flights until it gets another launcher.
 // Rockets and launch buildings show their fuel per ton to orbit (Texts.cs).
+// Hydrogen rockets burn less, and a tech halves the time between flights (Rockets.cs).
 // To remove: delete the plugin. Nothing is stored in the save.
 using System;
 using System.Collections.Generic;
@@ -22,7 +23,7 @@ using Game.UI.Windows.Elements.PlanMissionElements;
 
 namespace SurfaceToOrbitRebalance
 {
-    [BepInPlugin("com.grimacester.solarexpanse.surfacetoorbitrebalance", "Surface to Orbit Rebalance", "1.1.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.surfacetoorbitrebalance", "Surface to Orbit Rebalance", "1.2.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string Id = "com.grimacester.solarexpanse.surfacetoorbitrebalance";
@@ -30,7 +31,7 @@ namespace SurfaceToOrbitRebalance
         const string Why = "Modules cannot be launched to space with this launch facility"; // worded like the game's line about people
 
         internal static ManualLogSource Log;
-        internal static ConfigEntry<bool> NoModules, FuelPerTon;
+        internal static ConfigEntry<bool> NoModules, FuelPerTon, HydrogenFuel;
         static AccessTools.FieldRef<PMMissionParameter, ILaunchVehicleInfo> lvOf;
         static AccessTools.FieldRef<PMMissionParameter, CargoAll> cargoOf;
         static AccessTools.FieldRef<PMMissionParameter, bool> noPeople;
@@ -46,6 +47,7 @@ namespace SurfaceToOrbitRebalance
             Log = Logger;
             NoModules = Config.Bind("Rotary Launcher", "NoModules", true, "The Rotary Launcher cannot lift modules, only loose goods. Off: as in the base game.");
             FuelPerTon = Config.Bind("Texts", "FuelPerTon", true, "Show the fuel per ton to orbit of rockets and launch buildings in their descriptions, the build menu and the tech tree. Takes effect at the next start.");
+            HydrogenFuel = Config.Bind("Rockets", "HydrogenFuel", true, "Hydrogen rockets burn less launch fuel: Pelican half, Magpie and Teratorn a third less. Takes effect at the next start.");
             try
             {
                 lvOf = AccessTools.FieldRefAccess<PMMissionParameter, ILaunchVehicleInfo>("lv");
@@ -57,8 +59,9 @@ namespace SurfaceToOrbitRebalance
                 // Only the explanation: the rule works without these two.
                 Explain(h, typeof(PMTab), "ShowCustomToolTip", typeof(Plugin), nameof(LauncherPageText));
                 Explain(h, typeof(PMTabSchedule), "GetTextToltip", typeof(Plugin), nameof(FlightText));
+                Rockets.Init(h);
                 Texts.Init(h);
-                Logger.LogInfo("Surface to Orbit Rebalance 1.1.0 active");
+                Logger.LogInfo("Surface to Orbit Rebalance 1.2.0 active");
             }
             catch (Exception e) { Logger.LogError("Surface to Orbit Rebalance not active (game updated?): " + e); }
         }

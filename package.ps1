@@ -51,7 +51,7 @@ foreach ($item in $items.Keys | Sort-Object) {
   New-Item -ItemType Directory -Force "$Out\$item" | Out-Null
   foreach ($mod in $items[$item]) { Copy-Item "$PSScriptRoot\out\$mod\$mod.dll" "$Out\$item\$mod.dll" }
   # Teddit data shipped inside an item (Teddit loads plugins\<id>\teddit.json; without Teddit the files are ignored)
-  $data = @{ HabitabilityRework = 'HabitabilityRework'; MirrorReadout = 'SolarCannon'; ImpactMaterials = 'AsteroidImpact'; RealisticClimate = 'BoschReactor'; MoonFreight = 'MoonFreight' }
+  $data = @{ HabitabilityRework = 'HabitabilityRework'; MirrorReadout = 'SolarCannon'; ImpactMaterials = 'AsteroidImpact'; RealisticClimate = 'BoschReactor'; MoonFreight = 'MoonFreight'; SurfaceToOrbitRebalance = 'SurfaceToOrbitRebalance' }
   if ($data[$item]) { Copy-Item "$PSScriptRoot\TedditMods\$($data[$item])\*" "$Out\$item\" -Recurse }
   # height maps next to the DLL
   if (Test-Path "$PSScriptRoot\$item\maps") { Copy-Item "$PSScriptRoot\$item\maps" "$Out\$item\maps" -Recurse }

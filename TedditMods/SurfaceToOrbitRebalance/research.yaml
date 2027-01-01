@@ -1,0 +1,24 @@
+enabled: true
+
+# Surface to Orbit Rebalance's tech. The mod's DLL reads this id.
+
+research_rapidturnaround:
+  name: "Rapid Turnaround"
+  description: "Landing a rocket is only half the trick. With parts that no longer need a full inspection after every flight, and pads that refuel and stack at the same time, a returning rocket is soon back in line for its next launch."
+  icon: icons/rapidturnaround.png
+  researchType: Engineering
+  researchSubType: SubBranch_LaunchVehicle
+  isLocked: false
+  isLockedForUI: false
+  workHourToComplete: 5520000
+  stage: 0
+  subStage: -1
+  showInTree: false
+  newViewResearchTreeParent: research_lv_main3
+  requirementsResearch:
+    - research_lv_main3
+  # Unlocks nothing (the DLL does the work). Not "unlocks: []": Teddit then leaves the unlock id empty and rival companies trip over it.
+  replaceUnlocks: true
+  unlocks:
+    - action: None
+      id: none

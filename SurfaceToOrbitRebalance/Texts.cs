@@ -35,6 +35,7 @@ namespace SurfaceToOrbitRebalance
         internal static void Init(Harmony h)
         {
             Plugin.Explain(h, typeof(Language.LEManager), "GetLocString", typeof(Texts), nameof(RotaryText));
+            if (Rockets.TurnaroundWorks) Plugin.Explain(h, typeof(ResearchTreeRightPanel), "ResearchTreeOnResearchDefinitionChangeNotSpawnRightElemnt", typeof(Texts), nameof(TurnaroundReward));
             if (!Plugin.FuelPerTon.Value) return;
             Plugin.Explain(h, typeof(LaunchVehicleType), "GetTooltipStats", typeof(Texts), nameof(RocketStats));
             Plugin.Explain(h, typeof(FacilityBaseDescriptor), "GetFacilityStats", typeof(Texts), nameof(BuildingStats));
@@ -109,6 +110,14 @@ namespace SurfaceToOrbitRebalance
                 __result.Item2.RemoveAll(r => r.Item1 == PayloadRow); // stands in the menu itself, and without a world it lacks the payload techs
             }
             catch (Exception e) { Warn(e); }
+        }
+
+        // Rapid Turnaround works in code, so the game has no reward to list for it.
+        static void TurnaroundReward(ResearchDefinition __0, TextMeshProUGUI ___rewards)
+        {
+            if (__0 == null || __0.ID != Rockets.Tech || ___rewards == null) return;
+            ___rewards.text = Language.LEManager.Get("ResearchTreeRightPanel.Rewards", null) + "\n<color=white> •<indent=6%>" + Rockets.Reward + "</indent></color>\n";
+            ___rewards.gameObject.SetActive(true);
         }
 
         static void TechTree(ResearchTreeRightPanel __instance, ResearchDefinition __0)

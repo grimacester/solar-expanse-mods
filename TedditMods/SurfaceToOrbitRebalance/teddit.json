@@ -1,0 +1,10 @@
+{
+    "id": "com.grimacester.surface-to-orbit-rebalance",
+    "name": "Surface to Orbit Rebalance",
+    "version": "1.2.0",
+    "author": "grimacester",
+    "description": "Rapid Turnaround, a tech after Reusable Launch Vehicles, halves the time between flights of reusable rockets.",
+    "workshopId": "",
+    "preview": "",
+    "tags": []
+}
