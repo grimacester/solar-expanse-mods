@@ -1,5 +1,5 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Airless Launcher Fix 1.0.2 - BepInEx 5 plugin for Solar Expanse.
+// Airless Launcher Fix 1.0.3 - BepInEx 5 plugin for Solar Expanse.
 // Game bug: the Electromagnetic Catapult and the Stationary Mass Driver can only be built where there is no air (0 to 0.0001 atm in the
 // game's data, CanBuildParameter.terraformParameterCanBuild), but the game asks this once, when they are built. On a world that gets
 // an atmosphere later they go on working for ever, and nobody ever needs the Magnetic Launch Rails, which are made for air.
@@ -11,6 +11,7 @@
 // - Routes that need it wait ("cannot start") instead of loading goods for a launch that is cancelled, and go on by themselves later.
 // - The building's window says why it is off and which launcher works in this air; one notification lists what was switched off.
 // 1.0.1: how many were on is noted for each save, so after loading one the same number comes back when the air is gone.
+// 1.0.3: two saves written at the same moment of the game keep their own notes.
 // 1.0.2: after a load its notice no longer comes back with the words of the game's own.
 // Which launchers: every launch building whose own rule starts at no air at all (min 0). Launch rails (0.0001 to 2 atm) are left alone.
 using System;
@@ -39,7 +40,7 @@ using EParameter = Game.ContractsObjectives.Objective.ChangeHabitabilityParamete
 
 namespace AirlessLauncherFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.airlesslauncherfix", "Airless Launcher Fix", "1.0.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.airlesslauncherfix", "Airless Launcher Fix", "1.0.3")]
     public class Plugin : BaseUnityPlugin
     {
         const string Guid = "com.grimacester.solarexpanse.airlesslauncherfix";
@@ -57,7 +58,7 @@ namespace AirlessLauncherFix
             bool on = Config.Bind("General", "Enabled", true, "Electromagnetic Catapults stop working on a world that has air, by the game's own rule for building them. They are not removed and work again without air. false: they work for ever once built, as in the base game.").Value;
             drivers = Config.Bind("General", "MassDrivers", true, "The same for Stationary Mass Drivers, which have the same building rule. false: only Electromagnetic Catapults stop.");
             tell = Config.Bind("General", "Notification", true, "One notification that lists the launchers that were switched off.");
-            if (!on) { Log.LogInfo("Airless Launcher Fix 1.0.2 disabled in config"); return; }
+            if (!on) { Log.LogInfo("Airless Launcher Fix 1.0.3 disabled in config"); return; }
             var h = new Harmony(Guid);
             int n = Hook(h, typeof(ObjectInfo), "UpdateHabitabilityAndOrVisualization", null, nameof(Monthly))
                   + Hook(h, typeof(ObjectInfoData), "OnAfterLoad", null, nameof(Loaded))
@@ -66,7 +67,7 @@ namespace AirlessLauncherFix
                   + Hook(h, typeof(FacilityBaseDescriptor), "GetFacilityStats", null, nameof(SayWhy));
             try { if (SaveNotes.Notes.Init(h, Path.Combine(Paths.ConfigPath, Guid + ".saves.txt"), Collect, d => notes = d, s => { if (warned++ < 8) Log.LogWarning(s); })) n++; }
             catch (Exception e) { Warn("Save notes", e); }
-            string line = "Airless Launcher Fix 1.0.2: " + n + "/6 hooks, mass drivers " + (drivers.Value ? "too" : "left alone");
+            string line = "Airless Launcher Fix 1.0.3: " + n + "/6 hooks, mass drivers " + (drivers.Value ? "too" : "left alone");
             if (n == 6) Log.LogInfo(line); else Log.LogWarning(line + " (game updated?)");
             var go = new GameObject("AirlessLauncherFix") { hideFlags = HideFlags.HideAndDontSave };
             DontDestroyOnLoad(go);
