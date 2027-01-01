@@ -268,7 +268,7 @@ namespace MirrorReadout
                 var note = UnityEngine.Object.Instantiate(src);
                 text.SetValue(note, words.Replace("{", "(").Replace("}", ")"));
                 note.addExtraText = false;
-                nm.ShowNotification(note, MonoBehaviourSingleton<GameManager>.Instance.Player, at, null, new object[0]);
+                UnsavedNotice.Show(nm, note, MonoBehaviourSingleton<GameManager>.Instance.Player, at);
             }
             catch (Exception e) { if (warned++ < 5) Plugin.Log.LogWarning("mirror conversion notice: " + e.Message); }
         }

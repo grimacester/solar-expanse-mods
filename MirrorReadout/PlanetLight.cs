@@ -204,7 +204,7 @@ namespace MirrorReadout
         static double DayShare(ObjectInfo o)
         {
             double sum = 0;
-            foreach (var id in o.SpaceMirrorsAndShadesTargetingThisObject)
+            foreach (var id in o.SpaceMirrorsAndShadesTargetingThisObject.ToArray()) // a copy: the game drops a target that no longer counts while we ask
             {
                 var f = (object)id != null ? id.Object as SpaceMirrorOrShadeFacility : null;
                 if (f == null || f.facilityDescriptor == null) continue;

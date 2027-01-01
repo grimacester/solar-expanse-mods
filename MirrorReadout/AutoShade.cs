@@ -117,7 +117,7 @@ namespace MirrorReadout
             raw = true;
             try
             {
-                foreach (var id in set)
+                foreach (var id in set.ToArray())
                 {
                     var f = (object)id != null ? id.Object as SpaceMirrorOrShadeFacility : null;
                     if (f == null || f.facilityDescriptor == null || f.ID == TooltipId) continue;
