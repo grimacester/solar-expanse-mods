@@ -3,6 +3,7 @@
 // 1.1.0: with no popup open, Enter presses Next in the plan-mission (and cyclic route) windows, i.e.
 // whatever button sits in the Next spot on the current page (the game's own tutorial lookup finds it).
 // 1.2.0: on the last page (schedule), where there is no Next, Enter presses the OK / schedule button.
+// 1.2.3: Enter that ends typing no longer confirms as well; the box has already let go of the keyboard when Update looks.
 // The game's yes/no popups (PopUpWindowYesNo) only respond to the mouse. This makes Enter (main or
 // keypad) press the popup's Yes button, exactly as a click would (same handler, same checks; a greyed-out
 // Yes is not pressed). A popup that shows only one button (an OK / close notice) is closed by Enter too.
@@ -20,7 +21,7 @@ using UnityEngine.UI;
 
 namespace EnterConfirms
 {
-    [BepInPlugin("com.grimacester.solarexpanse.enterconfirms", "Enter Confirms", "1.2.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.enterconfirms", "Enter Confirms", "1.2.3")]
     public class Plugin : BaseUnityPlugin
     {
         static bool started;
@@ -44,8 +45,12 @@ namespace EnterConfirms
             cfgNext = Config.Bind("PlanMission", "EnterPressesNext", true, "With no popup open, Enter presses Next in the plan-mission windows");
             mNext = AccessTools.Method(typeof(Game.UI.Windows.Windows.PlanMissionWindow), "ForTutorialFunctionGetNextButton", new[] { typeof(bool) });
             if (fYes == null || fNo == null) { Logger.LogWarning("Enter Confirms: popup buttons not found (game updated?); not active"); enabled = false; return; }
-            Logger.LogInfo("Enter Confirms 1.2.2 active: Enter = Yes in popups, Next in mission planning");
+            Logger.LogInfo("Enter Confirms 1.2.3 active: Enter = Yes in popups, Next in mission planning");
         }
+
+        // The event system handles Enter before our Update and takes the focus off the text box, so look at the end of every frame.
+        static bool wasTyping;
+        void LateUpdate() { if (started) wasTyping = TypingInTextBox(); }
 
         static bool Usable(Button b) { return b != null && b.gameObject.activeInHierarchy && b.interactable; }
 
@@ -54,7 +59,7 @@ namespace EnterConfirms
             if (!started || !(Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))) return;
             try
             {
-                if (TypingInTextBox()) return;
+                if (wasTyping || TypingInTextBox()) return;
                 var popup = Resources.FindObjectsOfTypeAll<PopUpWindowYesNo>()
                     .Where(p => p != null && p.gameObject.scene.IsValid() && p.gameObject.activeInHierarchy)
                     .OrderByDescending(p => p.transform.GetSiblingIndex())
