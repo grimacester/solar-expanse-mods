@@ -30,7 +30,7 @@ using ScriptableObjectScripts;
 
 namespace EarthGov
 {
-    [BepInPlugin("com.grimacester.solarexpanse.earthgov", "EarthGov Economy", "1.6.3")]
+    [BepInPlugin("com.grimacester.solarexpanse.earthgov", "EarthGov Economy", "1.6.4")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -88,7 +88,7 @@ namespace EarthGov
                 var note = UnityEngine.Object.Instantiate(src);
                 text.SetValue(note, words.Replace("{", "(").Replace("}", ")"));
                 note.addExtraText = false;
-                nm.ShowNotification(note, MonoBehaviourSingleton<GameManager>.Instance.Player, at, null, new object[0]);
+                UnsavedNotice.Show(nm, note, MonoBehaviourSingleton<GameManager>.Instance.Player, at);
             }
             catch (Exception e) { Warn("notice", e); }
         }
