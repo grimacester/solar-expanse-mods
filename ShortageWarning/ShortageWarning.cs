@@ -1,7 +1,7 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // Shortage Warning
 // The game only tells you that supplies or reactor fuel are gone once they are gone, when a new shipment is years away.
-// Once a month (and right after loading) this looks at every planet, moon, asteroid and station you own and puts a notice in the game's own
+// Every ten days (and right after loading) this looks at every planet, moon, asteroid and station you own and puts a notice in the game's own
 // list when supplies, or the fuel of a running power plant, will run out within a year at the current rate.
 // Places that come close are then followed day by day with an average of the last 30 days, so one odd day neither
 // triggers nor hides a warning. Fuels are read from the power plants' own data, so plants added by other mods or game updates are covered too.
@@ -25,7 +25,7 @@ using ScriptableObjectScripts;
 
 namespace ShortageWarning
 {
-    [BepInPlugin("com.grimacester.solarexpanse.shortagewarning", "Shortage Warning", "1.1.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.shortagewarning", "Shortage Warning", "1.1.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -45,7 +45,7 @@ namespace ShortageWarning
                 new Harmony("com.grimacester.solarexpanse.shortagewarning").Patch(
                     AccessTools.Method(typeof(TimeController), "SetupFutureReferenceTimestamps"),
                     postfix: new HarmonyMethod(typeof(Check), nameof(Check.Hook)));
-                Log.LogInfo("Shortage Warning active: checks every place once a game month, warns " + WarnDays.Value + " days ahead");
+                Log.LogInfo("Shortage Warning active: checks every place every ten days, warns " + WarnDays.Value + " days ahead");
             }
             catch (Exception e) { Log.LogError("hook not found (game updated?), no warnings: " + e.Message); }
         }
@@ -58,6 +58,8 @@ namespace ShortageWarning
         // only after the outlook has been better than this.
         const double Near = 1.5;
         const int AverageDays = 30, MinDays = 10;
+        // With less than UrgentDays left there is no time for an average: the second day in a row that says so is enough.
+        const int UrgentDays = 15, ScanDays = 10;
 
         // One stock in use at one place, as it is today.
         struct Need { public ResourceDefinition Rd; public bool Supplies; public double Stock, Change; }
@@ -72,28 +74,24 @@ namespace ShortageWarning
         static readonly Dictionary<ResourceDefinition, double> net = new Dictionary<ResourceDefinition, double>();
         static readonly System.Reflection.FieldInfo noteText = AccessTools.Field(typeof(NotificationData), "notification");
         static readonly System.Reflection.FieldInfo savedNotes = AccessTools.Field(typeof(NotificationManager), "notificationsDataSave");
-        static int errors, reports, firstScanIn;
+        static int errors, reports, nextScanIn;
 
         // Runs when a game starts and on every load: what was announced before belongs to another point in time.
         internal static void Hook(TimeController __instance)
         {
             watched.Clear();
             reports = 0;
-            firstScanIn = 2;
-            __instance.onEachMonthChange -= OnMonth;
-            __instance.onEachMonthChange += OnMonth;
+            nextScanIn = 2;
             __instance.onEachDayChange -= OnDay;
             __instance.onEachDayChange += OnDay;
         }
 
         static void Warn(string where, Exception e) { if (errors++ < 5) Plugin.Log.LogWarning(where + ": " + e); }
 
-        static void OnMonth(double _) { if (Plugin.Enabled.Value) Scan(); }
-
         static void OnDay(double _)
         {
             if (!Plugin.Enabled.Value) return;
-            if (firstScanIn > 0 && --firstScanIn == 0) Scan();
+            if (--nextScanIn <= 0) { nextScanIn = ScanDays; Scan(); }
             if (watched.Count > 0) Follow();
         }
 
@@ -156,8 +154,8 @@ namespace ShortageWarning
                             if (n.Rd == w.Rd) { change = n.Change; w.Stock = n.Stock; }
                         w.Days++;
                         w.Average += (change - w.Average) / Math.Min(w.Days, AverageDays);
-                        if (w.Days < MinDays) continue;
                         double days = DaysLeft(w.Stock, w.Average);
+                        if (w.Days < MinDays && (w.Days < 2 || days > UrgentDays || DaysLeft(w.Stock, change) > UrgentDays)) continue;
                         if (days > Plugin.WarnDays.Value * Near) { watched.Remove(key); continue; }
                         if (w.Warned || days > Plugin.WarnDays.Value) continue;
                         w.Warned = true;
