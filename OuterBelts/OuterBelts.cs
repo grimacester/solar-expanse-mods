@@ -13,6 +13,8 @@
 // Save safety: the asteroids are saved under the game's own Outer Belt group (same orbit), and moved into the new
 // groups when the save loads. A save made with this mod still loads after the mod is removed: the asteroids stay,
 // listed under Outer Belt.
+// 1.7.3: used-up D-type rocks of the game's own belts are replaced again (the game counted our rocks among its own); small rocks keep their
+// different looks after loading a second save in one session; while asteroids can only be pushed for a contract, ours show no pusher count.
 // 1.7.1: the new bodies are also made when no other mod keeps the BepInEx object running (they never came with only our mods installed).
 // 1.7.0: big and small random rocks of the Kuiper Belt come in a steady mix (3 small, then 1 big), and a used-up rock is
 // replaced by the kind that is missing. Before, the number of giants was fixed from the slots left beside the named bodies
@@ -41,7 +43,7 @@ using ScriptableObjectScripts;
 
 namespace OuterBelts
 {
-    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.7.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.outerbelts", "Outer Belts", "1.7.3")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -165,7 +167,12 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         static Traverse tm;
         internal static bool loading, sawLoad;
         internal static float readyAt = -1, firstSeen = -1; static bool loggedReady;
-        internal static object lastMgr;   // the solar system the flags above belong to
+        static object lastMgrSeen;
+        internal static object lastMgr   // the solar system the flags above belong to
+        {
+            get { return lastMgrSeen; }
+            set { if (!ReferenceEquals(lastMgrSeen, value)) models = null; lastMgrSeen = value; }   // the old system's asteroids are gone
+        }
 
         // 1.6.2: true from the moment a load is asked for until just before the save is read. The solar system that is
         // up in between is an empty one: bodies created in it take ids the save uses, and the save's own bodies then get
@@ -739,7 +746,7 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
             var combos = counts.ToDictionary(x => x.Key.Item1 + "|" + x.Key.Item2 + "|" + x.Key.Item3, x => x.Value);
             string summary = string.Join(", ", combos.OrderByDescending(x => x.Value).Select(x => x.Key + " x" + x.Value));
             if (summary != lastPushSummary) { lastPushSummary = summary; Plugin.Log.LogInfo("Game asteroids push flags (push2|orbitOnly|target): " + summary); }
-            var best = combos.Where(x => !x.Key.StartsWith("False|False")).OrderByDescending(x => x.Value).Select(x => x.Key).FirstOrDefault();
+            var best = combos.Where(x => x.Key.StartsWith("True")).OrderByDescending(x => x.Value).Select(x => x.Key).FirstOrDefault();
             if (best == null) return;
             var parts = best.Split('|');
             bool p2 = parts[0] == "True", oo = parts[1] == "True"; int tid = int.Parse(parts[2]);
@@ -1221,6 +1228,33 @@ RoundMinRadius = Config.Bind("Look", "RoundModelMinRadiusKm", 200.0, "Named bodi
         {
             Belts.loading = false; Belts.sawLoad = true; Belts.readyAt = Time.realtimeSinceStartup + 10f;
             try { Belts.EnsureGroups(__instance); Belts.Regroup(); } catch (Exception e) { Plugin.Log.LogWarning("regroup after load: " + e.Message); }
+        }
+    }
+
+    // The game keeps at least 10 rocks of some kinds in its own belts. It counts every rock of that kind, so ours (all dark ones) kept
+    // it from replacing its own.
+    [HarmonyPatch(typeof(Manager.ObjectInfoManager), "SpawnAsteroidIfNeed")]
+    static class OwnRocksPatch
+    {
+        static bool Skip(ObjectInfo o) { BeltDef d; return o.IsInGameDestroy || Belts.IsOurs(o, out d); }
+        // Captured Moons (CapturedReplacement = TypeMinimum) changes the same place to its own test; ours comes after it and asks that one too.
+        static Func<ObjectInfo, bool> theirs;
+        static bool SkipToo(ObjectInfo o) { BeltDef d; return theirs(o) || Belts.IsOurs(o, out d); }
+        [HarmonyPriority(Priority.Last)]
+        static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> code)
+        {
+            var get = AccessTools.PropertyGetter(typeof(ObjectInfo), "IsInGameDestroy");
+            var list = code.ToList(); int n = 0;
+            foreach (var c in list)
+            {
+                var m = c.operand as System.Reflection.MethodInfo;
+                if (m == null || m.Name != "Gone" || m.DeclaringType == null || m.DeclaringType.Name != "BeltSlots") continue;
+                theirs = (Func<ObjectInfo, bool>)Delegate.CreateDelegate(typeof(Func<ObjectInfo, bool>), m);
+                c.operand = AccessTools.Method(typeof(OwnRocksPatch), nameof(SkipToo)); n++;
+            }
+            foreach (var c in list) if (c.Calls(get)) { c.opcode = System.Reflection.Emit.OpCodes.Call; c.operand = AccessTools.Method(typeof(OwnRocksPatch), nameof(Skip)); n++; }
+            if (n != 1) Plugin.Log.LogWarning("rock count: expected 1 place, found " + n);
+            return list;
         }
     }
 
