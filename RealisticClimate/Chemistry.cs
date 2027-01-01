@@ -36,6 +36,7 @@ namespace RealisticClimate
             public double ch4, h2, o2, water, co2; // t per month
             public double years;                   // until the scarcer partner is used up (longest of the two reactions)
             public bool oxygenShort;
+            public double o2Needed, o2Now;         // t: oxygen to burn all the fuel gas, and what the air has
         }
 
         // Pure arithmetic (t, K): what one month does to the air.
@@ -94,6 +95,7 @@ namespace RealisticClimate
             if (hp == null || !(hp.pressure > 0.001) || GiantHeat(o, hp, gases, hp.pressure).HasValue) return false;
             var ts = AllScriptableObjectManager.Instance.TerraformationConfig.Habitability.temperature;
             r = React(ch4, h2, o2, moles, Sunlight(hp, o) / 1361, water / moles, hp.MaxTemperature - ts.minKelwin, Plugin.ChemistrySpeed.Value);
+            r.o2Needed = 4 * ch4 + 8 * h2; r.o2Now = o2;
             return r.o2 > 0 && !double.IsNaN(r.o2) && !double.IsInfinity(r.o2);
         }
 
@@ -159,7 +161,8 @@ namespace RealisticClimate
             string fuel = r.ch4 > 0 && r.h2 > 0 ? "Methane and hydrogen are" : r.ch4 > 0 ? "Methane is" : "Hydrogen is";
             if (r.years <= 0) return "\n" + fuel + " burning in the hot air.\n";
             return "\n" + fuel + " reacting with oxygen: +" + Mass(r.water * 12) + " water" + (r.co2 > 0 ? ", +" + Mass(r.co2 * 12) + " CO2" : "") + " a year. The " +
-                   (r.oxygenShort ? "oxygen" : "fuel gas") + " runs out in about " + F(Math.Max(1, r.years), "0") + " years.\n";
+                   (r.oxygenShort ? "oxygen" : "fuel gas") + " runs out in about " + F(Math.Max(1, r.years), "0") + " years." +
+                   (r.oxygenShort ? " Burning all the " + (r.ch4 > 0 && r.h2 > 0 ? "methane and hydrogen" : r.ch4 > 0 ? "methane" : "hydrogen") + " takes " + Mass(r.o2Needed) + " of oxygen (" + Mass(r.o2Now) + " now)." : "") + "\n";
         }
 
         // (these lived in Habitability.cs before 1.13.0)
