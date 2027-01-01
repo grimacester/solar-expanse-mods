@@ -105,6 +105,7 @@ namespace AsteroidMassFix
             if (target == null) return false;
             int tType = (int)Traverse.Create(target).Field("objectTypes").GetValue<Data.EObjectTypes>();
             if (tType == 4) return false;   // Orbit: the asteroid is captured, not crashed
+            if (tType == 12 || tType == 13) return false;   // another star system or a solar orbit: nothing to crash into
             var data = p.StartData;
             ast = data == null ? null : data.ObjectInfo;
             if (ast == null) return false;
