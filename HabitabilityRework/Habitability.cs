@@ -148,12 +148,21 @@ namespace HabitabilityRework
         static System.Reflection.FieldInfo pmTarget, pmCargo, pmCrewReason, pmCantLaunch = AccessTools.Field(typeof(PMMissionParameter), "checkHabitabilityReasonCantLaunch");
         static readonly HashSet<ObjectInfo> landLogged = new HashSet<ObjectInfo>();
 
+        // switched on, and only as far as they get power (1 = all they need)
+        // The game sets that share only where there is some power or a working consumer; without either it stays at 1.
+        static double Running(Facility f, ObjectInfoData d)
+        {
+            if (f.Enabled <= 0) return 0;
+            if (f.facilityDescriptor.EnergyConsumption > 0 && d.EnergyProduction < 1e-6 && d.EnergyMaxCapacityBattery < 1e-6) return 0;
+            return f.Enabled * Math.Max(0, Math.Min(1, f.SinglePowerProductionMultiplier));
+        }
+
         internal static double CountShields(ObjectInfoData d, ObjectInfo o)
         {
             double n = 0;
             var facs = d != null ? oidFacilities(d) : null;
             bool station = o != null && IsStation(o); // carried modules (deployable shield) do not work on stations, like RTGs
-            if (facs != null) foreach (var f in facs) if (f != null && f.facilityDescriptor != null && shieldIds.Contains(f.facilityDescriptor.ID ?? "") && !(station && (f.facilityDescriptor.ID ?? "").StartsWith("module_", StringComparison.Ordinal))) n += f.Enabled;
+            if (facs != null) foreach (var f in facs) if (f != null && f.facilityDescriptor != null && shieldIds.Contains(f.facilityDescriptor.ID ?? "") && !(station && (f.facilityDescriptor.ID ?? "").StartsWith("module_", StringComparison.Ordinal))) n += Running(f, d);
             if (d != null && o != null && !IsStation(o) && ObjectInfoManager.Instance != null)
                 try
                 {
@@ -162,7 +171,7 @@ namespace HabitabilityRework
                         {
                             var data = od.GetObjectInfoData(d.company);
                             var of = data != null ? oidFacilities(data) : null;
-                            if (of != null) foreach (var f in of) if (f != null && f.facilityDescriptor != null && shieldIds.Contains(f.facilityDescriptor.ID ?? "")) n += f.Enabled;
+                            if (of != null) foreach (var f in of) if (f != null && f.facilityDescriptor != null && shieldIds.Contains(f.facilityDescriptor.ID ?? "")) n += Running(f, data);
                         }
                 }
                 catch { }
@@ -193,27 +202,39 @@ namespace HabitabilityRework
         // compartments fill 12 of a station's 20 slots. Both slot counts now see them the way the game does by itself.
         static AccessTools.FieldRef<Facility, bool> podValid;
         static int podSlotLogs;
-        static void HidePods(ObjectInfo o, Company company, ref List<Facility> hidden)
+        class Hidden { public readonly List<Facility> built = new List<Facility>(); public readonly List<KeyValuePair<Data.ScriptableObject.MyIDScriptableObjectProductionItemCountToBuild, int>> queued = new List<KeyValuePair<Data.ScriptableObject.MyIDScriptableObjectProductionItemCountToBuild, int>>(); }
+        static bool IsPod(Data.ScriptableObject.FacilityBaseDescriptor d) { return d != null && (int)d.specialAbilityFacilityNew == 8192; }
+        static void HidePods(ObjectInfo o, Company company, ref Hidden hidden)
         {
             if (o == null || !IsStation(o)) return;
             var d = o.GetObjectInfoData(company);
             if (d == null || d.ListFacility == null) return;
             foreach (var f in d.ListFacility)
             {
-                if (f == null || f.facilityDescriptor == null || (int)f.facilityDescriptor.specialAbilityFacilityNew != 8192 || !podValid(f)) continue;
-                if (hidden == null) hidden = new List<Facility>();
-                hidden.Add(f);
+                if (f == null || !IsPod(f.facilityDescriptor) || !podValid(f)) continue;
+                if (hidden == null) hidden = new Hidden();
+                hidden.built.Add(f);
                 podValid(f) = false;
+            }
+            // 2.9.2: also those that still wait for resources
+            if (d.ListProductionQuery != null) foreach (var q in d.ListProductionQuery)
+            {
+                if (q == null || q.countToBuild <= 0 || !IsPod(q.MyIDScriptableObjectProductionItem as Data.ScriptableObject.FacilityBaseDescriptor)) continue;
+                if (hidden == null) hidden = new Hidden();
+                hidden.queued.Add(new KeyValuePair<Data.ScriptableObject.MyIDScriptableObjectProductionItemCountToBuild, int>(q, q.countToBuild));
+                q.countToBuild = 0;
+                FacilityToConstructNotYetPay w;
+                if (d.DictionaryFacilityNotYetPayCash != null && d.DictionaryFacilityNotYetPayCash.TryGetValue(q, out w) && w != null && podValid(w)) { hidden.built.Add(w); podValid(w) = false; }
             }
         }
 
-        static void PodSlotPrefix(ObjectInfo __0, Company __1, ref List<Facility> __state)
+        static void PodSlotPrefix(ObjectInfo __0, Company __1, ref Hidden __state)
         {
             try { HidePods(__0, __1, ref __state); } catch (Exception e) { PodSlotWarn(e); }
         }
 
         // The game asks "how many modules of any kind" with no building named; a limit shared by all stations of a planet looks at all of them.
-        static void PodPlanPrefix(CanBuildParameter __instance, ObjectInfoData __0, Data.ScriptableObject.FacilityBaseDescriptor __1, ref List<Facility> __state)
+        static void PodPlanPrefix(CanBuildParameter __instance, ObjectInfoData __0, Data.ScriptableObject.FacilityBaseDescriptor __1, ref Hidden __state)
         {
             if (__1 != null || __0 == null) return;
             try
@@ -226,9 +247,11 @@ namespace HabitabilityRework
             catch (Exception e) { PodSlotWarn(e); }
         }
 
-        static void PodSlotFinalizer(List<Facility> __state)
+        static void PodSlotFinalizer(Hidden __state)
         {
-            if (__state != null) foreach (var f in __state) podValid(f) = true;
+            if (__state == null) return;
+            foreach (var f in __state.built) podValid(f) = true;
+            foreach (var q in __state.queued) q.Key.countToBuild = q.Value;
         }
 
         static void PodSlotWarn(Exception e) { if (podSlotLogs++ < 3) Plugin.Log.LogWarning("crew compartment slots: " + e.Message); }
@@ -355,6 +378,7 @@ namespace HabitabilityRework
             {
                 hpOwner[hp] = o;
                 if (HabOn) { CloudCheck(o, hp); LegacyPass(o); }
+                else FixContracts();   // the old generator cannot be researched any more, whatever the model
             }
         }
 
@@ -638,9 +662,9 @@ namespace HabitabilityRework
         }
 
         // Radiation's habitability cost: indoor dose, plus a quarter of the outdoor dose for outdoor workers (none on stations).
-        internal static double RadHit(Score a, Housing h) { return DosePen(a.indoor) + (h == Housing.Station ? 0 : 0.25 * DosePen(a.outdoor)); }
+        internal static double RadHit(Score a, Housing h) { return DosePen(a.indoor) + (a.space || h == Housing.Station ? 0 : 0.25 * DosePen(a.outdoor)); }
 
-        internal struct Score { public double s, indoor, outdoor, gear, grav; public bool blocked; public string why; }
+        internal struct Score { public double s, indoor, outdoor, gear, grav; public bool blocked, space; public string why; }
 
         // Score of one kind of housing here, with or without a magnetic shield.
         internal static Score ScoreOf(Env e, Housing h, bool shield, HashSet<string> done)
@@ -665,10 +689,12 @@ namespace HabitabilityRework
             double[] sh = shield ? new[] { 0.6, 0.05, 0.01 } : new[] { 1.0, 1, 1 };
             r.indoor = outdoor.gcr * wall[0] * sh[0] + outdoor.spe * wall[1] * sh[1] + outdoor.belt * wall[2] * sh[2];
             r.outdoor = outdoor.gcr * sh[0] + outdoor.spe * 0.5 * sh[1] + outdoor.belt * 0.5 * sh[2];
-            if (h == Housing.Station) { r.gear = 0; r.why = "none (occasional spacewalks)"; }
+            bool space = h == Housing.Station || e.station && h == Housing.Spin;   // a spin habitat in an orbit: nobody lives outdoors there either
+            r.space = space;
+            if (space) { r.gear = 0; r.why = "none (occasional spacewalks)"; }
             else if (h == Housing.Cloud) { r.gear = 10; r.why = "sealed suits for hull crews only"; } // people live and work inside
             else r.gear = Gear(e, out r.why);
-            r.blocked = (h == Housing.Station ? r.indoor : r.outdoor) > 55000 || r.gear >= 100 || (h == Housing.Cloud && !e.cloudOk);
+            r.blocked = (space ? r.indoor : r.outdoor) > 55000 || r.gear >= 100 || (h == Housing.Cloud && !e.cloudOk);
             r.s = 100 - r.grav - RadHit(r, h) - 0.5 * r.gear - ConfOf(e, h) - BlastHit(e, h) - VolcHit(e, h);
             if (r.blocked) r.s = Math.Min(r.s, -50);
             r.s += Gentle(e, h, r.gear); // 2.7.0: can lift a world above 100 (GentleDays.cs)
@@ -1195,7 +1221,9 @@ namespace HabitabilityRework
             if (lout != lin && !e.station) sb.Append("; ").Append(lout).Append(" for outdoor workers");
             sb.Append(hit >= 0.5 ? " (" + Pen(hit) + ")." : ".");
             if (coverage > 0) sb.Append("\nYour magnetic shields cover ").Append(F(coverage * 100, "0")).Append("% of colonists.");
-            if (sc.outdoor > 55000) sb.Append("\n<color=#ff7a6b>Crews cannot land until a magnetic shield is running here.</color>");
+            if (sc.outdoor > 55000) sb.Append(ScoreOf(e, h, true, done).outdoor > 55000
+                ? "\n<color=#ff7a6b>Crews cannot land: a magnetic shield is not enough here, this world needs thicker air too.</color>"
+                : "\n<color=#ff7a6b>Crews cannot land until a magnetic shield is running here.</color>");
             var tip = paramTip != null ? paramTip.GetValue(elem) as ShowToolTip : null;
             if (tip != null) tip.CustomTextFromCode = sb.ToString();
             try

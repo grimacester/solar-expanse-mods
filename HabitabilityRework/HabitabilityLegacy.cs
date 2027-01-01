@@ -102,7 +102,6 @@ namespace HabitabilityRework
         // "Radiation below X" objectives: done once the company's shields cover its whole colony on that body.
         static bool RadiationObjectivePrefix(object __instance)
         {
-            if (!HabOn) return true;
             try
             {
                 var tr = Traverse.Create(__instance);
@@ -116,14 +115,15 @@ namespace HabitabilityRework
                 var o = ObjectInfoManager.Instance.GetByID(id);
                 var company = tr.Property("company").GetValue() as Game.Company;
                 var d = o != null && company != null ? o.GetObjectInfoData(company) : null;
-                if (d == null) return false;
+                if (d == null) return !HabOn;
                 Env e; var c = ColonyOf(d, out e);
                 if (c.shields > 0 && c.coverage >= 0.999)
                 {
                     Plugin.Log.LogInfo("habitability: radiation objective on " + SafeName(o) + " done: shields cover the colony");
                     tr.Method("MarkAsComplete").GetValue();
+                    return false;
                 }
-                return false; // the game's fixed Radiation value no longer means anything
+                return !HabOn; // with our model the game's fixed Radiation value no longer means anything
             }
             catch (Exception e) { if (habErrors++ < 5) Plugin.Log.LogWarning("habitability: radiation objective left to the game: " + e.Message); return true; }
         }
@@ -159,7 +159,13 @@ namespace HabitabilityRework
         static void LegacyPass(ObjectInfo o)
         {
             FixContracts();
-            try { SwapOldMagnets(o); } catch (Exception e) { if (habErrors++ < 5) Plugin.Log.LogWarning("habitability: generator swap skipped: " + e.Message); }
+            try
+            {
+                SwapOldMagnets(o);
+                // one of the two kinds stands in the orbit, which has no climate of its own
+                if (o.ChildrensObjectInfo != null) foreach (var c in o.ChildrensObjectInfo) if (c != null && c.objectTypes == Data.EObjectTypes.Orbit) SwapOldMagnets(c);
+            }
+            catch (Exception e) { if (habErrors++ < 5) Plugin.Log.LogWarning("habitability: generator swap skipped: " + e.Message); }
         }
     }
 }
