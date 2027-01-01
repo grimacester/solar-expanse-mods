@@ -21,7 +21,7 @@ using UnityEngine.UI;
 
 namespace ColonyInfo
 {
-    [BepInPlugin("com.grimacester.solarexpanse.colonyinfo", "Colony Info", "1.1.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.colonyinfo", "Colony Info", "1.1.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -38,7 +38,7 @@ namespace ColonyInfo
             SortResource = Config.Bind("Resources", "SortResource", "", "Resource the list is sorted by. Empty = by name of the place.");
             SortBy = Config.Bind("Resources", "SortBy", "Quantity", new ConfigDescription("What the chosen resource is sorted by.", new AcceptableValueList<string>("Quantity", "Net", "Lasts")));
             OnlyChosen = Config.Bind("Resources", "OnlyChosen", false, "List only the chosen resource, one line for each place.");
-            LaunchSort = Config.Bind("Launch", "Sort", "2+", "Sorted column and direction.");
+            LaunchSort = Config.Bind("Launch", "Sort", "Depart+", "Sorted column and direction.");
             ShowReturn = Config.Bind("Launch", "ShowReturn", true, "Show the trip back.");
             ShowFastest = Config.Bind("Launch", "ShowFastest", false, "Show the shortest flight the chosen craft can make.");
             ShowNext = Config.Bind("Launch", "ShowNextWindow", false, "Show the window after the first one.");

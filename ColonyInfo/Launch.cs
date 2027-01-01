@@ -12,6 +12,7 @@ using Data.ScriptableObject;
 using Game;
 using Game.Info;
 using Game.UI;
+using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 using Game.UI.Windows.Windows;
 using HarmonyLib;
 using Manager;
@@ -45,7 +46,7 @@ namespace ColonyInfo
             {
                 try
                 {
-                    if (t == null || t.LowOrbitContainer || t.MagneticCatapult || t.IsInterstellarShipOrAsteroidPullingShipFromFacility || t.InterstellarProbeSC) continue;
+                    if (t == null || t.LowOrbitContainer || t.MagneticCatapult || t.IsInterstellarShipOrAsteroidPullingShipFromFacility || t.InterstellarProbeSC || t.NotUsePorkchope) continue; // the last ones have no launch windows in the planner
                     var c = new Craft { Type = t, Id = t.ID, Name = Plain(t.Name), Sail = t.SolarSC, Dry = t.GetMass(p), Cargo = t.GetCargoCapacity(p) };
                     if (c.Sail) { c.SailRange = t.GetSolarRange(p); c.MaxDv = double.PositiveInfinity; }
                     else
@@ -73,10 +74,12 @@ namespace ColonyInfo
         public ObjectInfo To;
         public Trip[] Trips = new Trip[4];
         public volatile bool Done;
+        public Search Before; // the last result, shown until this one is done
         public DateTime NowDate;
         public double Now, SecPerUnit;
         OrbitPropagator a, b;
-        double mu, t1, t2, dvToKm, first, span, minFlight, maxFlight, budget, accel, thrustFactor;
+        double mu, t1, t2, dvToKm, first, span, minFlight, maxFlight, budget, accel, thrustFactor, later, soon;
+
 
         delegate ValueTuple<int, Vector3d, Vector3d> Solver(Vector3d r1, Vector3d r2, double mu, double dt, Vector3d v1);
         static readonly Solver solve = AccessTools.MethodDelegate<Solver>(AccessTools.Method(typeof(LambertPorkchop), "ComputeLambert2"));
@@ -122,6 +125,8 @@ namespace ColonyInfo
             s.budget = craft == null ? double.PositiveInfinity : craft.MaxDv;
             s.accel = craft == null ? 0 : craft.Accel;
             var eco = MonoBehaviourSingleton<GameManager>.Instance.Economic;
+            s.later = eco.DeltaVPickerButtonOptimalRoundResult;
+            if (!(s.later > 0) || s.later > 1) s.later = 1;
             s.thrustFactor = eco.DeltaVMultiplayerCheckingThrust;
 
             // the dates the planner's chart covers (LambertPorkchop.ConvertReltoAbsolute)
@@ -135,6 +140,9 @@ namespace ColonyInfo
             double scale = 0.5 * (s.t2 + period);
             if (scale * hi > 600) scale = 600 / hi;
             s.span = Math.Max(orbits, 0.1) * period;
+            // for a sail the planner shows no chart and flies on its opening pick, which adds a little for every day of waiting
+            var picker = plan == null || craft == null || !craft.Sail ? null : plan.GetComponentInChildren<DeltaVPicker>(true);
+            if (picker != null) s.soon = picker.dataGridToValueToSortPrecent;
             s.minFlight = scale * lo;
             s.maxFlight = scale * hi;
             // Far Transfer Window lets the planner fly longer to and from far bodies
@@ -152,7 +160,7 @@ namespace ColonyInfo
             try
             {
                 Trip best, fast;
-                Scan(a, b, first, first + span, out best, out fast);
+                Scan(a, b, first, first + span, later, out best, out fast);
                 Trips[(int)Kind.Optimal] = best;
                 if (fastest) Trips[(int)Kind.Fastest] = fast;
                 double synodic = Math.Abs(1 / (1 / t1 - 1 / t2));
@@ -160,13 +168,13 @@ namespace ColonyInfo
                 if (best.Ok && next)
                 {
                     Trip t;
-                    Scan(a, b, best.Dep + 0.5 * synodic, best.Dep + 1.5 * synodic, out t, out fast);
+                    Scan(a, b, best.Dep + 0.5 * synodic, best.Dep + 1.5 * synodic, 1, out t, out fast);
                     Trips[(int)Kind.Next] = t;
                 }
                 if (best.Ok && back)
                 {
                     Trip t;
-                    Scan(b, a, best.Arr, best.Arr + Math.Max(span, synodic), out t, out fast);
+                    Scan(b, a, best.Arr, best.Arr + Math.Max(span, synodic), later, out t, out fast);
                     Trips[(int)Kind.Return] = t;
                 }
             }
@@ -182,9 +190,11 @@ namespace ColonyInfo
 
         bool Strong(double dv, double flight) { return accel <= 0 || dv * 1000 * thrustFactor / accel <= flight * SecPerUnit; }
 
-        void Scan(OrbitPropagator from, OrbitPropagator to, double d0, double d1, out Trip best, out Trip fast)
+        void Scan(OrbitPropagator from, OrbitPropagator to, double d0, double d1, double later, out Trip best, out Trip fast)
         {
-            const int Nd = 100, Na = 160;
+            const int Nd = 100, Na = 160, near = 3; // 5 of the planner's 200 columns
+            int bestI = 0;
+            double bestSoon = double.MaxValue;
             best = new Trip { Dv = double.MaxValue };
             fast = new Trip();
             double quickest = double.MaxValue, a0 = d0 + minFlight, a1 = d1 + maxFlight, stepD = (d1 - d0) / Nd, stepA = (a1 - a0) / Na;
@@ -199,7 +209,9 @@ namespace ColonyInfo
                     double t = a0 + j * stepA, flight = t - d;
                     if (flight <= minFlight) continue;
                     double dv = Cost(ref leave, ref arrive[j], flight);
-                    if (dv < best.Dv) best = new Trip { Ok = true, Dep = d, Arr = t, Dv = dv };
+                    // like the planner's Optimal button (DeltaVPicker.PreInit): a clearly later date has to be clearly cheaper
+                    double wait = dv * (1 + soon * i / (Nd + 1));
+                    if (soon > 0 ? wait < bestSoon : dv < (i - bestI < near ? best.Dv : best.Dv * later)) { bestSoon = wait; best = new Trip { Ok = true, Dep = d, Arr = t, Dv = dv }; bestI = i; }
                     if (dv <= budget && flight < quickest && Strong(dv, flight)) { quickest = flight; fast = new Trip { Ok = true, Dep = d, Arr = t, Dv = dv }; }
                 }
             }
@@ -238,11 +250,13 @@ namespace ColonyInfo
         internal static volatile bool Fresh;
 
         // Runs when a game starts and on every load.
-        internal static void NewGame() { Clear(); }
+        internal static void NewGame() { Clear(); Recycling.Clear(); }
 
         internal static void Clear() { found.Clear(); key = ""; generation++; }
 
-        internal static Search Get(int id) { Search s; return found.TryGetValue(id, out s) && s.Done ? s : null; }
+        internal static Search Get(int id) { Search s; return !found.TryGetValue(id, out s) ? null : s.Done ? s : s.Before; }
+
+        static bool Past(Search s, double now) { foreach (var t in s.Trips) if (t.Ok && t.Dep < now) return true; return false; }
 
         // Starts the searches that are missing or out of date. Returns true while something is still being worked out.
         internal static bool Want(ObjectInfo from, List<ObjectInfo> to, Craft craft)
@@ -257,15 +271,19 @@ namespace ColonyInfo
                 Search s;
                 if (found.TryGetValue(oi.id, out s))
                 {
-                    var t = s.Trips[0];
-                    bool old = now < s.Now || t.Ok && t.Dep < now || (now - s.Now) * s.SecPerUnit > 365.25 * 86400;
+                    bool old = now < s.Now || Past(s, now) || (now - s.Now) * s.SecPerUnit > 365.25 * 86400;
                     if (!old) continue;
                 }
                 try { work.Add(Search.Prepare(from, oi, craft)); }
                 catch (Exception e) { Plugin.Warn("window search", e); work.Add(new Search { To = oi, Now = now, SecPerUnit = 1, Done = true }); }
             }
             if (work.Count == 0) return false;
-            foreach (var s in work) found[s.To.id] = s;
+            foreach (var s in work)
+            {
+                Search was;
+                if (found.TryGetValue(s.To.id, out was)) { s.Before = was.Done ? was : was.Before; was.Before = null; }
+                found[s.To.id] = s;
+            }
             work.RemoveAll(s => s.Done);
             Fresh = true;
             if (work.Count == 0) return false;
@@ -319,5 +337,37 @@ namespace ColonyInfo
                 if (kv.Key.StartsWith(Pre + start, StringComparison.Ordinal)) list.Add(new KeyValuePair<string, int>(kv.Key.Substring(Pre.Length), kv.Value));
             return list;
         }
+    }
+
+    // What people give back from the supplies they eat: Teddit's life_support.yaml (Habitability Rework returns water). Nothing without Teddit.
+    static class Recycling
+    {
+        static List<KeyValuePair<ResourceDefinition, double>> rates;
+
+        internal static List<KeyValuePair<ResourceDefinition, double>> Rates
+        {
+            get
+            {
+                if (rates != null) return rates;
+                rates = new List<KeyValuePair<ResourceDefinition, double>>();
+                try
+                {
+                    var t = AccessTools.TypeByName("Teddit.LifeSupportPatcher");
+                    if (t == null) return rates;
+                    var on = AccessTools.Property(t, "HasConfig");
+                    if (on == null || !(bool)on.GetValue(null, null)) return rates;
+                    foreach (var b in (IEnumerable)AccessTools.Field(t, "_byproducts").GetValue(null))
+                    {
+                        var x = Traverse.Create(b);
+                        var rd = x.Field("Resource").GetValue<ResourceDefinition>();
+                        if (rd != null && x.Field("Target").GetValue().ToString() == "Storage") rates.Add(new KeyValuePair<ResourceDefinition, double>(rd, x.Field("Rate").GetValue<double>()));
+                    }
+                }
+                catch (Exception e) { Plugin.Warn("recycling", e); }
+                return rates;
+            }
+        }
+
+        internal static void Clear() { rates = null; }
     }
 }

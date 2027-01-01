@@ -9,6 +9,7 @@ using Extensions;
 using Game;
 using Game.Info;
 using Game.ObjectInfoDataScripts;
+using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
 using Game.UI;
 using Game.UI.Windows.Elements.ObjectInfoElements;
 using Game.UI.Windows.Windows;
@@ -358,6 +359,8 @@ namespace ColonyInfo
         static string Span(double days)
         {
             if (double.IsInfinity(days)) return "-";
+            if (days <= 0) return "empty";
+            if (days < 1) return "<1 d";
             if (days < 90) return Math.Round(days).ToString(CultureInfo.InvariantCulture) + " d";
             if (days < 730) return Math.Round(days / 30.44).ToString(CultureInfo.InvariantCulture) + " mo";
             double y = days / 365.25;
@@ -415,8 +418,6 @@ namespace ColonyInfo
             ReadSort(sort, columns, out was, out down);
             return col + ((was == col ? !down : downFirst) ? "-" : "+");
         }
-
-        static void Clicked(BepInEx.Configuration.ConfigEntry<string> e, int col, int columns, bool downFirst) { e.Value = Next(e.Value, col, columns, downFirst); }
 
         static int Compare(double a, double b) { return a.CompareTo(b); }
         static int ByName(string a, string b) { return string.Compare(a, b, StringComparison.OrdinalIgnoreCase); }
@@ -476,15 +477,8 @@ namespace ColonyInfo
                     long people = d.GetPopulationHabitats().Item1;
                     if (people <= 0) continue;
                     // what the buildings make and use, minus what the people eat; shipments are not part of it
-                    double change = -d.GetSupplyDemandPerDay();
-                    foreach (var f in d.ListFacility)
-                    {
-                        if (f == null || f.facilityDescriptor == null || f.Enabled <= 0 || !f.ValidCanAddFacility) continue;
-                        var b = f.GetResourceBalance(false);
-                        if (b == null) continue;
-                        foreach (var r in b.Select(MyExtensions.ResourceStorageType.Storage)) if (r.Key == supply) change += r.Value;
-                    }
-                    double stock = d.CheckResources(supply), left = DaysLeft(stock, change);
+                    var s = Flows(d).Find(f => f.Rd == supply) ?? new Flow();
+                    double stock = s.Stock, change = s.Net, left = s.Left;
                     var l = Place(kv.Key, 5);
                     l.T[1] = people.ToString("#,0", CultureInfo.InvariantCulture);
                     l.T[2] = Mass(stock);
@@ -518,15 +512,91 @@ namespace ColonyInfo
             return rd != null && rd.ShowOnUI && rd.ID != "id_resource_energy" && rd.ID != "id_resource_human" && rd.ID != "id_resource_empty";
         }
 
-        static bool InUse(RowResourcesData r) { return r != null && Counts(r.ResourcesType) && (r.Value >= 0.005 || r.InTake >= 0.005 || r.OutTake >= 0.005); }
+        // One stock at one place, with what the place itself makes and uses in a day.
+        class Flow
+        {
+            public ResourceDefinition Rd; public double Stock, In, Out, Want; public bool Short;
+            public double Net { get { return In - Out; } }
+            public double Left { get { double d = DaysLeft(Stock, Net); return Short ? Math.Min(d, 0.5) : d; } } // a trickle that is used up the same day is no stock
+            public bool InUse { get { return Stock >= 0.005 || In >= 0.005 || Out >= 0.005 || Net < -1e-6; } }
+        }
+
+        // The game's own daily figures are not used: they count a landing or a loaded ship as if it happened every day.
+        static List<Flow> Flows(ObjectInfoData d)
+        {
+            var all = new Dictionary<ResourceDefinition, Flow>();
+            Func<ResourceDefinition, Flow> at = rd =>
+            {
+                Flow f;
+                if (!all.TryGetValue(rd, out f)) all[rd] = f = new Flow { Rd = rd };
+                return f;
+            };
+            if (d.ListRowResourcesData != null)
+                foreach (var r in d.ListRowResourcesData) if (r != null && r.ResourcesType != null) at(r.ResourcesType).Stock += r.Value;
+            List<ResourceDefinition> gas = null;
+            foreach (var f in d.ListFacility)
+            {
+                if (f == null || f.facilityDescriptor == null || f.Enabled <= 0 || !f.ValidCanAddFacility) continue;
+                var b = f.GetResourceBalance(false);
+                bool makes = false;
+                if (b != null)
+                    foreach (var r in b.Select(MyExtensions.ResourceStorageType.Storage))
+                        if (r.Key != null) { if (r.Value > 0) { makes = true; at(r.Key).In += r.Value; } else at(r.Key).Out -= r.Value; }
+                var ex = makes ? null : f as OrbitalGasExtractorFacility;
+                if (ex != null && ex.FinalEfficiencyBasedOnPowerDeliveryAndWorkforceAllocationAndResources > 0)
+                {
+                    // no figures of its own between loading a save and the first new day
+                    var planet = d.ObjectInfo.parentObjectInfo == null ? null : d.ObjectInfo.parentObjectInfo.GetObjectInfo().GetObjectInfoData(d.company);
+                    if (planet != null)
+                        foreach (var g in planet.GetResourcesDepositsSortedByExplorationLevelAndMiningFactorForOrbitalGas())
+                            if (g != null && g.ResourceType != null) (gas ?? (gas = new List<ResourceDefinition>())).Add(g.ResourceType);
+                }
+                // What it would use with enough in stock. Not the game's own efficiency: that drops to 0 together with the stock.
+                var plant = f.facilityDescriptor.energyProductionData;
+                if (plant != null && plant.input != null && (f is EnergyProductionFacility || f is EnergyProductionModule))
+                    foreach (var i in plant.input)
+                        if (i != null && i.resource != null) at(i.resource).Want += i.ratePerDay * f.Enabled * f.HabitabilityEfficiencyMultiplier;
+                var refiner = f.facilityDescriptor.refinerData;
+                if (refiner != null && refiner.Input != null && (f is RefineryFacility || f is RefineryModule)) // satellites and labs carry such data too, unused
+                    foreach (var i in refiner.Input)
+                        if (i != null && i.resource != null) at(i.resource).Want += i.ratePerDay * f.Enabled * f.HabitabilityEfficiencyMultiplier;
+            }
+            if (gas != null && d.ListRowResourcesData != null)
+                foreach (var r in d.ListRowResourcesData) if (r != null && gas.Contains(r.ResourcesType) && at(r.ResourcesType).In == 0) at(r.ResourcesType).In = r.InTake;
+            double eat = d.GetSupplyDemandPerDay();
+            if (eat > 0)
+            {
+                var s = at(SerializedMonoBehaviourSingleton<AllScriptableObjectManager>.Instance.AllResourceDefinitions.Supply);
+                double eaten = Math.Min(eat, Math.Max(0, s.Stock) + s.In);
+                s.Out += eat;
+                s.Want += eat;
+                if (s.Stock < 0.005) s.Stock = 0;
+                foreach (var kv in Recycling.Rates) at(kv.Key).In += eaten * kv.Value;
+            }
+            // Buildings that find nothing use nothing, which would look like a stock that lasts for ever. Run out = no more there than one day brings in.
+            foreach (var f in all.Values)
+                if (f.Want > 1e-6 && f.Stock < f.Want && f.Stock <= 1.01 * f.In + 0.01 * f.Want && f.In < 0.999 * f.Want) { f.Stock = f.Stock < 0.005 ? 0 : f.Stock; f.Out = Math.Max(f.Out, f.Want); f.Short = true; }
+            var list = new List<Flow>();
+            foreach (var f in all.Values) if (Counts(f.Rd) && f.InUse) list.Add(f);
+            return list;
+        }
+
+        // Every place with its stocks; a place that fails is left out.
+        static List<KeyValuePair<ObjectInfo, List<Flow>>> Stocks()
+        {
+            var list = new List<KeyValuePair<ObjectInfo, List<Flow>>>();
+            foreach (var kv in Places())
+                try { list.Add(new KeyValuePair<ObjectInfo, List<Flow>>(kv.Key, Flows(kv.Value))); }
+                catch (Exception e) { Plugin.Warn("place skipped", e); }
+            return list;
+        }
 
         void FillResources()
         {
             goods.Clear();
             // only what the player has, makes or uses somewhere: the game also knows resources that are not in play
-            foreach (var kv in Places())
-                if (kv.Value.ListRowResourcesData != null)
-                    foreach (var r in kv.Value.ListRowResourcesData) if (InUse(r) && !goods.Contains(r.ResourcesType)) goods.Add(r.ResourcesType);
+            foreach (var kv in Stocks())
+                foreach (var r in kv.Value) if (!goods.Contains(r.Rd)) goods.Add(r.Rd);
             goods.Sort((a, b) => ByName(Craft.Plain(a.Name), Craft.Plain(b.Name)));
             quiet = true;
             ddResource.ClearOptions();
@@ -549,7 +619,7 @@ namespace ColonyInfo
             Rebuild(true);
         }
 
-        class Stock { public ObjectInfo Oi; public string Name; public bool Has; public double K; public List<RowResourcesData> Rows = new List<RowResourcesData>(); }
+        class Stock { public ObjectInfo Oi; public string Name; public bool Has; public double K; public List<Flow> Rows = new List<Flow>(); }
 
         void Resources()
         {
@@ -557,21 +627,17 @@ namespace ColonyInfo
             if (!goods.Exists(g => g.ID == want)) want = ""; // chosen in another game
             int measure = Math.Max(0, Array.IndexOf(Measures, Plugin.SortBy.Value));
             var places = new List<Stock>();
-            foreach (var kv in Places())
+            foreach (var kv in Stocks())
             {
-                var rows = kv.Value.ListRowResourcesData;
-                if (rows == null) continue;
                 var s = new Stock { Oi = kv.Key, Name = kv.Key.ObjectName };
-                foreach (var r in rows)
+                foreach (var r in kv.Value)
                 {
-                    if (!InUse(r)) continue;
-                    bool chosen = r.ResourcesType.ID == want;
+                    bool chosen = r.Rd.ID == want;
                     if (chosen)
                     {
                         s.Has = true;
-                        double net = r.InTake - r.OutTake;
                         // most first, or for Net and Lasts the place in most trouble first
-                        s.K = measure == 0 ? -r.Value : measure == 1 ? net : DaysLeft(r.Value, net);
+                        s.K = measure == 0 ? -r.Stock : measure == 1 ? r.Net : r.Left;
                     }
                     if (want == "" || chosen || !Plugin.OnlyChosen.Value) s.Rows.Add(r);
                 }
@@ -588,27 +654,27 @@ namespace ColonyInfo
             {
                 s.Rows.Sort((a, b) =>
                 {
-                    bool x = a.ResourcesType.ID == want, y = b.ResourcesType.ID == want;
-                    return x != y ? (x ? -1 : 1) : Compare(b.Value, a.Value);
+                    bool x = a.Rd.ID == want, y = b.Rd.ID == want;
+                    return x != y ? (x ? -1 : 1) : Compare(b.Stock, a.Stock);
                 });
                 bool first = true;
                 foreach (var r in s.Rows)
                 {
-                    double net = r.InTake - r.OutTake, left = DaysLeft(r.Value, net);
+                    double left = r.Left;
                     var l = Place(s.Oi, 7);
                     if (!first) { l.C[0] = Grey; l.Icon = null; }
                     l.Group = first;
                     first = false;
-                    if (r.ResourcesType.ID == want) l.C[1] = Teal;
+                    if (r.Rd.ID == want) l.C[1] = Teal;
                     l.C[6] = SpanColor(left);
                     var row = r;
                     l.Fill = () =>
                     {
-                        l.T[1] = row.ResourcesType.IconString + " " + Craft.Plain(row.ResourcesType.Name);
-                        l.T[2] = Mass(row.Value);
-                        l.T[3] = Mass(row.InTake);
-                        l.T[4] = Mass(row.OutTake);
-                        l.T[5] = Net(net, "UI.MassFormat");
+                        l.T[1] = row.Rd.IconString + " " + Craft.Plain(row.Rd.Name);
+                        l.T[2] = Mass(row.Stock);
+                        l.T[3] = Mass(row.In);
+                        l.T[4] = Mass(row.Out);
+                        l.T[5] = Net(row.Net, "UI.MassFormat");
                         l.T[6] = Span(left);
                     };
                     lines.Add(l);
@@ -753,10 +819,11 @@ namespace ColonyInfo
             bool busy = Finder.Want(from, to, craft), dv = Plugin.ShowDv.Value;
             Finder.Fresh = false;
             var cols = dv ? LaunchCols : LaunchColsNoDv;
-            int col; bool down;
-            ReadSort(Plugin.LaunchSort.Value, cols.Length - 1, out col, out down);
-            // the columns after "In" move by one when delta-v is shown
-            string by = cols[col].Title;
+            // kept by name: the columns after "In" move by one when delta-v is shown
+            string by = Plugin.LaunchSort.Value.TrimEnd('+', '-');
+            bool down = Plugin.LaunchSort.Value.EndsWith("-", StringComparison.Ordinal);
+            int col = by == "" ? -1 : Array.FindIndex(cols, x => x.Title == by);
+            if (col < 0) { by = "Depart"; col = 2; down = false; }
             Func<ObjectInfo, double> key = o =>
             {
                 var s = Finder.Get(o.id);
@@ -800,8 +867,8 @@ namespace ColonyInfo
                         bool far = craft != null && (sail ? o.DistanceToSunInAU > craft.SailRange || from.DistanceToSunInAU > craft.SailRange : trip.Dv > craft.MaxDv || trip.Weak);
                         int c = 2;
                         l.T[c++] = Date(leave);
-                        l.T[c++] = Span(Math.Max(0, (leave - now).TotalDays));
-                        if (dv) l.T[c++] = trip.Dv.ToString("0.0", CultureInfo.InvariantCulture);
+                        l.T[c++] = Span(Math.Max(0.5, (leave - now).TotalDays));
+                        if (dv) l.T[c++] = trip.Dv.ToString(trip.Dv < 100 ? "0.0" : "0", CultureInfo.InvariantCulture);
                         l.T[c++] = Date(s.Date(trip.Arr));
                         l.T[c] = craft == null || sail ? "-" : Mass(craft.FuelFor(trip.Dv, 0)) + " / " + Mass(craft.FuelFor(trip.Dv, craft.Cargo));
                         if (far) for (int i = 2; i <= c; i++) l.C[i] = Red;
@@ -818,7 +885,7 @@ namespace ColonyInfo
                     first = false;
                 }
             }
-            table.Set(cols, lines, col, down, c => { if (c == 1 || c >= cols.Length - 1) return; Clicked(Plugin.LaunchSort, c, cols.Length - 1, false); Rebuild(true); });
+            table.Set(cols, lines, col, down, c => { if (c == 1 || c >= cols.Length - 1) return; Plugin.LaunchSort.Value = cols[c].Title + (c == col && !down ? "-" : "+"); Rebuild(true); });
             Empty(lines.Count, "Add destinations with the Add list or the search box.");
         }
 
