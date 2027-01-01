@@ -1,4 +1,9 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
+// 2.4.6: a route in the background is planned with the fuel the ship can load, so its flights are the Balanced ones the planner shows.
+// 2.4.5: a new route set to Balanced is remembered (the game fills in the two ends only inside the click, so they were empty here).
+// The choice is kept per route and per game: before, all routes between the same two bodies shared it, in every save.
+// Later legs are capped at the delta-v of the game's own pick, not of the cheapest window, and never arrive later than it.
+// The move of Optimal routes to Balanced that 2.0.0 did for 1.x players is gone: it also caught new players' first routes.
 // 2.4.3: the Optimal / Balanced / Current lines are there as soon as step 5 opens. The game opens step 5 with its
 // "leave soon" flag on, and those plans were skipped, so the lines stayed empty (and the plan stayed on the game's
 // own pick) until you clicked BALANCED. The first plan now gets the Balanced pick too, in regular missions as well.
@@ -29,12 +34,11 @@
 //              MaxFuelMultiplier x the optimal pick's fuel (default 4x).
 // - Mission planner (porkchop plot): a BALANCED button beside the Optimal / Fastest buttons.
 // - Cyclic-route planner: a BALANCED toggle beside FASTEST / OPTIMAL. A route saved with Balanced is
-//   remembered (by its two ends) and every later leg the game plans for it uses the Balanced pick.
+//   remembered and every later leg the game plans for it uses the Balanced pick.
 //   The list lives in BepInEx\config\com.grimacester.solarexpanse.balancedtransfer.routes.txt.
 // - Optimal and Fastest behave exactly as in the base game.
 // - A readout under the plot (or under OK on the cyclic page) shows Optimal / Balanced / Current.
-// 2.0.0 replaces 1.x, which swapped Optimal for Balanced. Existing routes that used Optimal are
-// moved to Balanced once (Routes.MigrateOptimalRoutes), matching what 1.x was doing for them.
+// 2.0.0 replaces 1.x, which swapped Optimal for Balanced.
 // Config: BepInEx\config\com.grimacester.solarexpanse.balancedtransfer.cfg. Delete the folder to undo.
 using System;
 using System.Collections.Generic;
@@ -49,6 +53,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
+using Data;
 using Game;
 using Game.Info;
 using Manager;
@@ -58,20 +63,19 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace BalancedTransfer
 {
-    [BepInPlugin("com.grimacester.solarexpanse.balancedtransfer", "Balanced Transfer", "2.4.4")]
+    [BepInPlugin("com.grimacester.solarexpanse.balancedtransfer", "Balanced Transfer", "2.4.6")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.balancedtransfer";
         internal static ManualLogSource Log;
         static bool started, busy;
         internal static bool uiBalanced, invoking;
-        static ConfigEntry<bool> cfgReadout, cfgDefault, cfgMigrate, cfgAuto;
+        static ConfigEntry<bool> cfgReadout, cfgDefault, cfgAuto;
         const double MinExhaust = 10;   // km/s; sails report 1 and mass drivers 3
         static ConfigEntry<double> cfgMult;
         static int logged, logAuto;
         static string routesFile;
         static readonly HashSet<string> routes = new HashSet<string>();
-        float nextCheck;
 
         static readonly AccessTools.FieldRef<DeltaVPicker, DataGrid> fGrid = AccessTools.FieldRefAccess<DeltaVPicker, DataGrid>("dataGrid");
         static readonly AccessTools.FieldRef<DeltaVPicker, PMTabSchedule> fTab = AccessTools.FieldRefAccess<DeltaVPicker, PMTabSchedule>("_tabSchedule");
@@ -92,7 +96,6 @@ namespace BalancedTransfer
             cfgDefault = Config.Bind("Transfer", "BalancedIsDefault", true, "New plans start on Balanced (false: they start on the game's Optimal)");
             cfgAuto = Config.Bind("Routes", "BalancedOnEveryLeg", true, "Balanced routes also use Balanced when the game re-plans each later leg (otherwise only the first, hand-planned leg)");
             cfgReadout = Config.Bind("Display", "ShowReadout", true, "Show Optimal / Balanced / Current numbers under the transfer plot");
-            cfgMigrate = Config.Bind("Routes", "MigrateOptimalRoutes", true, "Once: mark existing cyclic routes that use Optimal as Balanced (what version 1.x did for them), then switch off");
             fObjId = AccessTools.Field(typeof(ObjectInfo), "id");
             routesFile = Path.Combine(Paths.ConfigPath, "com.grimacester.solarexpanse.balancedtransfer.routes.txt");
             LoadRoutes();
@@ -106,7 +109,9 @@ namespace BalancedTransfer
             n += Hook(h, AccessTools.Method(typeof(PlanCyclicalMissionWindow), "SetMode"), "SetModePost", false);
             n += Hook(h, AccessTools.Method(typeof(PlanCyclicalMissionWindow), "OnClickSchedule"), "SchedulePre", true);
             n += Hook(h, AccessTools.Method(typeof(SpaceCraftCyclicalMissionController), "TryPlanCycleMission"), "ReplanPre", true);
-            Log.LogInfo("Balanced Transfer 2.4.4 active: " + n + "/7 hooks, fuel cap " + cfgMult.Value + "x, " + routes.Count + " Balanced routes");
+            n += Hook(h, AccessTools.Method(typeof(CycleMissionManager), "AddCycleMission", new[] { typeof(SpacecraftConstructData), typeof(CycleMissionsData), typeof(List<ISpacecraftInfo>) }), "AddBuildingPost", false);
+            n += Hook(h, AccessTools.Method(typeof(CycleMissionManager), "AddCycleMission", new[] { typeof(CustomUpdate.Spacecraft), typeof(CycleMissionsData), typeof(List<ISpacecraftInfo>) }), "AddShipPost", false);
+            Log.LogInfo("Balanced Transfer 2.4.6 active: " + n + "/9 hooks, fuel cap " + cfgMult.Value + "x, " + (routes.Count + own.Count(x => x.Value)) + " Balanced routes");
         }
 
         int Hook(Harmony h, MethodBase target, string name, bool prefix)
@@ -125,9 +130,65 @@ namespace BalancedTransfer
             if (x == int.MinValue || y == int.MinValue) return null;
             return Math.Min(x, y) + "|" + Math.Max(x, y);
         }
+        // One record per route: game id | ship id | its two ends, 1 = Balanced, 0 = not. The ship id is what the game itself knows a
+        // route by; "c" + id is a ship still under construction. Lines with only two ends are from before 2.4.5: they count for
+        // routes without a record of their own.
+        static readonly Dictionary<string, bool> own = new Dictionary<string, bool>();
+        static string Own(ISpacecraftInfo ship, string ends)
+        {
+            if (ends == null) return null;
+            string id = ship is CustomUpdate.Spacecraft sc ? sc.ID.ToString() : ship is SpacecraftConstructData b ? "c" + b.ID : null;
+            return id == null ? null : GameId() + "|" + id + "|" + ends;
+        }
+        static string GameId()
+        {
+            try { var c = MonoBehaviourSingleton<GameManager>.Instance.StartGameConfig; return c == null || c.gameplayID == null ? "" : c.gameplayID.Replace("|", "").Trim(); }
+            catch { return ""; }
+        }
+        static bool Remembered(ISpacecraftInfo ship, string ends)
+        {
+            if (ends == null) return false;
+            var k = Own(ship, ends);
+            return k != null && own.TryGetValue(k, out bool b) ? b : routes.Contains(ends);
+        }
+        static void Remember(string key, bool balanced)
+        {
+            if (key == null || own.TryGetValue(key, out bool b) && b == balanced) return;
+            own[key] = balanced;
+            SaveRoutes();
+        }
+
+        // A route for a ship still under construction gets its real ship when that is built.
+        static readonly Dictionary<CycleMissionsData, string> waiting = new Dictionary<CycleMissionsData, string>();
+        static void AddBuildingPost(SpacecraftConstructData __0, CycleMissionsData __1)
+        {
+            try { var k = __1 == null ? null : Own(__0, Key(__1.A, __1.B)); if (k != null && own.ContainsKey(k)) waiting[__1] = k; }
+            catch (Exception e) { Log.LogWarning("Route of a ship under construction: " + e.Message); }
+        }
+        static void AddShipPost(CustomUpdate.Spacecraft __0, CycleMissionsData __1)
+        {
+            try
+            {
+                if (__1 == null || !waiting.TryGetValue(__1, out string k)) return;
+                waiting.Remove(__1);
+                if (own.TryGetValue(k, out bool b)) { /* the old line stays, for a save from before the ship was finished */ Remember(Own(__0, Key(__1.A, __1.B)), b); }
+            }
+            catch (Exception e) { Log.LogWarning("Route of a finished ship: " + e.Message); }
+        }
+
         static void LoadRoutes()
         {
-            try { if (File.Exists(routesFile)) foreach (var l in File.ReadAllLines(routesFile)) { var s = l.Trim(); if (s.Length > 0 && !s.StartsWith("#")) routes.Add(s); } }
+            try
+            {
+                if (!File.Exists(routesFile)) return;
+                foreach (var l in File.ReadAllLines(routesFile))
+                {
+                    var s = l.Trim();
+                    if (s.Length == 0 || s.StartsWith("#")) continue;
+                    int eq = s.LastIndexOf('=');
+                    if (eq > 0) own[s.Substring(0, eq)] = s.Substring(eq + 1) == "1"; else routes.Add(s);
+                }
+            }
             catch (Exception e) { Log.LogWarning("Could not read route list: " + e.Message); }
         }
         static void SaveRoutes()
@@ -135,42 +196,14 @@ namespace BalancedTransfer
             try
             {
                 var tmp = routesFile + ".new";
-                var lines = new List<string> { "# Cyclic routes (object id pairs) that use the Balanced transfer. Written by Balanced Transfer." };
+                var lines = new List<string> { "# Cyclic routes that use the Balanced transfer. Written by Balanced Transfer. game|ship|body|body=1 Balanced, =0 not. body|body: routes from before 2.4.5." };
                 lines.AddRange(routes.OrderBy(s => s));
+                lines.AddRange(own.OrderBy(x => x.Key).Select(x => x.Key + "=" + (x.Value ? "1" : "0")));
                 File.WriteAllLines(tmp, lines.ToArray());
                 if (File.Exists(routesFile)) File.Delete(routesFile);
                 File.Move(tmp, routesFile);
             }
             catch (Exception e) { Log.LogWarning("Could not write route list: " + e.Message); }
-        }
-
-        // One-time migration once a save with routes is loaded.
-        void Update()
-        {
-            if (cfgMigrate == null || !cfgMigrate.Value || Time.unscaledTime < nextCheck) return;
-            nextCheck = Time.unscaledTime + 3f;
-            try
-            {
-                var mgr = MonoBehaviourSingleton<CycleMissionManager>.Instance;
-                if (mgr == null) return;
-                var all = mgr.GetAllCycleMission();
-                if (all == null || all.Count == 0) return;
-                int added = 0, mine = 0;
-                foreach (var cd in all)
-                {
-                    if (cd == null || cd.Company == null || !cd.Company.IsPlayer) continue;
-                    mine++;
-                    if (cd.TransferType != ETransferType.Optimal) continue;
-                    var k = Key(cd.A, cd.B);
-                    if (k != null && routes.Add(k)) added++;
-                }
-                if (mine == 0) return;
-                SaveRoutes();
-                cfgMigrate.Value = false;
-                Config.Save();
-                Log.LogInfo("Moved " + added + " Optimal routes (of " + mine + ") to Balanced; MigrateOptimalRoutes switched off");
-            }
-            catch (Exception e) { Log.LogWarning("Route migration failed: " + e.Message); cfgMigrate.Value = false; }
         }
 
         // ---------- choice tracking ----------
@@ -236,7 +269,7 @@ namespace BalancedTransfer
                 if ((int)__instance.CurrentMode == 1 && __1 != null)
                 {
                     var k = Key(__1.A, __1.B);
-                    uiBalanced = k != null && routes.Contains(k) && __1.TransferType == ETransferType.Optimal;
+                    uiBalanced = Remembered(MonoBehaviourSingleton<CycleMissionManager>.Instance.GetSC(__1), k) && __1.TransferType == ETransferType.Optimal;
                 }
                 else uiBalanced = cfgDefault.Value;
             }
@@ -249,12 +282,15 @@ namespace BalancedTransfer
             {
                 var dd = __instance.CycleMissionsDataData;
                 if (dd == null) return;
-                var k = Key(dd.A, dd.B);
-                if (k == null) return;
+                var par = __instance.PMMissionParameter;
+                var k = Key(dd.A, dd.B) ?? (par != null ? Key(par.Start, par.Target) : null);   // a new route has no ends yet
+                if (k == null) { Log.LogWarning("Route choice not saved: its two ends are unknown"); return; }
                 bool bal = uiBalanced && dd.TransferType == ETransferType.Optimal;
-                bool changed = bal ? routes.Add(k) : routes.Remove(k);
-                if (changed) SaveRoutes();
-                Log.LogInfo("Route " + k + " saved as " + (bal ? "Balanced" : dd.TransferType.ToString()));
+                if (par == null || par.Hypothetical) return;
+                var key = Own(par.SC, k);
+                if (key == null) { Log.LogWarning("Route choice not saved: no ship"); return; }
+                Remember(key, bal);
+                Log.LogInfo("Route " + key + " saved as " + (bal ? "Balanced" : dd.TransferType.ToString()));
             }
             catch (Exception e) { Log.LogWarning("Route choice not saved: " + e.Message); }
         }
@@ -267,7 +303,7 @@ namespace BalancedTransfer
                 var cd = __2.CycleMissionsData;
                 if (cd == null) return;
                 var k = Key(cd.A, cd.B);
-                Log.LogInfo("[auto] leg replan for route " + k + " (" + cd.customNameFromPlanMission + "): " + (k != null && routes.Contains(k) ? "Balanced" : cd.TransferType.ToString()));
+                Log.LogInfo("[auto] leg replan for route " + k + " (" + cd.customNameFromPlanMission + "): " + (Remembered(__2, k) ? "Balanced" : cd.TransferType.ToString()));
                 logAuto++;
             }
             catch { }
@@ -313,7 +349,8 @@ namespace BalancedTransfer
                 if (opening) { __instance.SetPosition(mi, mj); placed = true; }
                 var DV = Kms(__4, tab, grid);
                 if (DV == null) return;
-                double gamePickDv = DV((int)Math.Round(mi), (int)Math.Round(mj));
+                // In the background the game sits on its "leave soon" cell.
+                double gamePickDv = fast ? DV((int)Math.Round(__3 ? fI3(__instance) : fI2(__instance)), (int)Math.Round(__3 ? fJ3(__instance) : fJ2(__instance))) : DV((int)Math.Round(mi), (int)Math.Round(mj));
                 double dv0 = gamePickDv;
                 var opt = Read(__4, tab); opt.dv = gamePickDv; opt.ratio = 1;
                 // Sails (exhaust 1) and mass drivers (3) burn no propellant worth balancing: leave them to the game.
@@ -347,6 +384,7 @@ namespace BalancedTransfer
                 // In the background nothing refreshes it at all, so it can be another ship's.
                 if (opening || forCode) eff = LoadedDeltaV(__4, ve, opening);
                 double dvCap = eff > dv0 ? eff * 0.98 : double.MaxValue;
+                if (forCode && dvCap < gamePickDv) dvCap = gamePickDv;
                 // In the background the ship's delta-v must be known, or the game's own pick is kept:
                 // a leg the ship cannot fly would stall the route.
                 // 2.2.1: background plans report only the propellant on board at planning time (5 km/s seen in
@@ -358,10 +396,32 @@ namespace BalancedTransfer
                     dvCap = gamePickDv;
                     if (logAuto++ < 40) Log.LogInfo("[auto] ship delta-v on board " + eff + " km/s; Balanced capped at the game's pick " + gamePickDv.ToString("0.0") + " km/s");
                 }
-                var order = cells.Where(c => { double v = DV(c / ny, c % ny); return v <= dvCap && fuel(v) <= k * f0; })
+                // In the background never later than the game's own pick.
+                int last = fast ? (int)Math.Round(__3 ? fJ3(__instance) : fJ2(__instance)) : int.MaxValue;
+                var order = cells.Where(c => { if (c % ny > last) return false; double v = DV(c / ny, c % ny); return v <= dvCap && fuel(v) <= k * f0; })
                                  .OrderBy(c => c % ny).ThenBy(c => c / ny).ThenBy(c => DV(c / ny, c % ny)).Take(12).ToList();
                 int oi = -1, oj = -1;
                 Pick bal = null;
+                // 2.4.6: the later passes of one background plan load only what the game's own pick needs, so the cap above is
+                // always that pick, and a route flew slower than the planner had shown. The fuel follows the chosen cell
+                // there: look at what can be loaded, and take a faster cell only when the game's own check passes it.
+                double top = forCode && use && __4.ReduceFuelToMinimum ? LoadableDeltaV(__4, ve) * 0.98 : 0;
+                int tried = -1;
+                for (int s = 0; s < Steps.Length && bal == null && top > dvCap; s++)
+                {
+                    double cap = dvCap + (top - dvCap) * Steps[s];
+                    int c = cells.Where(x => { double v = DV(x / ny, x % ny); return x % ny <= last && v <= cap && fuel(v) <= k * f0; })
+                                 .OrderBy(x => x % ny).ThenBy(x => x / ny).DefaultIfEmpty(-1).First();
+                    if (c < 0) break;
+                    if (c == tried) continue;
+                    tried = c;
+                    __instance.SetPosition(c / ny, c % ny);
+                    var p = Read(__4, tab);
+                    if (!p.ok || !__4.CheckScheduleFly(true) || !FitsBrought(__4)) continue;
+                    p.dv = DV(c / ny, c % ny); p.ratio = fuel(p.dv) / f0;
+                    bal = p; oi = c / ny; oj = c % ny;
+                }
+                if (bal == null)
                 foreach (var c in order)
                 {
                     __instance.SetPosition(c / ny, c % ny);
@@ -374,7 +434,7 @@ namespace BalancedTransfer
 
                 lastPicks[__instance] = new[] { opt, bal };
                 if (use && oi >= 0) __instance.SetPosition(oi, oj);
-                else if (opening) GamePick(__instance, __3);
+                else if (opening || fast) GamePick(__instance, __3);
                 else __instance.SetPosition(mi, mj);   // the game's own optimal cell
                 placed = false;
                 if (forCode ? logAuto++ < 40 : logged++ < 30)
@@ -404,6 +464,40 @@ namespace BalancedTransfer
                 double dry = (double)par.SC.GetMass() + par.CargoAll.CargoCurrent, fuel = par.CargoAll.cargoFuel.cargoMassPotencjal;
                 if (!(fuel > 0) && orFull) fuel = par.SC.GetTypeSpaceCraft().GetFuelCapacity(par.FlyCompany);
                 return dry > 0 && fuel > 0 ? (int)(ve * Math.Log((dry + fuel) / dry)) : 0;
+            }
+            catch { return 0; }
+        }
+
+        static readonly double[] Steps = { 1, 0.8, 0.62, 0.45, 0.3, 0.17, 0.08 };
+
+        // On the way home the game's check passes whatever the ship burns, so compare with the fuel it brought: the same sum the game
+        // used to set that amount (a ship that lifts off by itself needs more than the flight itself).
+        static bool FitsBrought(PMMissionParameter par)
+        {
+            if (!par.UseVirtualStorageForFuel) return true;
+            var sp = par.SC as CustomUpdate.Spacecraft;
+            var cd = sp != null ? sp.CycleMissionsData : null;
+            if (cd == null || !cd.BtoAFuelUse.HasValue) return false;
+            double need = par.AllFuelNeed;
+            if (par.LV == null && !par.NeedLvHermesCaseCargo() && par.FuelNeedToStartLV == par.FuelNeedToStart) need += par.AllFuelNeedLV;
+            return need <= Math.Min(par.SC.GetTypeSpaceCraft().GetFuelCapacity(par.FlyCompany) * (double)par.SCCount, cd.BtoAFuelUse.Value);
+        }
+
+        // The most a background plan can load: the tank and the fuel at the start. A ship coming home on fuel it brought
+        // along has just that; until the game has set that amount (its first trip), the plan is left alone.
+        static double LoadableDeltaV(PMMissionParameter par, double ve)
+        {
+            try
+            {
+                double fuel = par.MaxValueSliderFuel(), dry = par.GetMassToCalculateFuel();
+                if (par.UseVirtualStorageForFuel)
+                {
+                    var sp = par.SC as CustomUpdate.Spacecraft;
+                    var cd = sp != null ? sp.CycleMissionsData : null;
+                    if (cd == null || !cd.BtoAFuelUse.HasValue) return 0;
+                    fuel = Math.Min(par.SC.GetTypeSpaceCraft().GetFuelCapacity(par.FlyCompany) * (double)par.SCCount, cd.BtoAFuelUse.Value);
+                }
+                return dry > 0 && fuel > 0 ? ve * Math.Log((dry + fuel) / dry) : 0;
             }
             catch { return 0; }
         }
@@ -454,14 +548,13 @@ namespace BalancedTransfer
             try
             {
                 var dd = par.CycleMissionsDataData;
-                // 2.4.1: the list is keyed by body pair, so a Fastest route between the same two bodies as a
-                // Balanced one must not inherit Balanced. Only routes set to Optimal can be Balanced.
+                // Only routes set to Optimal can be Balanced.
                 if (dd != null && dd.TransferType != ETransferType.Optimal) return false;
                 string k = dd != null ? Key(dd.A, dd.B) : null;
                 // Background re-plans carry no route data; the ship knows its route.
                 if (k == null) { try { var sp = par.SC as CustomUpdate.Spacecraft; var cd = sp != null ? sp.CycleMissionsData : null; if (cd != null) { if (cd.TransferType != ETransferType.Optimal) return false; k = Key(cd.A, cd.B); } } catch { } }
                 if (k == null) k = Key(par.Start, par.Target);
-                return k != null && routes.Contains(k);
+                return Remembered(par.SC, k);
             }
             catch { return false; }
         }
