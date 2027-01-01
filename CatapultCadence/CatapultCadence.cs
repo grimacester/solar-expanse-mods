@@ -7,6 +7,9 @@
 // shot as usual. Each pod is a real ship, drawn on the map and delivered by the game when it lands.
 // Released pods' paths are hidden from every map layer by default (setting PodLayer: Hidden, Missions or
 // Cyclic). Only the player's catapults; at most MaxPodsPerCatapult pods in flight per site.
+// 2.7.0: several routes can share one catapult and take turns (Turns below); a route that lacks goods does not hold up the others.
+// The catapult is offered for another route from the start, not only after the first pod is released. Extra pods are found again on
+// load even when Enabled is off. Routes that use several catapults at once move on with all their pods.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -29,7 +32,7 @@ namespace CatapultCadence
 {
     public enum PodLayerChoice { Missions, Hidden, Cyclic }
 
-    [BepInPlugin("com.grimacester.solarexpanse.catapultcadence", "Catapult Cadence", "2.6.3")]
+    [BepInPlugin("com.grimacester.solarexpanse.catapultcadence", "Catapult Cadence", "2.7.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -123,13 +126,137 @@ namespace CatapultCadence
                 if (sc == null || d == null || !IsPlayerCatapult(sc)) continue;
                 Unstick(sc, d, now);
                 if (sc.CurrentPhase != Spacecraft.EPhase.Fly) continue;
+                Shot(sc, d, now);
                 double waited; Waits.TryGetValue(sc, out waited);
                 if ((now - fLaunch(sc)).TotalDays < Math.Max(1, Plugin.CooldownDays.Value - waited)) continue;
                 var traj = fTraj(sc);
                 if (traj == null || (traj.EndDate - now).TotalDays < 2) continue;   // about to land anyway
                 Handoff(mgr, routes, sc, d);
-                Waits.Remove(sc);
             }
+            // a pod that landed starts afresh (kept until then: a released pod still says when its catapult is free again)
+            foreach (var sc in Waits.Keys.ToList())
+            {
+                CycleMissionsData d;
+                if (sc == null || sc.CurrentPhase == Spacecraft.EPhase.None && !Planned(sc, sc != null && routes.TryGetValue(sc, out d) ? d : null)) Waits.Remove(sc);
+            }
+        }
+
+        static bool Planned(Spacecraft sc, CycleMissionsData d)
+        {
+            var ctl = sc.CraftCyclicalMissionController;
+            return d != null && (d.wasSetPMParameterForCodeJobSystem || ctl != null && ctl.CycleMissionPlanFlyWas);
+        }
+
+        // ---------- turns: several routes on one launcher ----------
+        static readonly AccessTools.FieldRef<SpaceCraftCyclicalMissionController, DateTime?> fLastTry =
+            AccessTools.FieldRefAccess<SpaceCraftCyclicalMissionController, DateTime?>("lastTryCycleMission");
+        static readonly Dictionary<CycleMissionsData, DateTime> lastShot = new Dictionary<CycleMissionsData, DateTime>();
+        static readonly Dictionary<CycleMissionsData, DateTime> aheadSince = new Dictionary<CycleMissionsData, DateTime>();
+        const double RetryDays = 30;   // the game tries a route without goods again after this many days
+        const double PatienceDays = 3; // a route whose turn it is but that never tries (held back by something else) is passed over
+
+        static Facility LauncherOf(Dictionary<ObjectInfoData.FacilityIntTuple, Spacecraft> fakes, Spacecraft sc)
+        {
+            foreach (var kv in fakes) if (ReferenceEquals(kv.Value, sc)) return kv.Key.facility;
+            return null;
+        }
+
+        // the pods of a route: its own and, when it uses several catapults at once, the ones that fly along
+        static IEnumerable<Spacecraft> PodsOf(Spacecraft lead, CycleMissionsData d)
+        {
+            yield return lead;
+            var ls = fListSC(d);
+            if (ls != null) foreach (var i in ls) { var s = i as Spacecraft; if (s != null && !ReferenceEquals(s, lead)) yield return s; }
+        }
+
+        internal static bool OnRoute(Dictionary<Spacecraft, CycleMissionsData> routes, Spacecraft sc)
+        {
+            if (routes == null || sc == null) return false;
+            if (routes.ContainsKey(sc)) return true;
+            foreach (var kv in routes)
+            {
+                if (!IsPlayerCatapult(kv.Key) || kv.Value == null) continue;
+                var ls = fListSC(kv.Value);
+                if (ls != null) foreach (var i in ls) if (ReferenceEquals(i, sc)) return true;
+            }
+            return false;
+        }
+
+        // Notes the shot of a pod. The pod keeps its launch time after landing, so a flight too short to be seen counts too.
+        static void Shot(Spacecraft sc, CycleMissionsData d, DateTime now)
+        {
+            DateTime t = fLaunch(sc), had;
+            if (t <= now && (!lastShot.TryGetValue(d, out had) || had > now || t > had)) lastShot[d] = t;
+        }
+
+        // when this idle route shot last; after a load from the game's list of flights
+        static DateTime LastShot(Spacecraft sc, CycleMissionsData d, DateTime now)
+        {
+            DateTime t;
+            if (!lastShot.TryGetValue(d, out t) || t > now)
+            {
+                t = DateTime.MinValue;
+                var routes = Routes(); CycleMissionsData of;   // a flight by another route's pod is not this route's, also between the same two places
+                foreach (var m in MonoBehaviourSingleton<Manager.MissionInfoManager>.Instance.ListMissionInfo)
+                    if (m != null && !m.cancel && m.missionCreator == MissionInfo.EMissionCreator.Cyclical && m.start == d.A && m.target == d.B
+                        && m.company == sc.GetCompany() && m.DateLaunch <= now && m.DateLaunch > t
+                        && !(m.spacecraftInfo2 is Spacecraft p && routes != null && routes.TryGetValue(p, out of) && !ReferenceEquals(of, d))) t = m.DateLaunch;
+                lastShot[d] = t;
+            }
+            Shot(sc, d, now);
+            return lastShot[d];
+        }
+
+        // May this route plan its next shot now? Routes that share a launcher take turns: the one that shot longest ago goes first,
+        // unless it lacks goods (the game then lets it wait a month) or is paused. A launcher is free again when its last pod has
+        // landed or CooldownDays after its shot, as for a route on its own.
+        internal static bool MayPlan(Spacecraft sc, DateTime now)
+        {
+            var routes = Routes(); CycleMissionsData mine;
+            if (routes == null || !routes.TryGetValue(sc, out mine) || mine == null || mine.A == null) return true;
+            if (mine.Pause || sc.CurrentPhase != Spacecraft.EPhase.None || Planned(sc, mine)) return true;   // nothing to plan; the game sees to it
+            var data = mine.A.GetObjectInfoData(sc.GetCompany());
+            var fakes = data != null ? fFakes(data) : null;
+            var f = fakes != null ? LauncherOf(fakes, sc) : null;
+            if (f == null) return true;
+            long units = Math.Max(1, Math.Min(f.Quantity, f.Enabled));
+
+            var pods = new HashSet<Spacecraft>();
+            foreach (var kv in fakes) if (ReferenceEquals(kv.Key.facility, f) && kv.Value != null) pods.Add(kv.Value);
+            long wanted = 0, need = 1, busy = 0;
+            var sharing = new List<KeyValuePair<Spacecraft, CycleMissionsData>>();
+            foreach (var kv in routes)
+            {
+                if (kv.Value == null || kv.Key == null || !pods.Contains(kv.Key)) continue;
+                int n = PodsOf(kv.Key, kv.Value).Count(pods.Contains);
+                wanted += n;
+                if (ReferenceEquals(kv.Key, sc)) need = Math.Min(n, units); else sharing.Add(kv);
+                if (kv.Key.CurrentPhase != Spacecraft.EPhase.Fly && (kv.Key.CurrentPhase != Spacecraft.EPhase.None || Planned(kv.Key, kv.Value))) busy += n;
+            }
+            if (sharing.Count == 0 || wanted <= units) return true;   // a catapult for each
+            foreach (var p in pods)
+            {
+                if (p.CurrentPhase != Spacecraft.EPhase.Fly) continue;
+                double waited; Waits.TryGetValue(p, out waited);
+                if ((now - fLaunch(p)).TotalDays < Math.Max(1, Plugin.CooldownDays.Value - waited)) busy++;
+            }
+            if (units - busy < need) return false;
+
+            var mineLast = LastShot(sc, mine, now);
+            foreach (var kv in sharing)
+            {
+                var o = kv.Key; var d = kv.Value; var ctl = o.CraftCyclicalMissionController;
+                var last = ctl != null ? fLastTry(ctl) : null;
+                bool canTry = ctl != null && !d.Pause && o.CurrentPhase == Spacecraft.EPhase.None && !Planned(o, d)
+                    && (!last.HasValue || (now - last.Value).TotalDays >= RetryDays);
+                var t = canTry ? LastShot(o, d, now) : DateTime.MinValue;
+                if (!canTry || t > mineLast || t == mineLast && o.ID > sc.ID) { aheadSince.Remove(d); continue; }
+                DateTime since;
+                if (!aheadSince.TryGetValue(d, out since) || since > now) { aheadSince[d] = now; return false; }
+                if ((now - since).TotalDays < PatienceDays) return false;
+            }
+            aheadSince.Remove(mine);
+            return true;
         }
 
         // 2.6.0: a route whose launch was cancelled keeps "planned a flight" set on its pod with no flight behind
@@ -238,7 +365,7 @@ namespace CatapultCadence
         }
 
         // an idle pool pod of this launcher, or a new one; null if MaxPodsPerCatapult are already in flight
-        internal static Spacecraft FreePod(ObjectInfoData data, Facility f, SpacecraftType type, Dictionary<Spacecraft, CycleMissionsData> routes, ObjectInfo site)
+        internal static Spacecraft FreePod(ObjectInfoData data, Facility f, SpacecraftType type, Dictionary<Spacecraft, CycleMissionsData> routes, ObjectInfo site, ICollection<Spacecraft> taken = null)
         {
             var fakes = data != null ? fFakes(data) : null;
             if (fakes == null || f == null || type == null) return null;
@@ -247,7 +374,7 @@ namespace CatapultCadence
             {
                 if (kv.Key.facility != f || kv.Key.i < Plugin.PoolBase || kv.Value == null) continue;
                 top = Math.Max(top, kv.Key.i);
-                if (routes != null && routes.ContainsKey(kv.Value)) continue;
+                if (OnRoute(routes, kv.Value) || taken != null && taken.Contains(kv.Value)) continue;
                 if (next == null && kv.Value.IsReadyToPlan()) next = kv.Value; else busy++;
             }
             string where = site != null ? site.ObjectName : "?";
@@ -265,17 +392,12 @@ namespace CatapultCadence
             return next;
         }
 
-        // the launcher's own slot holds a released pod still in flight (not on any route)
-        internal static bool SlotHeldByReleasedPod(ObjectInfoData data, Facility f, int index)
+        // the launcher's own slot cannot take a new flight: its pod is under way or belongs to a route
+        internal static bool SlotTaken(ObjectInfoData data, Facility f, int index)
         {
             var fakes = data != null ? fFakes(data) : null;
-            if (fakes == null) return false;
             Spacecraft sc;
-            if (!fakes.TryGetValue(new ObjectInfoData.FacilityIntTuple { facility = f, i = index }, out sc) || sc == null) return false;
-            if (sc.IsReadyToPlan()) return false;
-            var mgr = MonoBehaviourSingleton<CycleMissionManager>.InstanceIsNull ? null : MonoBehaviourSingleton<CycleMissionManager>.Instance;
-            var routes = mgr != null ? fSC2D(mgr) : null;
-            return routes == null || !routes.ContainsKey(sc);
+            return fakes != null && fakes.TryGetValue(new ObjectInfoData.FacilityIntTuple { facility = f, i = index }, out sc) && sc != null && !sc.IsReadyToPlan();
         }
 
         internal static Dictionary<Spacecraft, CycleMissionsData> Routes()
@@ -291,15 +413,22 @@ namespace CatapultCadence
             var data = site.GetObjectInfoData(co);
             var fakes = data != null ? fFakes(data) : null;
             if (fakes == null) return;
-            Facility f = null;
-            foreach (var kv in fakes) if (kv.Value == old) { f = kv.Key.facility; break; }
-            if (f == null) { Plugin.Log.LogWarning("Catapult route at " + site.ObjectName + ": launcher not found, left as is"); return; }
-
-            var next = FreePod(data, f, old.spacecraftType, routes, site);
-            if (next == null) return;
+            // a fresh pod for the route, and one for each pod that flies along
+            var fresh = new Dictionary<Spacecraft, Spacecraft>();
+            foreach (var p in PodsOf(old, d).ToList())
+            {
+                if (!IsPlayerCatapult(p)) continue;
+                var f = LauncherOf(fakes, p);
+                if (f == null) { Plugin.Log.LogWarning("Catapult route at " + site.ObjectName + ": launcher not found, left as is"); return; }
+                var n = FreePod(data, f, p.spacecraftType, routes, site, fresh.Values);
+                if (n == null) return;
+                fresh[p] = n;
+            }
+            var next = fresh[old];
             warnedFull.Remove(site.id);
 
             // move the route to the new pod
+            lastShot[d] = fLaunch(old);
             routes.Remove(old);
             routes[next] = d;
             var saves = fSaves(mgr);
@@ -309,12 +438,12 @@ namespace CatapultCadence
                     {
                         e.scID = next.ID;
                         e.scTypeFacilityQuantityIndex = next.FacilityQuantityIndex;
-                        if (e.scIDList != null) for (int i = 0; i < e.scIDList.Count; i++) if (e.scIDList[i] == old.ID) e.scIDList[i] = next.ID;
+                        if (e.scIDList != null) for (int i = 0; i < e.scIDList.Count; i++) foreach (var kv in fresh) if (e.scIDList[i] == kv.Key.ID) { e.scIDList[i] = kv.Value.ID; break; }
                     }
             var ls = fListSC(d);
-            if (ls != null) for (int i = 0; i < ls.Count; i++) if (ReferenceEquals(ls[i], old) && next is ISpacecraftInfo ni) ls[i] = ni;
+            if (ls != null) for (int i = 0; i < ls.Count; i++) foreach (var kv in fresh) if (ReferenceEquals(ls[i], kv.Key)) { ls[i] = kv.Value; break; }
             if (next.CraftCyclicalMissionController != null) next.CraftCyclicalMissionController.CycleMissionPlanFlyWas = false;
-            if (Plugin.PodLayer.Value != PodLayerChoice.Cyclic) SetPodLayer(old);
+            if (Plugin.PodLayer.Value != PodLayerChoice.Cyclic) foreach (var p in fresh.Keys) SetPodLayer(p);
 
             var traj = fTraj(old);
             Plugin.Log.LogInfo("Catapult " + site.ObjectName + " -> " + (d.B != null ? d.B.ObjectName : "?") + ": pod #" + old.ID + " flies on (arrives " +
@@ -322,7 +451,28 @@ namespace CatapultCadence
         }
     }
 
-    // a saved route or pod in flight that uses an extra pod slot must find its ship again on load
+    // routes that share a launcher take turns
+    [HarmonyPatch(typeof(SpaceCraftCyclicalMissionController), "TryPlanCycleMission")]
+    static class TurnPatch
+    {
+        static readonly AccessTools.FieldRef<SpaceCraftCyclicalMissionController, Spacecraft> fSc = AccessTools.FieldRefAccess<SpaceCraftCyclicalMissionController, Spacecraft>("sc");
+        static int errs;
+        // a window that only asks how the flight would look (afterFind) always gets its answer
+        static bool Prefix(SpaceCraftCyclicalMissionController __instance, Delegate afterFind, Delegate afterFind2)
+        {
+            if (!Plugin.Enabled.Value || afterFind != null || afterFind2 != null) return true;
+            try
+            {
+                var sc = fSc(__instance);
+                if (!Cadence.IsPlayerCatapult(sc)) return true;
+                var now = Plugin.Now();
+                return now == null || Cadence.MayPlan(sc, now.Value);
+            }
+            catch (Exception e) { if (errs++ < 5) Plugin.Log.LogWarning("Catapult turn skipped: " + e); return true; }
+        }
+    }
+
+    // a saved route or pod in flight that uses an extra pod slot must find its ship again on load, also when the mod is switched off
     [HarmonyPatch(typeof(ObjectInfoData), "GetSpaceraftFromFacility")]
     static class PodSlotPatch
     {
@@ -330,7 +480,7 @@ namespace CatapultCadence
         static readonly AccessTools.FieldRef<ObjectInfoData, List<Facility>> fFacilities = AccessTools.FieldRefAccess<ObjectInfoData, List<Facility>>("listFacility");
         static void Postfix(ObjectInfoData __instance, string __0, int __1, ref Spacecraft __result)
         {
-            if (__result != null || string.IsNullOrEmpty(__0) || !Plugin.Enabled.Value) return;
+            if (__result != null || string.IsNullOrEmpty(__0)) return;
             try
             {
                 var type = SerializedMonoBehaviourSingleton<Manager.AllScriptableObjectManager>.Instance.AllSpacecraftType.GetByID(__0);
@@ -351,8 +501,8 @@ namespace CatapultCadence
         }
     }
 
-    // 2.5.0: a released pod still in flight keeps the launcher's own slot busy for years, so the planner
-    // offered no catapult at all. Offer an idle pool pod in its place.
+    // 2.5.0: a pod still in flight keeps the launcher's own slot busy for years, so the planner
+    // offered no catapult at all. Offer an idle pool pod in its place. 2.7.0: also while that pod belongs to a route.
     [HarmonyPatch(typeof(ObjectInfoData), "GetListSpacecraftFacility")]
     static class PlannerPodPatch
     {
@@ -362,13 +512,14 @@ namespace CatapultCadence
 
         static void Postfix(ObjectInfoData __instance, bool __0, List<Game.UI.Windows.Elements.ObjectInfoElements.RowRocketData> __result)
         {
-            if (__result == null || !Plugin.Enabled.Value) return;
+            if (__result == null) return;
             if (__0)
             {
                 // only during a catapult launch: the game cancels a catapult launch whose pod is not in this list
                 if (LaunchCheckPatch.Active) try { Cadence.AddPoolPods(__instance, __result); } catch (Exception e) { Plugin.Log.LogWarning("Launch pod list skipped: " + e.Message); }
                 return;
             }
+            if (!Plugin.Enabled.Value) return;
             try
             {
                 var co = fCompany(__instance);
@@ -378,16 +529,16 @@ namespace CatapultCadence
                 foreach (var fac in fFacilities(owner))
                 {
                     var fb = fac as FacilityBonus;
-                    if (fb == null || fb.BonusData == null || fac.BuildProgress < 1) continue;
+                    if (fb == null || fb.BonusData == null || !Cadence.Works(fac)) continue;
                     var type = all.GetByID(fb.BonusData.fakeSCId);
                     if (type == null || !type.MagneticCatapult) continue;
                     for (int i = 0; i < fac.Quantity && i < fac.Enabled; i++)
                     {
-                        if (!Cadence.SlotHeldByReleasedPod(__instance, fac, i)) continue;
+                        if (!Cadence.SlotTaken(__instance, fac, i)) continue;
                         var sc = Cadence.FreePod(__instance, fac, type, Cadence.Routes(), __instance.ObjectInfo);
                         if (sc == null || __result.Exists(r => r != null && r.spacecraft == sc)) continue;
                         __result.Add(new Game.UI.Windows.Elements.ObjectInfoElements.RowRocketData { spacecraft = sc });
-                        if (logged++ < 20) Plugin.Log.LogInfo("Catapult at " + __instance.ObjectInfo.ObjectName + ": slot " + i + " is busy with a released pod, offering pod slot " + sc.FacilityQuantityIndex);
+                        if (logged++ < 20) Plugin.Log.LogInfo("Catapult at " + __instance.ObjectInfo.ObjectName + ": slot " + i + " is busy, offering pod slot " + sc.FacilityQuantityIndex);
                         break;   // one idle pod per launcher is enough; the next is found when that one is used
                     }
                 }
@@ -495,7 +646,9 @@ namespace CatapultCadence
     {
         static bool Prefix(Spacecraft __instance)
         {
-            return !(Plugin.Enabled.Value && Cadence.IsPlayerCatapult(__instance) && __instance.FacilityQuantityIndex >= Plugin.PoolBase && __instance.CycleMissionsData == null);
+            if (!Plugin.Enabled.Value || !Cadence.IsPlayerCatapult(__instance) || __instance.FacilityQuantityIndex < Plugin.PoolBase || __instance.CycleMissionsData != null) return true;
+            var m = __instance.GetMissionInfo();
+            return m != null && m.missionCreator != MissionInfo.EMissionCreator.Cyclical;   // a flight planned by hand still says it landed
         }
     }
 }
