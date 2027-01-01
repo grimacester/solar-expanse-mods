@@ -7,7 +7,8 @@
 // body, so a planet's elevator filled projects on its moons, natural ones too.
 // Fix: such a drag opens the mission planner, as it does for a natural moon, and the elevator offer is left out on moons.
 // Untouched: a captured body and its own low orbit or stations, the end weight of a space elevator, stock, routes, flights under way.
-// With Moon Freight installed this does nothing: that mod has its own rule for all moons.
+// With Moon Freight installed this does nothing: that mod has its own rule for all moons. 1.0.1: except when Moon Freight itself leaves
+// the base game's rules on, because its tech is missing (no Teddit).
 using System;
 using System.Collections.Generic;
 using System.Reflection.Emit;
@@ -24,7 +25,7 @@ using Game.UI.Windows.Elements.SpaceCraftConstructElements;
 
 namespace CapturedFreightFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedfreightfix", "Captured Freight Fix", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedfreightfix", "Captured Freight Fix", "1.0.1")]
     [BepInDependency(MoonFreight, BepInDependency.DependencyFlags.SoftDependency)] // so it is loaded, and seen, first
     public class Plugin : BaseUnityPlugin
     {
@@ -40,8 +41,14 @@ namespace CapturedFreightFix
             Logger.LogInfo(ModCredit.Line);
             Log = Logger;
             if (!Config.Bind("General", "Enabled", true, "Goods to and from a body you captured into orbit need a ship or a route, like those of a natural moon. false: they can be dragged there at once, as in the base game.").Value)
-            { Log.LogInfo("Captured Freight Fix 1.0.0 disabled in config"); return; }
-            if (Chainloader.PluginInfos.ContainsKey(MoonFreight)) { Log.LogInfo("Captured Freight Fix 1.0.0: Moon Freight is installed and has its own rule, nothing to do"); return; }
+            { Log.LogInfo("Captured Freight Fix 1.0.1 disabled in config"); return; }
+            BepInEx.PluginInfo other;
+            if (Chainloader.PluginInfos.TryGetValue(MoonFreight, out other))
+            {
+                moonRule = other.Instance == null ? null : AccessTools.Method(other.Instance.GetType(), "Current");
+                if (moonRule == null) { Log.LogInfo("Captured Freight Fix 1.0.1: Moon Freight is installed and has its own rule, nothing to do"); return; }
+                Log.LogInfo("Captured Freight Fix 1.0.1: Moon Freight is installed; its rule counts as long as its tech is in the game");
+            }
             var h = new Harmony(Guid);
             int ok = 0;
             try
@@ -58,8 +65,15 @@ namespace CapturedFreightFix
                 }
                 catch (Exception e) { Log.LogError("Shift-click hook failed on " + t.Name + ": " + e); }
             active = ok > 0;
-            string line = "Captured Freight Fix 1.0.0: " + ok + "/3 hooks";
+            string line = "Captured Freight Fix 1.0.1: " + ok + "/3 hooks";
             if (ok == 3) Log.LogInfo(line); else Log.LogWarning(line + " (game updated?)");
+        }
+
+        static System.Reflection.MethodInfo moonRule;   // MoonFreight.Plugin.Current(): 0 = the base game's rules
+        static bool MoonFreightRules()
+        {
+            try { return moonRule != null && Convert.ToInt32(moonRule.Invoke(null, null)) != 0; }
+            catch { return true; }
         }
 
         static bool Captured(ObjectInfo o) { return o.AsteroidFromPush && !o.IsUseInSpaceElevator && o.objectTypes != EObjectTypes.Orbit; }
@@ -67,7 +81,7 @@ namespace CapturedFreightFix
         // For Smart Build Queue, which asks before it offers a delivery without a ship.
         public static bool NeedsShip(ObjectInfo from, ObjectInfo to)
         {
-            if (!active || from == null || to == null || !Captured(from) && !Captured(to)) return false;
+            if (!active || MoonFreightRules() || from == null || to == null || !Captured(from) && !Captured(to)) return false;
             return !(from.objectTypes == EObjectTypes.Orbit && from.parentObjectInfo == to || to.objectTypes == EObjectTypes.Orbit && to.parentObjectInfo == from);
         }
 
@@ -86,7 +100,7 @@ namespace CapturedFreightFix
 
         static void ElevatorPost(object __instance, ref bool __result)
         {
-            if (!__result) return;
+            if (!__result || MoonFreightRules()) return;
             try
             {
                 ObjectInfoData d = null;
