@@ -922,6 +922,13 @@ namespace ColonyInfo
 
         internal void ToTop() { scroller.StopMovement(); Position = Vector2.zero; }
 
+        // up = smallest first; a plain sign when the game's font has no arrows
+        static string Arrow(TMP_FontAsset font, bool down)
+        {
+            char c = down ? '\u25BC' : '\u25B2';
+            return font != null && font.HasCharacter(c, true, true) ? c.ToString() : down ? "-" : "+";
+        }
+
         internal void Set(Col[] c, List<Line> l, int sorted, bool down, Action<int> clicked)
         {
             onHead = clicked;
@@ -931,7 +938,7 @@ namespace ColonyInfo
                 var t = heads[i].GetComponentInChildren<TextMeshProUGUI>(true);
                 t.text = cols[i].Title;
                 t.color = i == sorted ? OverviewWindow.Teal : OverviewWindow.White;
-                if (i == sorted) t.text += down ? " <size=70%>-</size>" : " <size=70%>+</size>";
+                if (i == sorted) t.text += " <size=75%>" + Arrow(t.font, down) + "</size>";
             }
             lines = l;
             float h = lines.Count * LineH;
