@@ -1,10 +1,11 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
-// Lag Fix 1.0.1 - BepInEx 5 plugin for Solar Expanse.
+// Lag Fix 1.0.3 - BepInEx 5 plugin for Solar Expanse.
+// 1.0.3: a closed panel still refreshes every 30 s, because the warning dot on its button is set by that refresh.
 // 1.0.1: load after the two trackers (1.0.0 loaded first and could not find them).
 // Cuts background work other mods do for nothing :
 //   1. Life Support Tracker and Power Tracker rebuild their whole panel every 5 s even while the panel
-//      is closed (Resource Tracker already skips that). Here they only refresh while the panel is open,
-//      and refresh once straight away when it is opened again.
+//      is closed (Resource Tracker already skips that). Here a closed panel refreshes every 30 s, and once
+//      straight away when it is opened again.
 //   2. Teddit writes two debug lines for every power module on every energy tick (about 76,000 lines,
 //      7 MB, per session). Those lines are dropped before they reach the log; Teddit's warnings stay.
 // Each part has a config switch. Delete the folder to undo.
@@ -19,7 +20,7 @@ using UnityEngine;
 
 namespace LagFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.lagfix", "Lag Fix", "1.0.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.lagfix", "Lag Fix", "1.0.3")]
     [BepInDependency("com.mod.solarexpanse.lifesupporttracker", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("com.mod.solarexpanse.powertracker", BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
@@ -32,6 +33,8 @@ namespace LagFix
         static readonly Dictionary<Type, FieldInfo> panelField = new Dictionary<Type, FieldInfo>();
         static readonly Dictionary<Type, MethodInfo> refresh = new Dictionary<Type, MethodInfo>();
         static readonly HashSet<int> hidden = new HashSet<int>();
+        static readonly Dictionary<int, float> closedNext = new Dictionary<int, float>();   // when a closed panel refreshes next, real time
+        const float ClosedSeconds = 30f;
         static int dropped;
 
         void Awake()
@@ -40,7 +43,7 @@ namespace LagFix
             Logger.LogInfo(ModCredit.Line);
             started = true;
             Log = Logger;
-            var cfgTrackers = Config.Bind("Trackers", "RefreshOnlyWhenOpen", true, "Life Support Tracker and Power Tracker refresh only while their panel is open");
+            var cfgTrackers = Config.Bind("Trackers", "RefreshOnlyWhenOpen", true, "Life Support Tracker and Power Tracker refresh every 5 s only while their panel is open, and every 30 s while it is closed");
             var cfgQuiet = Config.Bind("Logging", "DropTedditEnergyDebug", true, "Drop Teddit's per-tick energy debug lines from the log");
             quietPrefixes = Config.Bind("Logging", "TedditPrefixes", "[EnergyModule:,[EnergyThrottle:", "Teddit log lines starting with any of these are dropped (comma list)").Value
                 .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
@@ -64,7 +67,7 @@ namespace LagFix
                 var log = AccessTools.Method(typeof(ManualLogSource), "Log", new[] { typeof(LogLevel), typeof(object) });
                 if (log != null) { h.Patch(log, prefix: new HarmonyMethod(typeof(Plugin).GetMethod("LogPre", BindingFlags.Static | BindingFlags.NonPublic))); n++; }
             }
-            Log.LogInfo("Lag Fix 1.0.2 active: " + n + " hooks");
+            Log.LogInfo("Lag Fix 1.0.3 active: " + n + " hooks");
         }
 
         static bool LogPre(ManualLogSource __instance, LogLevel __0, object __1)
@@ -74,6 +77,14 @@ namespace LagFix
             if (s == null) return true;
             foreach (var p in quietPrefixes) if (s.StartsWith(p, StringComparison.Ordinal)) { dropped++; return false; }
             return true;
+        }
+
+        static void Refresh(MonoBehaviour panel)
+        {
+            var pt = panel.GetType();
+            MethodInfo r;
+            if (!refresh.TryGetValue(pt, out r)) { r = AccessTools.Method(pt, "RefreshRows"); refresh[pt] = r; }
+            if (r != null) r.Invoke(panel, null);
         }
 
         static bool TrackerPre(MonoBehaviour __instance)
@@ -91,13 +102,16 @@ namespace LagFix
                 var rt = pf != null ? pf.GetValue(panel) as RectTransform : null;
                 if (rt == null) return true;
                 int id = __instance.GetInstanceID();
-                if (!rt.gameObject.activeInHierarchy) { hidden.Add(id); return false; }
-                if (hidden.Remove(id))
+                if (!rt.gameObject.activeInHierarchy)
                 {
-                    MethodInfo r;
-                    if (!refresh.TryGetValue(pt, out r)) { r = AccessTools.Method(pt, "RefreshRows"); refresh[pt] = r; }
-                    if (r != null) r.Invoke(panel, null);   // opened again: show current numbers now
+                    hidden.Add(id);
+                    float next;
+                    if (closedNext.TryGetValue(id, out next) && Time.unscaledTime < next) return false;
+                    closedNext[id] = Time.unscaledTime + ClosedSeconds;
+                    Refresh(panel);
+                    return false;
                 }
+                if (hidden.Remove(id)) Refresh(panel);   // opened again: show current numbers now
                 return true;
             }
             catch { return true; }
