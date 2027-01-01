@@ -23,7 +23,7 @@ using ScriptableObjectScripts;
 
 namespace PopulationReadout
 {
-    [BepInPlugin("com.grimacester.solarexpanse.populationreadout", "Population Readout", "1.1.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.populationreadout", "Population Readout", "1.1.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -91,7 +91,6 @@ namespace PopulationReadout
                 if (target == null || target.CrewResource == null) return;
                 double pop = target.CrewResource.Value;
                 double covered = target.CurrentCommunicationHumanAmount;
-                double capacity = target.TotalCommunicationCapacity;
                 double perSat = __instance.CommSatConfig.communicationCapacity;
                 double bonus = __instance.CommSatConfig.naturalGrowthCommunicationModifier;
                 // rows hold the translation key; the window translates it when drawing
@@ -105,6 +104,8 @@ namespace PopulationReadout
                 __result[row] = (__result[row].Item1, "+" + Math.Floor(now * 100 + 1e-6) + "% (max +" + Math.Round(bonus * 100) + "%)");
                 var extra = new List<ValueTuple<string, string>>();
                 extra.Add(("People covered:", Plugin.Short(covered) + " / " + Plugin.Short(pop) + " (" + (share * 100).ToString("0") + "%)"));
+                // Other companies' satellites count too, as in the game's own number. People waiting aboard a ship are not in it: that is no lack of satellites.
+                double capacity = Math.Max(covered, target.TotalCommunicationCapacity);
                 if (pop > capacity && perSat > 0)
                     extra.Add(("For full coverage:", "~" + Math.Ceiling((pop - capacity) / perSat).ToString("N0") + " more satellites"));
                 else
