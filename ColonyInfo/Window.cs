@@ -361,8 +361,16 @@ namespace ColonyInfo
             if (days < 90) return Math.Round(days).ToString(CultureInfo.InvariantCulture) + " d";
             if (days < 730) return Math.Round(days / 30.44).ToString(CultureInfo.InvariantCulture) + " mo";
             double y = days / 365.25;
-            return y > 9999 ? "-" : y.ToString(y < 10 ? "0.#" : "0", CultureInfo.InvariantCulture) + " y";
+            return y > 9999 ? "9999+ y" : y.ToString(y < 10 ? "0.#" : "0", CultureInfo.InvariantCulture) + " y";
         }
+
+        // the sign for "never runs out"; empty when the game's font has none
+        string Never()
+        {
+            if (never == null) never = note.font != null && note.font.HasCharacter('\u221E', true, true) ? "\u221E" : "";
+            return never;
+        }
+        string never;
 
         static Color SpanColor(double days) { return double.IsInfinity(days) ? Grey : days < 365 ? Red : days < 1095 ? Amber : White; }
 
@@ -452,6 +460,8 @@ namespace ColonyInfo
 
         static readonly Col[] LifeCols = { new Col("Place", 230, true), new Col("Population", 105), new Col("Supply", 95), new Col("Change / day", 115), new Col("Left", 75) };
 
+        string lifeSort = "4+"; // like power: every loaded game starts with the place that runs out first
+
         class Life5 { public Line L; public double[] K; }
 
         void Life()
@@ -479,28 +489,28 @@ namespace ColonyInfo
                     l.T[1] = people.ToString("#,0", CultureInfo.InvariantCulture);
                     l.T[2] = Mass(stock);
                     l.T[3] = Net(change, "UI.MassFormat");
-                    l.T[4] = Span(left);
+                    l.T[4] = double.IsInfinity(left) ? Never() : Span(left);
                     l.C[4] = SpanColor(left);
                     all.Add(new Life5 { L = l, K = new[] { 0, people, stock, change, left } });
                 }
                 catch (Exception e) { Plugin.Warn("place skipped", e); }
             }
             int col; bool down;
-            ReadSort(Plugin.LifeSort.Value, 5, out col, out down);
+            ReadSort(lifeSort, 5, out col, out down);
             all.Sort((a, b) =>
             {
                 int c = col == 0 ? ByName(a.L.Name, b.L.Name) : Compare(a.K[col], b.K[col]);
                 if (down) c = -c;
                 return c != 0 ? c : ByName(a.L.Name, b.L.Name);
             });
-            table.Set(LifeCols, all.ConvertAll(a => a.L), col, down, c => { Clicked(Plugin.LifeSort, c, 5, c == 1 || c == 2); Rebuild(true); });
+            table.Set(LifeCols, all.ConvertAll(a => a.L), col, down, c => { lifeSort = Next(lifeSort, c, 5, c == 1 || c == 2); Rebuild(true); });
             Empty(all.Count, "Nobody lives away from home yet.");
         }
 
         // ---- resources ----
 
         static readonly string[] Measures = { "Quantity", "Net", "Lasts" };
-        static readonly Col[] ResourceCols = { new Col("Place", 172, true), new Col("Resource", 130, true), new Col("Quantity", 80), new Col("In / day", 74), new Col("Out / day", 82), new Col("Net", 76), new Col("Lasts", 60) };
+        static readonly Col[] ResourceCols = { new Col("Place", 172, true), new Col("Resource", 130, true), new Col("Quantity", 80), new Col("In / day", 74), new Col("Out / day", 82), new Col("Net", 68), new Col("Lasts", 68) };
         readonly List<ResourceDefinition> goods = new List<ResourceDefinition>();
 
         static bool Counts(ResourceDefinition rd)

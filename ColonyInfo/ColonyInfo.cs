@@ -21,12 +21,12 @@ using UnityEngine.UI;
 
 namespace ColonyInfo
 {
-    [BepInPlugin("com.grimacester.solarexpanse.colonyinfo", "Colony Info", "1.0.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.colonyinfo", "Colony Info", "1.1.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal static ConfigEntry<int> Tab;
-        internal static ConfigEntry<string> SortResource, SortBy, LifeSort, LaunchSort;
+        internal static ConfigEntry<string> SortResource, SortBy, LaunchSort;
         internal static ConfigEntry<bool> OnlyChosen, ShowDv, ShowNext, ShowFastest, ShowReturn, ShowUndiscovered;
         static int errors;
 
@@ -35,7 +35,6 @@ namespace ColonyInfo
             Logger.LogInfo(ModCredit.Line);
             Log = Logger;
             Tab = Config.Bind("Window", "Tab", 0, "The tab that was open last: 0 power, 1 life, 2 resources, 3 launch.");
-            LifeSort = Config.Bind("Life", "Sort", "4+", "Sorted column and direction.");
             SortResource = Config.Bind("Resources", "SortResource", "", "Resource the list is sorted by. Empty = by name of the place.");
             SortBy = Config.Bind("Resources", "SortBy", "Quantity", new ConfigDescription("What the chosen resource is sorted by.", new AcceptableValueList<string>("Quantity", "Net", "Lasts")));
             OnlyChosen = Config.Bind("Resources", "OnlyChosen", false, "List only the chosen resource, one line for each place.");
