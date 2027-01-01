@@ -154,6 +154,7 @@ namespace MirrorReadout
                 {
                     Plan p;
                     if (!(k == Shade ? ShadesOn : LightOn) || !plans.TryGetValue(__0, out p) || double.IsInfinity(use = p.use[k])) return;
+                    if (k != Shade && p.side > 0) return;   // too cold for everything there is: new mirrors and cannons count at once, not from the next month on
                     total = Total(__0)[k];
                     if (total <= use) return;
                 }
@@ -331,7 +332,7 @@ namespace MirrorReadout
         static Verdict Judge(Plan p, double[] total, int k, double n, bool shades, bool light)
         {
             var v = new Verdict { known = true, color = Yellow, later = double.NaN };
-            v.used = Math.Min(1, p.use[k] / total[k]) * n;
+            v.used = (k != Shade && p.side > 0 ? 1 : Math.Min(1, p.use[k] / total[k])) * n;
             v.need = double.IsNaN(p.need) ? double.NaN : At(p.need, total, shades, light)[k] / total[k] * n;
             if (p.held)
             {

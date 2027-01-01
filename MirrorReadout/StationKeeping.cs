@@ -307,10 +307,25 @@ namespace MirrorStationKeeping
             try { m.IObjectOnOrbit = desc; } catch { }
             try { fOooDesc(m) = desc; } catch { }
         }
+        // 1.19.3: a stack changed its kind (mirrors turned into cannons): draw it anew
+        internal static void Recheck(ObjectInfoData d) { Track(d); cannonTried.Remove(d); resyncAt = 0f; }
+
+        // 1.19.3: also without any mirror, shade or cannon model in sight; before, a game with cannons only never got its first model
+        internal static void Tick()
+        {
+            if (cannonHomes.Count == 0 || Time.unscaledTime < resyncAt || !Plugin.Mirrors.Value || Manager.LoadSaveManager.OnExtractAllFromSaveData) return;
+            if (MonoBehaviourSingleton<Manager.GameManager>.InstanceIsNull || MonoBehaviourSingleton<Manager.ObjectInfoManager>.InstanceIsNull) return;
+            try { Resync(); }
+            catch (Exception e) { if (tickWarned++ < 3) Plugin.Log.LogWarning("Models: " + e); }
+        }
+        static int tickWarned;
+
         internal static void Resync()
         {
             if (Time.unscaledTime < resyncAt) return;
             resyncAt = Time.unscaledTime + 5f;
+            cannonHomes.RemoveWhere(d => d == null || fObjectInfo(d) == null);   // left over from an earlier load
+            known.RemoveAll(kv => kv.Key != null && fObjectInfo(kv.Key) == null);
             DrawCannons();
             known.RemoveAll(kv => kv.Key == null);
             foreach (var kv in known.ToArray()) Sync(kv.Key, kv.Value);
