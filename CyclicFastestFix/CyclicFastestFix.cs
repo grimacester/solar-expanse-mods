@@ -37,6 +37,9 @@
 // (ObjectInfoData.CreatedCargoToTakeNormal) the start's stock reads ReserveTonnes lower, so the game's own rules do the
 // rest: Fly with what is available takes stock minus the reserve; Wait for cargo waits until the load plus the reserve
 // is there. Propellant and life-support supplies are not held back (the near-zero legs' 1 t minimum is propellant).
+// 1.7.4: a leg held back because its cargo was gone no longer counts as flown for routes that end after N flights or X tonnes
+// (the game counts when it queues the leg, before this fix sees it; see Booking). The last leg of such a route is held too: the game
+// ended the route when it queued that leg, so nothing was left to hold; now the route ends when the leg is really planned.
 // 1.7.2: a launcher that Airless Launcher Fix has switched off because of the air counts as gone here: once there is another
 // working launcher on that body (magnetic rails), the route moves to it.
 // 1.7.1: the switch below is written to the save too. The game saves its own copy of each route, made when the route was planned,
@@ -55,6 +58,7 @@
 // 1.5.3: a near-zero leg (< 1 t) from a start with no propellant of the ship's type flies on the fuel aboard (TinyLegPatch).
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Game;
 using Game.Info;
 using Manager;
@@ -63,12 +67,13 @@ using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
+using Game.UI.Windows.Elements.CycleMissionElements.CyclicalMissionNew;
 using Game.UI.Windows.Elements.PlanMissionElements;
 using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace CyclicFastestFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.7.3")]
+    [BepInPlugin("com.grimacester.solarexpanse.cyclicfastestfix", "Cyclic Fastest Fix", "1.7.4")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -128,7 +133,7 @@ namespace CyclicFastestFix
             ReserveTonnes = Config.Bind("CargoReserve", "ReserveTonnes", 10.0, "Tonnes of each cargo resource a cyclic route always leaves at its pickup body, so local industry using it keeps running (0 = off). Propellant and life-support supplies are not held back.");
             SwitchLauncher = Config.Bind("LostLauncher", "SwitchLauncher", true, "When the launch building a surface-to-orbit route uses no longer exists on that body, switch the route to the best launcher that is there, and say so in a notification. Off = the route waits forever, as in the base game.");
             new Harmony("com.grimacester.solarexpanse.cyclicfastestfix").PatchAll();
-            Log.LogInfo("Cyclic Fastest Fix 1.7.3 active (lost launcher switch " + (SwitchLauncher.Value ? "on" : "off") + ", cargo reserve " + ReserveTonnes.Value.ToString("0.#") + " t, no-transfer rescue, near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
+            Log.LogInfo("Cyclic Fastest Fix 1.7.4 active (lost launcher switch " + (SwitchLauncher.Value ? "on" : "off") + ", cargo reserve " + ReserveTonnes.Value.ToString("0.#") + " t, no-transfer rescue, near-zero legs fly on fuel aboard, Fastest delta-v within fuel on hand, propellant load trimmed to stock, tankless sail fuel, cargo race, cargo queue)");
         }
     }
 
@@ -263,6 +268,20 @@ namespace CyclicFastestFix
 
         static bool Prefix(PMTabSchedule __instance, ref Game.Info.MissionInfo __result)
         {
+            Booking.Entry booked = null;
+            try { booked = Booking.Take(__instance); } catch (Exception e) { if (logged++ < 40) Plugin.Log.LogWarning("Count of a leg not found: " + e.Message); }
+            bool go = Decide(__instance, ref __result, booked);
+            if (go && booked != null && booked.ends)
+            {
+                // What the game does when it queues the last leg, done just before that leg is planned.
+                try { MonoBehaviourSingleton<CycleMissionManager>.Instance.RemoveCycleMission(booked.cd); }
+                catch (Exception e) { Plugin.Log.LogWarning("Finished route not ended: " + e.Message); }
+            }
+            return go;
+        }
+
+        static bool Decide(PMTabSchedule __instance, ref Game.Info.MissionInfo __result, Booking.Entry booked)
+        {
             try
             {
                 var w = __instance.PlanMissionWindow;
@@ -279,6 +298,7 @@ namespace CyclicFastestFix
                 bool fromA = par.Start == cd.A;
                 var setting = fromA ? cd.CargoStart : cd.CargoEnd;
                 lock (pending) pending.Add(new KeyValuePair { ctrl = ctrl, cd = cd });
+                if (booked != null && booked.cd == cd) booked.TakeBack(ctrl);
                 __result = null;
                 if (logged++ < 40)
                     Plugin.Log.LogWarning(string.Format("Cyclic leg {0} -> {1} ({2}) held back: its cargo was taken by another leg before launch. The route re-plans from the real stock ({3}).",
@@ -305,6 +325,116 @@ namespace CyclicFastestFix
                 }
                 catch (Exception e) { Plugin.Log.LogWarning("Route re-plan reset failed: " + e.Message); }
             }
+        }
+    }
+
+    // 1.7.4: what the game counted for a leg (flights, tonnes) when it queued it, until the leg is really planned.
+    static class Booking
+    {
+        internal class Entry
+        {
+            internal CycleMissionsData cd; internal int flights, times; internal bool ends; internal float at;
+            internal readonly List<System.Collections.Generic.KeyValuePair<EndsResourceCountData, double[]>> sums = new List<System.Collections.Generic.KeyValuePair<EndsResourceCountData, double[]>>();
+
+            internal Entry(CycleMissionsData r)
+            {
+                cd = r; flights = fFlights(r);
+                var t = r.EndsData as EndsDataThisManyTimes; if (t != null) times = fTimes(t);
+                var sum = r.EndsData as EndsDataResourceCount;
+                if (sum == null) return;
+                foreach (var side in new[] { sum.EndsResourceCountDataA, sum.EndsResourceCountDataB })
+                    if (side != null && side.listData != null)
+                        sums.Add(new System.Collections.Generic.KeyValuePair<EndsResourceCountData, double[]>(side, side.listData.Select(d => (double)d.count).ToArray()));
+            }
+
+            // Back to what it was before the leg was queued.
+            internal void TakeBack(SpaceCraftCyclicalMissionController ctrl)
+            {
+                fLater(ctrl) = null;
+                fFlights(cd) = flights;
+                var t = cd.EndsData as EndsDataThisManyTimes; if (t != null) fTimes(t) = times;
+                foreach (var kv in sums)
+                {
+                    var l = kv.Key.listData;   // the first load of a resource adds its own line
+                    if (l.Count > kv.Value.Length) l.RemoveRange(kv.Value.Length, l.Count - kv.Value.Length);
+                    for (int i = 0; i < kv.Value.Length && i < l.Count; i++) l[i].count = kv.Value[i];
+                }
+            }
+        }
+
+        static readonly AccessTools.FieldRef<SpaceCraftCyclicalMissionController, DateTime?> fLater =
+            AccessTools.FieldRefAccess<SpaceCraftCyclicalMissionController, DateTime?>("cycleMissionPlanFlyWasCancelAndCreatedLaterDate");
+        static readonly AccessTools.FieldRef<CycleMissionsData, int> fFlights = AccessTools.FieldRefAccess<CycleMissionsData, int>("countMission");
+        static readonly AccessTools.FieldRef<EndsDataThisManyTimes, int> fTimes = AccessTools.FieldRefAccess<EndsDataThisManyTimes, int>("count");
+        static readonly Dictionary<SpaceCraftCyclicalMissionController, Entry> open = new Dictionary<SpaceCraftCyclicalMissionController, Entry>();
+        static Entry now;   // while the game queues a leg
+
+        internal static Entry Take(PMTabSchedule tab)
+        {
+            var w = tab.PlanMissionWindow;
+            var par = w == null ? null : w.PMMissionParameter;
+            if (par == null || !par.ForCyclicalMission || par.LoadingFromSave) return null;
+            var sp = par.SC as CustomUpdate.Spacecraft;
+            var ctrl = sp == null ? null : sp.CraftCyclicalMissionController;
+            Entry e;
+            if (ctrl == null || !open.TryGetValue(ctrl, out e)) return null;
+            open.Remove(ctrl);
+            return e.cd == sp.CycleMissionsData ? e : null;
+        }
+
+        [HarmonyPatch]
+        static class QueuePatch
+        {
+            static readonly System.Reflection.MethodInfo target = typeof(SpaceCraftCyclicalMissionController).GetNestedTypes(AccessTools.all)
+                .Select(t => t.GetMethod("<TryPlanCycleMission>b__0", AccessTools.all)).FirstOrDefault(m => m != null);
+            static readonly System.Reflection.FieldInfo fRoute = target == null ? null : AccessTools.Field(target.DeclaringType, "cycleMissionsData");
+            static readonly System.Reflection.FieldInfo fCtrl = target == null ? null : AccessTools.Field(target.DeclaringType, "<>4__this");
+
+            static bool Prepare() { return fRoute != null && fCtrl != null; }
+            static System.Reflection.MethodBase TargetMethod() { return target; }
+
+            static void Prefix(object __instance)
+            {
+                now = null;
+                try
+                {
+                    var r = fRoute.GetValue(__instance) as CycleMissionsData;
+                    if (r != null && r.Company != null && r.Company == GameManager.Instance.Player) now = new Entry(r);
+                }
+                catch { now = null; }
+            }
+
+            static Exception Finalizer(object __instance, Exception __exception)
+            {
+                var e = now; now = null;
+                var ctrl = fCtrl.GetValue(__instance) as SpaceCraftCyclicalMissionController;
+                if (e != null && ctrl != null)
+                {
+                    if (open.Count > 2000) open.Clear();
+                    open[ctrl] = e;
+                }
+                return __exception;
+            }
+        }
+
+        [HarmonyPatch(typeof(CycleMissionManager), "RemoveCycleMission", new[] { typeof(CycleMissionsData) })]
+        static class EndPatch
+        {
+            static bool Prefix(CycleMissionsData __0)
+            {
+                if (__0 == null) return true;
+                if (now != null && now.cd == __0) { now.ends = true; now.at = UnityEngine.Time.realtimeSinceStartup; return false; }
+                // The daily clean-up of finished routes waits for the last leg, which is planned some frames after it was queued.
+                return !sweep || !open.Values.Any(e => e.ends && e.cd == __0 && UnityEngine.Time.realtimeSinceStartup - e.at < 60);
+            }
+        }
+
+        static bool sweep;
+        [HarmonyPatch(typeof(CycleMissionManager), "ONEachDayChange")]
+        static class SweepPatch
+        {
+            static void Prefix() { sweep = true; }
+            static Exception Finalizer(Exception __exception) { sweep = false; return __exception; }
         }
     }
 

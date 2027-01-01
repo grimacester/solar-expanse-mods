@@ -8,7 +8,7 @@
                               'CyclicFastestFix', 'FleetLaunchFix', 'DeltaVGuard', 'AsteroidMassFix', 'CapturedDistanceFix', 'ElevatorLoadFix',
                               'ContractStationRetarget', 'YearTickFix', 'DropRingFix', 'LoadClimateFix', 'RouteEditFix', 'DepletionTimeFix',
                               'SlowExitFix', 'FlightMemoryFix', 'LoadTimeFix', 'CapturedFreightFix', 'AirlessLauncherFix', 'TooltipFlipFix'
-  SolarExpanseCompatPatches = 'DepositSelectorFix', 'TedditOrbitFix', 'StationReceiverFix', 'LagFix', 'UXTweaksTrim', 'TransmitterFix'
+  SolarExpanseCompatPatches = 'DepositSelectorFix', 'TedditOrbitFix', 'StationReceiverFix', 'OrbitCyclerFix', 'LagFix', 'UXTweaksTrim', 'TransmitterFix'
 
   BalancedTransfer  = 'BalancedTransfer', 'CyclicFastestFix', 'CyclicFailReason', 'DeltaVGuard'      # cyclic legs, planner delta-v
   MassDriverCap     = 'MassDriverCap', 'RouteSaveFix', 'RouteEditFix', 'CyclicFastestFix', 'CyclicFailReason', 'AirlessLauncherFix'        # mass-driver routes, wait for cargo

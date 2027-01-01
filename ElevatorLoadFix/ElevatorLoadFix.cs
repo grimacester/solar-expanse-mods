@@ -8,16 +8,20 @@
 // which puts it back on the observatories' list of asteroids to find. Once found again, its label is back on the map.
 // Fix: a counterweight counts as "hidden from discovery" (the game's own flag), and an observatory already looking for one
 // moves on. Scrapping the elevator ends that by itself: Scrap makes the asteroid discovered and clears SpaceElevatorConnection.
+// 1.2.0, third game bug: scrapping a finished elevator leaves its cable standing and its asteroid marked as "in use" until the next
+// load. A body with that mark is not updated by the game (ObjectInfo.Update), so mines on it stand still, and it can't be deleted.
+// Fix: after the scrap, the same clean-up the game does when a half-built elevator is cancelled (FacilityBonus.CancelBuild).
 using System;
 using BepInEx;
 using BepInEx.Logging;
 using HarmonyLib;
 using Game.Info;
 using Game.ObjectInfoDataScripts;
+using Game.ObjectInfoDataScripts.CustomFacilitiesAndModules;
 
 namespace ElevatorLoadFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.elevatorloadfix", "Elevator Load Fix", "1.1.0")]
+    [BepInPlugin("com.grimacester.solarexpanse.elevatorloadfix", "Elevator Load Fix", "1.2.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.elevatorloadfix";
@@ -35,7 +39,9 @@ namespace ElevatorLoadFix
                 "Stop each space elevator sending its counterweight asteroid's cargo to the planet's orbit again on every save load (free resources). The first send, when the elevator is built, still happens.").Value;
             bool hide = Config.Bind("Fix", "KeepCounterweightsHidden", true,
                 "Stop observatories discovering a space elevator's counterweight asteroid again. The game hides it when the elevator is built, but its label came back on the map once an observatory found it again.").Value;
-            if (!cargo && !hide) { Log.LogInfo("Elevator Load Fix 1.1.0 disabled in config"); return; }
+            bool free = Config.Bind("Fix", "FreeAsteroidOnScrap", true,
+                "Scrapping a space elevator also takes its cable away and frees its asteroid at once, not only after the next load.").Value;
+            if (!cargo && !hide && !free) { Log.LogInfo("Elevator Load Fix 1.2.0 disabled in config"); return; }
             try
             {
                 var h = new Harmony(HarmonyId);
@@ -50,7 +56,8 @@ namespace ElevatorLoadFix
                     h.Patch(AccessTools.PropertyGetter(typeof(ObjectInfo), "IsHideToDiscover"), postfix: new HarmonyMethod(typeof(Plugin), nameof(HidePost)));
                     h.Patch(AccessTools.Method(typeof(ObservatoryFacility), "OnObjectDiscovered"), prefix: new HarmonyMethod(typeof(Plugin), nameof(FoundPre)));
                 }
-                Log.LogInfo("Elevator Load Fix 1.1.0 active: cargo " + (cargo ? "on" : "off") + ", counterweights stay hidden " + (hide ? "on" : "off"));
+                if (free) h.Patch(AccessTools.Method(typeof(FacilityBonus), "Scrap", new[] { typeof(long), typeof(bool) }), postfix: new HarmonyMethod(typeof(Plugin), nameof(ScrapPost)));
+                Log.LogInfo("Elevator Load Fix 1.2.0 active: cargo " + (cargo ? "on" : "off") + ", counterweights stay hidden " + (hide ? "on" : "off") + ", freed on scrap " + (free ? "on" : "off"));
             }
             catch (Exception e) { Log.LogError("Elevator Load Fix hooks failed: " + e.Message); }
         }
@@ -74,6 +81,29 @@ namespace ElevatorLoadFix
                 return false;
             }
             catch (Exception e) { if (moves++ < 20) Log.LogWarning("Observatory check failed: " + e.Message); return true; }
+        }
+
+        static readonly System.Reflection.FieldInfo fAsteroid = AccessTools.Field(typeof(FacilityBonus), "asteroid");
+        static readonly System.Reflection.FieldInfo fView = AccessTools.Field(typeof(FacilityBonus), "spaceElevator3dView");
+        static readonly System.Reflection.FieldInfo fInUse = AccessTools.Field(typeof(ObjectInfo), "isUseInSpaceElevator");
+        static void ScrapPost(FacilityBonus __instance)
+        {
+            try
+            {
+                var a = fAsteroid.GetValue(__instance) as ObjectInfo;
+                if (a == null || __instance.Quantity > 0 || a.SpaceElevatorConnection != null) return;
+                var v = fView.GetValue(__instance) as SpaceElevatorPrefab3dView;
+                if (v != null)
+                {
+                    v.MyDeInit();   // first: the asteroid hangs under the cable and would be destroyed with it
+                    if (a.transform.IsChildOf(v.transform)) { Log.LogWarning("Scrapped elevator: " + a.ObjectName + " could not be taken off the cable; left until the next load"); return; }
+                    UnityEngine.Object.Destroy(v.gameObject);
+                    fView.SetValue(__instance, null);
+                }
+                fInUse.SetValue(a, false);   // the game's own setter writes true whatever it is given
+                Log.LogInfo("Elevator scrapped: " + a.ObjectName + " is free again");
+            }
+            catch (Exception e) { Log.LogWarning("Scrapped elevator clean-up failed: " + e.Message); }
         }
 
         static void LoadPre() { inLoad = true; }

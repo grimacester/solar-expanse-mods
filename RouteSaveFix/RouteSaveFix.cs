@@ -6,6 +6,8 @@
 // of them is saved with the FIRST such route's name, count, pause and ends state (this is why all of
 // them were called "LUNA [ORBIT] 22"). This postfix redoes the copy for those routes, matching each
 // save entry to its own live route (by its stored link, else by both ends).
+// 1.0.3: loading a save put the number of flights made into the route's end condition but not into the route's own counter, which
+// is what the next save writes. So "N times" routes started again from 0 after save, load, save, load. The counter is loaded too.
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -18,7 +20,7 @@ using Game.UI.Windows.Elements.PlanMissionElements;
 
 namespace RouteSaveFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.routesavefix", "Route Save Fix", "1.0.2")]
+    [BepInPlugin("com.grimacester.solarexpanse.routesavefix", "Route Save Fix", "1.0.3")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.routesavefix";
@@ -27,7 +29,7 @@ namespace RouteSaveFix
         static int logged;
         static readonly AccessTools.FieldRef<CycleMissionManager, Dictionary<Spacecraft, CycleMissionsData>> fDict =
             AccessTools.FieldRefAccess<CycleMissionManager, Dictionary<Spacecraft, CycleMissionsData>>("SCtoCycleMissionsData");
-        static FieldInfo fObjId;
+        static FieldInfo fObjId, fCount;
 
         void Awake()
         {
@@ -41,7 +43,16 @@ namespace RouteSaveFix
             var target = AccessTools.Method(typeof(CycleMissionManager), "GeListPMMissionParameterDataSave");
             if (target == null || fObjId == null) { Log.LogWarning("Route Save Fix: game method not found (game updated?); not active"); return; }
             new Harmony(HarmonyId).Patch(target, postfix: new HarmonyMethod(typeof(Plugin).GetMethod("Post", BindingFlags.Static | BindingFlags.NonPublic)));
-            Log.LogInfo("Route Save Fix 1.0.2 active");
+            fCount = AccessTools.Field(typeof(CycleMissionsData), "countMission");
+            var load = AccessTools.Constructor(typeof(CycleMissionsData), new[] { typeof(CycleMissionManager.PMMissionParameterCyclicalDataSave) });
+            if (fCount == null || load == null) Log.LogWarning("Route Save Fix: route counter not found (game updated?); flights made are not carried over");
+            else new Harmony(HarmonyId).Patch(load, postfix: new HarmonyMethod(typeof(Plugin).GetMethod("LoadPost", BindingFlags.Static | BindingFlags.NonPublic)));
+            Log.LogInfo("Route Save Fix 1.0.3 active");
+        }
+
+        static void LoadPost(CycleMissionsData __instance, CycleMissionManager.PMMissionParameterCyclicalDataSave __0)
+        {
+            if (__0 != null && __0.CountMission > 0) fCount.SetValue(__instance, __0.CountMission);
         }
 
         static int Id(ObjectInfo o) { try { return o == null ? int.MinValue : (int)fObjId.GetValue(o); } catch { return int.MinValue; } }

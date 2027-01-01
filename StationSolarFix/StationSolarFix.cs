@@ -14,10 +14,11 @@ using BepInEx;
 using BepInEx.Logging;
 using HarmonyLib;
 using Game.ObjectInfoDataScripts;
+using Manager;
 
 namespace StationSolarFix
 {
-    [BepInPlugin("com.grimacester.solarexpanse.stationsolarfix", "Station Solar Fix", "1.0.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.stationsolarfix", "Station Solar Fix", "1.0.2")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.stationsolarfix";
@@ -36,7 +37,7 @@ namespace StationSolarFix
             Log = Logger;
             bool on = Config.Bind("StationSolar", "StopDuplicateOnLoad", true, "Stop the game adding another hidden station solar panel every time a save is loaded").Value;
             bool cap = Config.Bind("StationSolar", "CapExistingHiddenPanels", true, "Reduce stations that already have extra hidden panels back to 1 (saved on your next save)").Value;
-            if (!on && !cap) { Log.LogInfo("Station Solar Fix 1.0.1 disabled in config"); return; }
+            if (!on && !cap) { Log.LogInfo("Station Solar Fix 1.0.2 disabled in config"); return; }
             try
             {
                 var h = new Harmony(HarmonyId);
@@ -64,9 +65,11 @@ namespace StationSolarFix
                     }
                     else Log.LogWarning("Station cap: game fields not found, cap disabled");
                 }
-                Log.LogInfo("Station Solar Fix 1.0.1 active: stopDuplicate=" + on + ", capExisting=" + cap + ", " + n + " hooks");
+                Log.LogInfo("Station Solar Fix 1.0.2 active: stopDuplicate=" + on + ", capExisting=" + cap + ", " + n + " hooks");
             }
             catch (Exception e) { Log.LogError("Station Solar Fix failed to hook: " + e); }
+            // Each load makes new objects; without this the ones of every earlier load stay in memory.
+            try { LoadSaveManager.StaticOnSaveStateLoaded += ok => checkedObjs.Clear(); } catch (Exception e) { Log.LogWarning("Load hook not set: " + e.Message); }
         }
 
         static void LoadPre() { inLoad = true; }
@@ -82,7 +85,7 @@ namespace StationSolarFix
 
         static void PowerPre(ObjectInfoData __instance)
         {
-            if (__instance == null || checkedObjs.Contains(__instance)) return;
+            if (__instance == null || LoadSaveManager.OnExtractAllFromSaveData || checkedObjs.Contains(__instance)) return;
             checkedObjs.Add(__instance);
             try
             {

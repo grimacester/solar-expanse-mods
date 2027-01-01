@@ -1,8 +1,8 @@
 # One line per base-game fix, for Workshop descriptions and release notes. package.ps1 needs a line for every plugin in Bug Fixes.
 @{
-  RouteSaveFix            = 'each mass-driver and catapult route is saved with its own name, count and pause state, not the first one''s.'
+  RouteSaveFix            = 'each mass-driver and catapult route is saved with its own name, count and pause state, not the first one''s, and a route keeps its flight count over several saves.'
   StationIdFix            = 'a new station or interstellar building site never gets the ID of one that still exists, and saves damaged by it are repaired while loading.'
-  StationRemovalRedirect  = 'scrapping a station no longer loses its routes and the ships flying there.'
+  StationRemovalRedirect  = 'scrapping a station no longer loses its routes and the ships flying there, also after saving and loading.'
   StationSolarFix         = 'loading a save no longer adds another hidden solar panel to every station.'
   TransmitterFix          = 'power transmitter percentages are shares of its capacity, and the body counts only the power really sent; switched-off receivers are marked in the target list, and the row for the transmitter''s own body can be removed.'
   CyclicFailReason        = '"Cyclical mission could not be created" now says which route and leg failed, and why.'
@@ -11,7 +11,7 @@
   DeltaVGuard             = 'a hop within one orbit no longer shows a delta-v of -2.1 billion and a huge fuel cost.'
   AsteroidMassFix         = 'pushing a whole asteroid costs fuel for every ship and for a realistic mass, so MUCH MORE FUEL than in the base game; rocks too big to crash safely (about 60 km) are refused. Want the old cheap pushes back? In BepInEx\config\com.grimacester.solarexpanse.asteroidmassfix.cfg set Enabled = false under [General] (turns the whole fix off) and restart the game. To drop only the size limit, set Enabled = false under [CrashLimit].'
   CapturedDistanceFix     = 'a body captured into a planet''s orbit uses the planet''s distance to the Sun for solar power after a load.'
-  ElevatorLoadFix         = 'loading a save no longer sends a space elevator counterweight''s stock to low orbit again, and observatories no longer rediscover the counterweight, which put its label back on the map.'
+  ElevatorLoadFix         = 'loading a save no longer sends a space elevator counterweight''s stock to low orbit again, and observatories no longer rediscover the counterweight, which put its label back on the map. Scrapping the elevator takes its cable away and frees the asteroid at once.'
   ContractStationRetarget = 'a contract tied to a scrapped or destroyed station moves to another of your stations.'
   YearTickFix             = 'yearly population growth comes every 1 January, even if you reload during the year.'
   DropRingFix             = 'dragging a ship no longer opens the bug report window after an interstellar ship has reached another star.'

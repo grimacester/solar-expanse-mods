@@ -9,6 +9,8 @@
 //   3. otherwise the objective goes back to "build a station" (as before the first station was built),
 //      and the next station you build there is picked up.
 // It checks when a save loads, when a station is destroyed, and when a station is built.
+// 1.0.2: for "have X on your station" the game itself forgets the station the moment it is destroyed, so this plugin found nothing
+// to move. It now notes which objectives point at a station just before that.
 // The game's own progress check then counts what is on the new station.
 using System;
 using System.Collections.Generic;
@@ -26,7 +28,7 @@ using Manager;
 
 namespace ContractStationRetarget
 {
-    [BepInPlugin("com.grimacester.solarexpanse.contractstationretarget", "Contract Station Retarget", "1.0.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.contractstationretarget", "Contract Station Retarget", "1.0.2")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.contractstationretarget";
@@ -60,10 +62,40 @@ namespace ContractStationRetarget
                 "If no station of the type the contract asked for is at that body, use any other station of yours at the same body. Off = only the same station type.");
             var destroy = AccessTools.Method(typeof(ObjectInfo), "VirtualDestroy", new[] { typeof(ObjectInfo) });
             if (FromId == null || destroy == null) { Log.LogWarning("Contract Station Retarget: game code not found (game updated?); not active"); return; }
-            new Harmony(HarmonyId).Patch(destroy, postfix: new HarmonyMethod(typeof(Plugin), nameof(DestroyPost)));
+            new Harmony(HarmonyId).Patch(destroy, prefix: new HarmonyMethod(typeof(Plugin), nameof(DestroyPre)), postfix: new HarmonyMethod(typeof(Plugin), nameof(DestroyPost)));
             try { LoadSaveManager.StaticOnSaveStateLoaded += ok => Later(3, "load"); } catch (Exception e) { Log.LogWarning("Load hook not set: " + e.Message); }
-            try { ObjectInfoManager.OnCreatedSpaceStation += o => Later(3, "new station"); } catch (Exception e) { Log.LogWarning("Station-built hook not set: " + e.Message); }
-            Log.LogInfo("Contract Station Retarget 1.0.1 active");
+            try { Listen(); var clean = AccessTools.Method(typeof(ObjectInfoManager), "CleanStaticEvent"); if (clean != null) new Harmony(HarmonyId).Patch(clean, postfix: new HarmonyMethod(typeof(Plugin), nameof(Listen))); } catch (Exception e) { Log.LogWarning("Station-built hook not set: " + e.Message); }
+            Log.LogInfo("Contract Station Retarget 1.0.2 active");
+        }
+
+        // The game drops every listener when it leaves a game; this one comes back.
+        static void Listen() { ObjectInfoManager.OnCreatedSpaceStation -= OnStation; ObjectInfoManager.OnCreatedSpaceStation += OnStation; }
+        static void OnStation(ObjectInfo o) { Later(3, "new station"); }
+
+        static void DestroyPre(ObjectInfo __instance)
+        {
+            try
+            {
+                if (!Enabled.Value || __instance == null || !__instance.SpaceStationConstructionFacility || __instance.parentObjectInfo == null) return;
+                foreach (var od in OpenObjectives())
+                    if (FromId(od) == __instance.id) waiting[od] = __instance.parentObjectInfo;
+            }
+            catch (Exception e) { if (warned++ < 3) Log.LogWarning("Destroy check skipped: " + e.Message); }
+        }
+
+        // The player's unfinished objectives whose station is filled in by the game.
+        static IEnumerable<CompanyObjectiveData> OpenObjectives()
+        {
+            var cm = MonoBehaviourSingleton<ContractManager>.Instance;
+            var gm = MonoBehaviourSingleton<GameManager>.Instance;
+            if (cm == null || gm == null || gm.Player == null || cm.ActiveContracts == null) yield break;
+            foreach (var contract in cm.ActiveContracts)
+            {
+                CompanyContractData data;
+                if (contract == null || contract.PerCompanyContractData == null || !contract.PerCompanyContractData.TryGetValue(gm.Player, out data) || data == null || data.ObjectivesDataList == null) continue;
+                foreach (var od in data.ObjectivesDataList)
+                    if (od != null && !od.IsComplete && od.Objective != null && od.Objective.fromID == Unset) yield return od;
+            }
         }
 
         static void DestroyPost(ObjectInfo __instance)
@@ -112,6 +144,9 @@ namespace ContractStationRetarget
             if (cm == null || gm == null || om == null || cm.ActiveContracts == null) return;
             var player = gm.Player;
             if (player == null) return;
+            // Objectives of an earlier load, or finished since.
+            var open = new HashSet<CompanyObjectiveData>(OpenObjectives());
+            foreach (var od in waiting.Keys.Where(k => !open.Contains(k)).ToList()) waiting.Remove(od);
             var stations = om.allObjectInfos.Where(o => IsOwnStation(o, player)).ToList();
 
             foreach (var contract in cm.ActiveContracts.ToList())
@@ -147,7 +182,7 @@ namespace ContractStationRetarget
             else
             {
                 var old = om.GetByID(cur);
-                if (Alive(old)) return;
+                if (Alive(old)) { waiting.Remove(od); return; }
                 body = old != null ? old.parentObjectInfo : null;
                 // Station ids are body id + 11000 + 1000 * n, so the body is recoverable from the id alone.
                 if (body == null && cur >= 11000) body = om.GetByID(cur % 1000);

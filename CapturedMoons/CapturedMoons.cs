@@ -36,6 +36,9 @@
 // 1.8.1: captured moons keep outside a planet's mirrors, shades and cannons (1.7.0 only did so around moons), so mirrors behind the planet have room.
 // 1.9.0: more room between captured moons, by how strongly they pull on each other (SharedOrbits.cs).
 // 1.10.0: order of the bottom bar's popup: stations right after their body's orbit, bodies captured around a moon right after that moon.
+// 1.10.5: trash button: what you have on a captured asteroid or comet goes to the orbit of what it circles, as for moons, and the question
+//        says what is lost on one that circles the star (Discard.cs). "Luna" in MoonOrbits works in every language. An asteroid at the end
+//        of a moon's space elevator stays on its cable. ResizeMoons = false no longer leaves captured bodies around planets unsized.
 // 1.2.2: a body used up as a space elevator counterweight, or destroyed, leaves the popup at once (and stays out on load).
 using System;
 using System.Collections.Generic;
@@ -50,7 +53,7 @@ using Game.Info;
 
 namespace CapturedMoons
 {
-    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.10.4")]
+    [BepInPlugin("com.grimacester.solarexpanse.capturedmoons", "Captured Moons", "1.10.5")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -63,7 +66,7 @@ namespace CapturedMoons
             Logger.LogInfo(ModCredit.Line);
             Log = Logger;
             var cfg = Config.Bind("General", "MoonOrbits", "Luna",
-                "Moons whose orbit is listed in their planet's bottom-bar popup, right after the moon. Comma-separated names, * for every moon, empty for none.").Value ?? "";
+                "Moons whose orbit is listed in their planet's bottom-bar popup, right after the moon. Comma-separated names (English or as the game shows them), * for every moon, empty for none.").Value ?? "";
             foreach (var part in cfg.Split(','))
             {
                 var name = part.Trim();
@@ -108,6 +111,9 @@ namespace CapturedMoons
                 var built = AccessTools.Method(typeof(Game.ObjectInfoDataScripts.CustomFacilitiesAndModules.FacilityBonus), "SpaceElevatorPrefab3dViewAfterBuild");
                 if (built != null) h.Patch(built, postfix: new HarmonyMethod(typeof(Plugin), nameof(ElevatorPost)));
                 else Log.LogWarning("Captured Moons: space elevator hook not found; a counterweight asteroid stays in the popup until reload");
+                var scrap = AccessTools.Method(typeof(Game.ObjectInfoDataScripts.CustomFacilitiesAndModules.FacilityBonus), "Scrap", new[] { typeof(long), typeof(bool) });
+                if (scrap != null) h.Patch(scrap, postfix: new HarmonyMethod(typeof(Plugin), nameof(ScrapPost)) { priority = Priority.Last });
+                else Log.LogWarning("Captured Moons: space elevator scrap hook not found; its asteroid is back in the popup only after a reload");
             }
             catch (Exception e) { Log.LogWarning("Captured Moons: space elevator hook failed: " + e.Message); }
             try
@@ -139,8 +145,19 @@ namespace CapturedMoons
         internal static bool Gone(ObjectInfo o)
         {
             if (o == null) return true;
-            try { return o.IsUseInSpaceElevator || o.IsInGameDestroy; }
+            try { return AtElevator(o) || o.IsInGameDestroy; }
             catch { return false; }
+        }
+
+        // The end of a finished elevator. The game never takes its own mark back when the elevator is scrapped, only the connection.
+        internal static bool AtElevator(ObjectInfo o) { return o.IsUseInSpaceElevator && o.SpaceElevatorConnection != null; }
+
+        // Hangs on an elevator's cable, finished or being built: the game places it there and switches off its circling.
+        static bool OnCable(ObjectInfo o)
+        {
+            if (o.SpaceElevatorConnection == null) return false;
+            var fake = tFake == null ? null : o.gameObject.GetComponent(tFake) as Behaviour;
+            return o.IsUseInSpaceElevator || (fake != null && !fake.enabled);
         }
 
         static void FilterPost(ObjectInfo __0, ref bool __result)
@@ -155,7 +172,14 @@ namespace CapturedMoons
             if (m == null || m.objectTypes != EObjectTypes.Moons) return false;
             if (allMoonOrbits) return true;
             if (orbitMoons.Count == 0) return false;
-            try { return orbitMoons.Contains(m.ObjectName) || orbitMoons.Contains(m.TrueObjectName); }
+            try
+            {
+                if (orbitMoons.Contains(m.ObjectName) || orbitMoons.Contains(m.TrueObjectName)) return true;
+                // the name in the game's own key, e.g. CelestialBodiesNames.Phobos, is the English one; only Luna's is "Moon"
+                var key = m.idTranslation ?? "";
+                key = key.Substring(key.LastIndexOf('.') + 1);
+                return orbitMoons.Contains(key) || (key == "Moon" && orbitMoons.Contains("Luna"));
+            }
             catch { return false; }
         }
 
@@ -251,7 +275,7 @@ namespace CapturedMoons
         static string Chain(Transform t) { var parts = new List<string>(); for (int i = 0; t != null && i < 4; i++, t = t.parent) parts.Add(t.name); return string.Join(" < ", parts.ToArray()); }
         static void PlaceAtMoon(ObjectInfo a)
         {
-            if (a == null || a.gameObject == null) return;
+            if (a == null || a.gameObject == null || OnCable(a)) return;
             var moon = a.parentObjectInfo;
             while (moon != null && moon.objectTypes != EObjectTypes.Moons) moon = moon.parentObjectInfo;
             if (moon == null || moon.parentObjectInfo == null) return;
@@ -316,7 +340,7 @@ namespace CapturedMoons
                 try
                 {
                     if (a == null || a.gameObject == null) { circling.Remove(a); continue; }
-                    if (SharedOrbits.Handles(a)) { circling[a] = Vector3.zero; continue; }
+                    if (SharedOrbits.Handles(a) || OnCable(a)) { circling[a] = Vector3.zero; continue; }
                     var moon = a.parentObjectInfo;
                     while (moon != null && moon.objectTypes != EObjectTypes.Moons) moon = moon.parentObjectInfo;
                     if (moon == null || moon.parentObjectInfo == null) { circling.Remove(a); continue; }
@@ -401,7 +425,7 @@ namespace CapturedMoons
             {
                 foreach (var o in sized.Keys.Where(x => x == null).ToList()) sized.Remove(o);
                 captives.RemoveWhere(x => x == null);
-                if (sizeMoons) SizeMoons();
+                SizeMoons();
                 if (toSize.Count == 0) foreach (var a in captives) toSize.Enqueue(a);
                 LogEnds();
             }
@@ -438,6 +462,7 @@ namespace CapturedMoons
             float common = moons.GroupBy(o => Mathf.Round(FirstRadius(o) * 50f)).OrderByDescending(g => g.Count()).First().Average(o => FirstRadius(o));
             plainMoons.AddRange(moons.Where(o => FirstRadius(o) <= common * 1.05f));
             float refKm = plainMoons.Max(o => o.RadiusKM);
+            if (!sizeMoons) return;   // the list is still needed: bodies captured around a planet are sized against its moons
             int n = 0;
             foreach (var m in plainMoons) if (Shrink(m, common * Mathf.Max(Share(m.RadiusKM, refKm), moonMin), null)) n++;
             if (n > 0) Log.LogInfo("Drawn sizes of moons set (" + n + "): " + string.Join(", ", plainMoons.OrderByDescending(o => o.RadiusKM)
@@ -472,7 +497,7 @@ namespace CapturedMoons
 
         static void SizeCaptive(ObjectInfo a)
         {
-            if (a.IsUseInSpaceElevator) { Unshrink(a); return; }
+            if (AtElevator(a)) { Unshrink(a); return; }
             var moon = MoonOf(a);
             var beside = moon;
             float rockKm = RealRadius(a);
@@ -544,6 +569,22 @@ namespace CapturedMoons
                 Redraw(a);
             }
             catch (Exception e) { Log.LogWarning("Space elevator counterweight cleanup skipped: " + e.Message); }
+        }
+
+        // 1.10.5: the elevator is gone, its asteroid circles the body again and is back in the game's moon list.
+        static void ScrapPost(object __instance)
+        {
+            try
+            {
+                var a = fAsteroid != null ? fAsteroid.GetValue(__instance) as ObjectInfo : null;
+                if (a == null || a.SpaceElevatorConnection != null || a.IsInGameDestroy || Manager.LoadSaveManager.OnExtractAllFromSaveData) return;
+                captives.Add(a);
+                if (placeFix && MoonOf(a) != null) pending[a] = Time.realtimeSinceStartup + 1f;
+                SharedOrbits.Soon();
+                Log.LogInfo(a.ObjectName + " is free of its space elevator; redrawing the bottom bar");
+                Redraw(a);
+            }
+            catch (Exception e) { Log.LogWarning("Space elevator scrap cleanup skipped: " + e.Message); }
         }
 
         // 1.2.2: an asteroid destroyed in play (impact, scrap) leaves the popup without waiting for a reload.
