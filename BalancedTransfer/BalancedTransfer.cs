@@ -1,5 +1,6 @@
 // Part of Solar Expanse mods by grimacester: https://github.com/grimacester/solar-expanse-mods (MIT License)
 // 2.4.6: a route in the background is planned with the fuel the ship can load, so its flights are the Balanced ones the planner shows.
+// 2.4.7: background plans never go above the game's own pick unless the fuel check passes, and count the fuel of several ships right.
 // 2.4.5: a new route set to Balanced is remembered (the game fills in the two ends only inside the click, so they were empty here).
 // The choice is kept per route and per game: before, all routes between the same two bodies shared it, in every save.
 // Later legs are capped at the delta-v of the game's own pick, not of the cheapest window, and never arrive later than it.
@@ -63,7 +64,7 @@ using Game.UI.Windows.Elements.PlanMissionElements.PMScheduleElements;
 
 namespace BalancedTransfer
 {
-    [BepInPlugin("com.grimacester.solarexpanse.balancedtransfer", "Balanced Transfer", "2.4.6")]
+    [BepInPlugin("com.grimacester.solarexpanse.balancedtransfer", "Balanced Transfer", "2.4.7")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.balancedtransfer";
@@ -111,7 +112,7 @@ namespace BalancedTransfer
             n += Hook(h, AccessTools.Method(typeof(SpaceCraftCyclicalMissionController), "TryPlanCycleMission"), "ReplanPre", true);
             n += Hook(h, AccessTools.Method(typeof(CycleMissionManager), "AddCycleMission", new[] { typeof(SpacecraftConstructData), typeof(CycleMissionsData), typeof(List<ISpacecraftInfo>) }), "AddBuildingPost", false);
             n += Hook(h, AccessTools.Method(typeof(CycleMissionManager), "AddCycleMission", new[] { typeof(CustomUpdate.Spacecraft), typeof(CycleMissionsData), typeof(List<ISpacecraftInfo>) }), "AddShipPost", false);
-            Log.LogInfo("Balanced Transfer 2.4.6 active: " + n + "/9 hooks, fuel cap " + cfgMult.Value + "x, " + (routes.Count + own.Count(x => x.Value)) + " Balanced routes");
+            Log.LogInfo("Balanced Transfer 2.4.7 active: " + n + "/9 hooks, fuel cap " + cfgMult.Value + "x, " + (routes.Count + own.Count(x => x.Value)) + " Balanced routes");
         }
 
         int Hook(Harmony h, MethodBase target, string name, bool prefix)
@@ -383,6 +384,8 @@ namespace BalancedTransfer
                 // The game sets the fuel to 0 as step 5 opens, so its figure is 0 or the previous ship's here.
                 // In the background nothing refreshes it at all, so it can be another ship's.
                 if (opening || forCode) eff = LoadedDeltaV(__4, ve, opening);
+                // The fuel on board then also holds what the way home needs, so it is no measure for this leg (2.4.7).
+                if (forCode && __4.ReduceFuelToMinimum) eff = 0;
                 double dvCap = eff > dv0 ? eff * 0.98 : double.MaxValue;
                 if (forCode && dvCap < gamePickDv) dvCap = gamePickDv;
                 // In the background the ship's delta-v must be known, or the game's own pick is kept:
@@ -456,13 +459,13 @@ namespace BalancedTransfer
         static readonly AccessTools.FieldRef<DeltaVPicker, float> fJ3 = AccessTools.FieldRefAccess<DeltaVPicker, float>("minJ3");
         static void GamePick(DeltaVPicker p, bool thrust) { if (thrust) p.SetPosition(fI3(p), fJ3(p)); else p.SetPosition(fI2(p), fJ2(p)); }
 
-        // Delta-v of the ship as loaded (PlanMissionWindow.Update's own formula); a full tank while no fuel is set yet.
+        // Delta-v of the ship as loaded (the fuel is that of all ships on the flight, so the mass is too); a full tank while no fuel is set yet.
         static double LoadedDeltaV(PMMissionParameter par, double ve, bool orFull)
         {
             try
             {
-                double dry = (double)par.SC.GetMass() + par.CargoAll.CargoCurrent, fuel = par.CargoAll.cargoFuel.cargoMassPotencjal;
-                if (!(fuel > 0) && orFull) fuel = par.SC.GetTypeSpaceCraft().GetFuelCapacity(par.FlyCompany);
+                double dry = par.GetMassToCalculateFuel(), fuel = par.CargoAll.cargoFuel.cargoMassPotencjal;
+                if (!(fuel > 0) && orFull) fuel = par.SC.GetTypeSpaceCraft().GetFuelCapacity(par.FlyCompany) * (double)par.SCCount;
                 return dry > 0 && fuel > 0 ? (int)(ve * Math.Log((dry + fuel) / dry)) : 0;
             }
             catch { return 0; }
