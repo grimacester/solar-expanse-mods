@@ -9,6 +9,8 @@
 // 1.1.0: 1.0.0 only looked for catapult ships, but a surface-to-orbit mass driver route (e.g. Mimas ->
 // Mimas [orbit]) flies an orbital container launched by the mass driver facility, whose payload at low
 // gravity is huge. Now also capped when the route's launcher is the mass driver facility.
+// 1.6.0: a capped load is split evenly again when the route carries several resources; OnlyWaitForFullRoutes = false works; with
+// Cyclic Fastest Fix, which leaves a reserve behind itself, this mod adds none of its own (it was 20 t instead of 10).
 // 1.2.0: also the magnetic rails and the rotary (spin) launcher; the list is in config (Launchers).
 using System;
 using System.Linq;
@@ -24,7 +26,7 @@ using Game.UI.Windows.Elements.SpaceCraftConstructElements;
 
 namespace MassDriverCap
 {
-    [BepInPlugin("com.grimacester.solarexpanse.massdrivercap", "Mass Driver Cap", "1.5.1")]
+    [BepInPlugin("com.grimacester.solarexpanse.massdrivercap", "Mass Driver Cap", "1.6.0")]
     public class Plugin : BaseUnityPlugin
     {
         const string HarmonyId = "com.grimacester.solarexpanse.massdrivercap";
@@ -54,7 +56,7 @@ namespace MassDriverCap
             var target = AccessTools.Method(typeof(ObjectInfoData), "ResourcePriceToLoad");
             if (target == null) { Log.LogWarning("Mass Driver Cap: game method not found (game updated?); not active"); return; }
             new Harmony(HarmonyId).Patch(target, postfix: new HarmonyMethod(typeof(Plugin).GetMethod("Post", BindingFlags.Static | BindingFlags.NonPublic)));
-            Log.LogInfo("Mass Driver Cap 1.5.1 active: full load capped at " + cfgMax.Value + " t" + (cfgOnlyWait.Value ? " (wait-for-full routes only)" : ""));
+            Log.LogInfo("Mass Driver Cap 1.6.0 active: full load capped at " + cfgMax.Value + " t" + (cfgOnlyWait.Value ? " (wait-for-full routes only)" : ""));
         }
 
         static readonly System.Collections.Generic.HashSet<string> seenLv = new System.Collections.Generic.HashSet<string>();
@@ -79,6 +81,32 @@ namespace MassDriverCap
         // When the route's resources together have at least the cap waiting, move the scarce ones' shortfall
         // onto the plentiful ones (in the game's proportions), so the launch goes with a full capped load.
         // Scarce resources then go with what is there. Below the cap in total, it keeps waiting as before.
+        // Cyclic Fastest Fix already takes its own reserve off the stock the game sees here, except for supplies. The larger of the two stays.
+        static BepInEx.Configuration.ConfigEntry<double> other; static bool looked;
+        static double Reserve(ScriptableObjectScripts.ResourceDefinition rd)
+        {
+            if (!looked)
+            {
+                looked = true;
+                BepInEx.PluginInfo p;
+                if (BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue("com.grimacester.solarexpanse.cyclicfastestfix", out p) && p.Instance != null)
+                    p.Instance.Config.TryGetEntry("CargoReserve", "ReserveTonnes", out other);
+            }
+            double theirs = other == null || rd != null && rd.ID == "id_resource_supply" ? 0 : Math.Max(0, other.Value);
+            return Math.Max(0, cfgReserve.Value - theirs);
+        }
+
+        // The cap in equal shares for the route's cargo slots, as the game splits a full load. Null for routes that end after a set amount.
+        static ResourcePrice Split(CycleMissionsData d, Game.Info.ObjectInfo start, double max)
+        {
+            if (d == null || (int)d.Ends == 3) return null;
+            var cargo = start == d.A ? d.cargoAllStart : d.cargoAllEnd;
+            if (cargo == null || cargo.Tab == null) return null;
+            var slots = cargo.Tab.Where(r => r != null).ToList();
+            if (slots.Count == 0) return null;
+            return new ResourcePrice(slots.GroupBy(r => r).Select(g => new ResourcePriceOne(g.Key, Math.Floor(max * g.Count() / slots.Count))).ToList());
+        }
+
         static string Rebalance(ResourcePrice price, Game.Info.ObjectInfo start, Spacecraft sc, double max)
         {
             if (!cfgRebalance.Value || start == null || sc == null) return "";
@@ -87,7 +115,7 @@ namespace MassDriverCap
             var list = price.ListResources.Where(r => r != null && r.Price > 0 && r.ResourceDefinition != null).ToList();
             if (list.Count < 1) return "";
             var share = list.Select(r => r.Price).ToArray();
-            var avail = list.Select(r => Math.Max(0, data.CheckResources(r.ResourceDefinition) - cfgReserve.Value)).ToArray();   // 1.4.0: always leave ReserveTonnes behind
+            var avail = list.Select(r => Math.Max(0, data.CheckResources(r.ResourceDefinition) - Reserve(r.ResourceDefinition))).ToArray();   // 1.4.0: always leave ReserveTonnes behind
             if (list.Select((r, i) => avail[i] >= share[i]).All(x => x)) return " (all waiting)";
             if (avail.Sum() < max) return " (waiting: " + avail.Sum().ToString("0") + " t of " + max.ToString("0") + " t here)";
             var take = new double[list.Count];
@@ -119,8 +147,10 @@ namespace MassDriverCap
                 if (!type.MagneticCatapult && !IsMassDriverLauncher(__4)) return;
                 // 1.5.0: "fly with what is available" routes keep the game's behaviour, except that each
                 // resource's load stops ReserveTonnes short of emptying the body.
-                if (__0 == ECargoStart.FlyWithWhatIsAvailable && cfgReserve.Value > 0 && cfgReserveAny.Value)
+                if (__0 == ECargoStart.FlyWithWhatIsAvailable)
                 {
+                    bool hold = cfgReserveAny.Value && cfgReserve.Value > 0;
+                    if (!hold && cfgOnlyWait.Value) return;
                     var data = __2 != null ? __2.GetObjectInfoData(__3.GetCompany()) : null;
                     if (data == null) return;
                     var copy = __result * 1.0;   // new object; the game's own result is left untouched
@@ -128,9 +158,11 @@ namespace MassDriverCap
                     foreach (var r in copy.ListResources)
                     {
                         if (r == null || r.ResourceDefinition == null || r.Price <= 0) continue;
-                        double room = Math.Max(0, Math.Floor(data.CheckResources(r.ResourceDefinition) - cfgReserve.Value));
-                        if (r.Price > room) { r.Price = room; held++; }
+                        double room = Math.Max(0, Math.Floor(data.CheckResources(r.ResourceDefinition) - Reserve(r.ResourceDefinition)));
+                        if (hold && r.Price > room) { r.Price = room; held++; }
                     }
+                    double all = copy.ListResources.Where(r => r != null && r.Price > 0).Sum(r => r.Price);
+                    if (!cfgOnlyWait.Value && all > max) copy = copy * (max / all);
                     __result = copy;
                     if (held > 0 && anyLogs++ < 20)
                         Log.LogInfo("Mass driver" + (__1 != null && !string.IsNullOrEmpty(__1.customNameFromPlanMission) ? " " + __1.customNameFromPlanMission : "") + ": any-available load leaves " + cfgReserve.Value.ToString("0") + " t of " + held + " resource(s) behind");
@@ -140,8 +172,7 @@ namespace MassDriverCap
                 double total = 0;
                 foreach (var r in __result.ListResources) if (r != null && r.Price > 0) total += r.Price;
                 if (total <= max) return;
-                double f = max / total;
-                __result = __result * f;   // new object; the game's own result is left untouched
+                __result = Split(__1, __2, max) ?? __result * (max / total);   // new object; the game's own result is left untouched
                 string name = __1 != null && !string.IsNullOrEmpty(__1.customNameFromPlanMission) ? " " + __1.customNameFromPlanMission : "";
                 string fill = Rebalance(__result, __2, __3, max);
                 if (logs++ < 40)
