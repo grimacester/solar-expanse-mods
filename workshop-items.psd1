@@ -17,6 +17,7 @@
   MissionNames      = 'MissionNames', 'RouteSaveFix', 'RouteEditFix'                                                 # the save gave catapult routes one shared name
   PlannerAutoSelect = 'PlannerAutoSelect', 'FleetLaunchFix', 'DeltaVGuard'                           # the planner's ship list and delta-v
   FarTransferWindow = 'FarTransferWindow', 'DeltaVGuard'                                             # planner delta-v
+  ElevationMaps     = 'ElevationMaps'                                                                # DLL plus its maps folder
   OuterBelts        = 'OuterBelts', 'AsteroidMassFix', 'CapturedDistanceFix', 'FleetLaunchFix'       # whole-asteroid pushes, captured bodies
   CapturedMoons     = 'CapturedMoons', 'AsteroidMassFix', 'CapturedDistanceFix', 'ElevatorLoadFix', 'FleetLaunchFix', 'DeltaVGuard', 'CapturedFreightFix'
   ImpactMaterials   = 'ImpactMaterials', 'AsteroidMassFix', 'ElevatorLoadFix', 'FleetLaunchFix'      # pushes, counterweights

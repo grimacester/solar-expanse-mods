@@ -53,6 +53,8 @@ foreach ($item in $items.Keys | Sort-Object) {
   # Teddit data shipped inside an item (Teddit loads plugins\<id>\teddit.json; without Teddit the files are ignored)
   $data = @{ HabitabilityRework = 'HabitabilityRework'; MirrorReadout = 'SolarCannon'; ImpactMaterials = 'AsteroidImpact'; RealisticClimate = 'BoschReactor'; MoonFreight = 'MoonFreight' }
   if ($data[$item]) { Copy-Item "$PSScriptRoot\TedditMods\$($data[$item])\*" "$Out\$item\" -Recurse }
+  # height maps next to the DLL
+  if (Test-Path "$PSScriptRoot\$item\maps") { Copy-Item "$PSScriptRoot\$item\maps" "$Out\$item\maps" -Recurse }
   '{0,-26} {1}' -f $item, (($items[$item] | % { "$_ $($plugins[$_].Version)" }) -join ', ')
 }
 # Notes: every item says which base-game fixes it carries.
