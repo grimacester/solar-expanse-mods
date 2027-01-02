@@ -176,12 +176,9 @@ namespace HabitabilityRework
         // The radiation tooltip's own words: harmless, within worker limits, anything worse.
         internal static int DoseLevel(double mSv) { return mSv < 2.4 ? 2 : mSv < 20 ? 1 : 0; }
 
-        // Share of the surface under water for a water amount in "ideal" units (the game's ideal is Earth's ocean per surface area, 71% there).
-        internal static double SeaShare(double ratio) { return 1 - Math.Exp(-1.238 * Math.Max(0, ratio)); }
-        // What the tooltip shows (playtest 2026-12-29): up to the ideal the share of the surface under water, above it the amount of water
-        // in proportion (71 = one ideal), so it passes 100 and says how much there is to remove. The two meet at the ideal; the number
-        // never jumps or falls. Display only: Realistic Climate's sea cover stays under 100.
-        internal static double SeaPercent(double ratio) { return 100 * Math.Max(SeaShare(ratio), SeaShare(1) * ratio); }
+        // What the tooltip shows as sea: 71% at the ideal amount of water, like Earth, and in proportion below and above it (half the ideal = 36%).
+        // Over 100% says how much there is to remove. Display only: Realistic Climate has its own sea cover.
+        internal static double SeaPercent(double ratio) { return 71 * Math.Max(0, ratio); }
         // Green is the Agricultural Complex's own range (0.3-1.2 of the ideal); red is next to no sea, or next to no land.
         const double FarmWaterMin = 0.3, FarmWaterMax = 1.2;
         internal static int WaterLevel(double ratio) { return ratio < 0.03 || ratio > 3 ? 0 : ratio < FarmWaterMin || ratio > FarmWaterMax ? 1 : 2; }

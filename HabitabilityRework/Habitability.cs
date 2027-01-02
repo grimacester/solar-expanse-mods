@@ -128,7 +128,7 @@ namespace HabitabilityRework
             try
             {
                 h.Patch(AccessTools.Method(typeof(CanBuildParameter), "CanBuildCheckHabitabilityParametersAndPlanetCharacteristic"),
-                    prefix: new HarmonyMethod(typeof(Hab), "GatePrefix"));
+                    prefix: new HarmonyMethod(typeof(Hab), "GatePrefix"), finalizer: new HarmonyMethod(typeof(Hab), "GateDone"));
                 ok++;
             }
             catch (Exception e) { Plugin.Log.LogError("habitability build-gate hook failed: " + e); }
@@ -146,7 +146,7 @@ namespace HabitabilityRework
         }
 
         static System.Reflection.FieldInfo pmTarget, pmCargo, pmCrewReason, pmCantLaunch = AccessTools.Field(typeof(PMMissionParameter), "checkHabitabilityReasonCantLaunch");
-        static readonly HashSet<ObjectInfo> landLogged = new HashSet<ObjectInfo>();
+        static readonly HashSet<string> landLogged = new HashSet<string>();
 
         // switched on, and only as far as they get power (1 = all they need)
         // The game sets that share only where there is some power or a working consumer; without either it stays at 1.
@@ -182,7 +182,8 @@ namespace HabitabilityRework
         // replaced by "outdoor work must not be lethal" (with the colony's own shields); 0g habitats up to SpinMaxGravity;
         // cloud cities only where a floating band exists. Other limits (gravity, pressure) stay the game's.
         static readonly HashSet<string> radLogged = new HashSet<string>();
-        static readonly Dictionary<ObjectInfo, KeyValuePair<float, double>> radCache = new Dictionary<ObjectInfo, KeyValuePair<float, double>>();
+        static readonly Dictionary<ObjectInfoData, KeyValuePair<float, double>> radCache = new Dictionary<ObjectInfoData, KeyValuePair<float, double>>();
+        static Company builder;   // who asks "can this be built here" right now; the check below it only knows the place
         static int podLogs;
         static void PodStationPostfix(ObjectInfoData __instance, Data.ScriptableObject.FacilityBaseDescriptor __0, ref bool __result)
         {
@@ -265,20 +266,20 @@ namespace HabitabilityRework
             {
                 if (Convert.ToInt32(__instance.terraformParameterSettingsCanBuild) != 5) return true;
                 KeyValuePair<float, double> hit; double outdoor;
-                if (radCache.TryGetValue(__0, out hit) && Time.unscaledTime - hit.Key < 2f) outdoor = hit.Value;
+                var who = builder ?? Player();
+                var d = who != null ? __0.GetObjectInfoData(who) : null;
+                if (d != null && radCache.TryGetValue(d, out hit) && Time.unscaledTime - hit.Key < 2f) outdoor = hit.Value;
                 else
                 {
                     var e = EnvOf(__0, __0.HabitabilityParameters);
-                    var player = Player();
-                    var d = player != null ? __0.GetObjectInfoData(player) : null;
-                    outdoor = ScoreOf(e, e.station ? Housing.Station : Housing.Surface, d != null && CountShields(d, __0) > 0, Done(player)).outdoor;
+                    outdoor = ScoreOf(e, e.station ? Housing.Station : Housing.Surface, d != null && CountShields(d, __0) > 0, Done(who)).outdoor;
                     if (radCache.Count > 500) radCache.Clear();
-                    radCache[__0] = new KeyValuePair<float, double>(Time.unscaledTime, outdoor);
+                    if (d != null) radCache[d] = new KeyValuePair<float, double>(Time.unscaledTime, outdoor);
                 }
                 var sc = new Score { outdoor = outdoor };
                 bool tooHigh = sc.outdoor > Plugin.FacilityMaxDose.Value;
                 __result = (CanBuildParameter.TerraformParameterOneCanBuild.CheckResult)(tooHigh ? 1 : 0);
-                string key = (__1 != null ? __1.ID : "?") + "@" + SafeName(__0);
+                string key = (__1 != null ? __1.ID : "?") + "@" + SafeName(__0) + (who == null || who == Player() ? "" : " for " + who.ID);
                 if (radLogged.Count < 200 && radLogged.Add(key))
                     Plugin.Log.LogInfo(string.Format(CultureInfo.InvariantCulture, "habitability: build check for {0}: outdoor {1:0.#} mSv/yr vs limit {2:0} -> {3} (game R limit {4:0.##}, game R {5:0.##})",
                         key, sc.outdoor, Plugin.FacilityMaxDose.Value, tooHigh ? "too high" : "ok", __instance.max, __0.HabitabilityParameters != null ? __0.HabitabilityParameters.radiation : double.NaN));
@@ -287,8 +288,11 @@ namespace HabitabilityRework
             catch (Exception ex) { if (habErrors++ < 5) Plugin.Log.LogWarning("habitability radiation build check left to the game: " + ex.Message); return true; }
         }
 
+        static void GateDone() { builder = null; }
+
         static bool GatePrefix(CanBuildParameter __instance, ObjectInfoData __0, Data.ScriptableObject.FacilityBaseDescriptor __1, ref bool __result)
         {
+            builder = __0 != null ? __0.company : null;
             if (!HabOn || __0 == null || __1 == null || oidObject == null) return true;
             try
             {
@@ -331,6 +335,7 @@ namespace HabitabilityRework
         }
 
         // Crews cannot land where outdoor work is lethal, until a magnetic shield is on the surface.
+        // 2.9.4: judged by the buildings and techs of the company that flies, not always the player's.
         static void LandingPostfix(PMMissionParameter __instance, bool __0, ref bool __result)
         {
             if (!HabOn || __instance == null || pmTarget == null || pmCargo == null) return;
@@ -345,10 +350,11 @@ namespace HabitabilityRework
                 bool flagged = pmCrewReason != null && Convert.ToBoolean(pmCrewReason.GetValue(__instance));
                 if (!crew && !flagged) return;
                 if (__0 && !flagged) return;
-                var player = Player();
-                var d = player != null ? target.GetObjectInfoData(player) : null;
+                var who = __instance.FlyCompany ?? Player();
+                var d = who != null ? target.GetObjectInfoData(who) : null;
                 var e = EnvOf(target, target.HabitabilityParameters);
-                var done = Done(player);
+                var done = Done(who);
+                string flies = who == null || who == Player() ? "" : " for " + who.ID;
                 Housing hb;
                 bool livable = !ReadyScore(d, e, done, out hb).blocked;
                 bool floating = hb == Housing.Cloud;
@@ -359,14 +365,14 @@ namespace HabitabilityRework
                     {
                         pmCrewReason.SetValue(__instance, false);
                         if (crew && !__0) __result = !Convert.ToBoolean(pmCantLaunch.GetValue(__instance));   // crew was the only "no"
-                        if (landLogged.Add(target)) Plugin.Log.LogInfo("habitability: crewed landing on " + SafeName(target) + " allowed" + (floating ? " (floating city)" : ""));
+                        if (landLogged.Add(SafeName(target) + flies)) Plugin.Log.LogInfo("habitability: crewed landing on " + SafeName(target) + " allowed" + flies + (floating ? " (floating city)" : ""));
                     }
                     return;
                 }
                 if (!crew || __0 || !__result) return;
                 if (pmCrewReason != null) pmCrewReason.SetValue(__instance, true);
                 __result = false;
-                if (landLogged.Add(target)) Plugin.Log.LogInfo("habitability: crewed landing on " + SafeName(target) + " blocked (outdoor work lethal; ship a magnetic shield first)");
+                if (landLogged.Add(SafeName(target) + flies)) Plugin.Log.LogInfo("habitability: crewed landing on " + SafeName(target) + " blocked" + flies + " (outdoor work lethal; ship a magnetic shield first)");
             }
             catch (Exception ex) { if (habErrors++ < 5) Plugin.Log.LogWarning("habitability landing check skipped: " + ex); }
         }
