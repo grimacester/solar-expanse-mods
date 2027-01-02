@@ -1,0 +1,63 @@
+# SimpleResearchChanges, a Solar Expanse mod by grimacester. Language: ko-KO. How to correct a text: lang/README.md
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8\n"
+
+#: Complex.cs
+msgid "Adds {0} research per hour with full crew and power."
+msgstr "승무원과 전력이 충분하면 시간당 연구 {0} 추가."
+
+#: Complex.cs
+msgid "Science and Education Complex"
+msgstr "과학 교육 단지"
+
+#: Complex.cs
+msgid "The universities and research centers of your home world. All of your basic research is done here: {0} per hour, before bonuses."
+msgstr "모행성의 대학과 연구 센터입니다. 모든 기본 연구가 이곳에서 이루어집니다: 시간당 {0} (보너스 적용 전)."
+
+#: SimpleResearchChanges.cs
+msgid "No lab possible"
+msgstr "여기에 연구소 불가"
+
+#: SimpleResearchChanges.cs
+msgid "Labs {0}/{1}"
+msgstr "연구소 {0}/{1}"
+
+#: SimpleResearchChanges.cs
+msgid "One more lab for every {0} people"
+msgstr "인구 {0}명마다 연구소 1개 추가"
+
+#: SimpleResearchChanges.cs
+msgid "One lab on this world"
+msgstr "이 천체에 연구소 1개"
+
+#: SimpleResearchChanges.cs
+msgid "Your Science and Education Complex does the research here"
+msgstr "이곳의 연구는 과학 교육 단지가 담당합니다"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all asteroids of this type"
+msgstr "이 유형의 모든 소행성에 연구소 1개"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all comets"
+msgstr "모든 혜성에 연구소 1개"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all tiny moons"
+msgstr "모든 초소형 위성에 연구소 1개"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all stations of {0} and its moons"
+msgstr "{0} 및 그 위성의 모든 정거장에 연구소 1개"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all stations in solar orbit"
+msgstr "태양 궤도의 모든 정거장에 연구소 1개"
+
+#: SimpleResearchChanges.cs
+msgid "Lab at: {0}"
+msgstr "연구소 위치: {0}"
+
+#: SimpleResearchChanges.cs
+msgid "LABS"
+msgstr "연구소"

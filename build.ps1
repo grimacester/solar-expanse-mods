@@ -22,7 +22,7 @@ if (-not (Test-Path $Csc)) { throw "C# compiler not found at $Csc (see README, B
 $m = "$Game\Solar Expanse_Data\Managed"
 $b = "$Game\BepInEx\core"
 $refs = @("$b\BepInEx.dll", "$b\0Harmony.dll", "$m\Assembly-CSharp.dll", "$m\UnityEngine.dll", "$m\UnityEngine.CoreModule.dll",
-          "$m\UnityEngine.UI.dll", "$m\UnityEngine.UIModule.dll", "$m\Unity.TextMeshPro.dll", "$m\GoodLines.Runtime.dll", "$m\UnityEngine.InputLegacyModule.dll", "$m\UnityEngine.IMGUIModule.dll", "$m\UnityEngine.AssetBundleModule.dll", "$m\UnityEngine.ImageConversionModule.dll", "$m\UnityEngine.PhysicsModule.dll", "$m\Sirenix.Serialization.dll", "$m\Newtonsoft.Json.dll", "$m\Sirenix.Utilities.dll", "$m\Sirenix.OdinInspector.Attributes.dll", "$m\Sirenix.Serialization.Config.dll", "$m\netstandard.dll", "$m\UniTask.dll", "$m\BehaviorDesigner.Runtime.dll") | ? { Test-Path $_ }
+          "$m\UnityEngine.UI.dll", "$m\UnityEngine.UIModule.dll", "$m\Unity.TextMeshPro.dll", "$m\UnityEngine.TextCoreFontEngineModule.dll", "$m\GoodLines.Runtime.dll", "$m\UnityEngine.InputLegacyModule.dll", "$m\UnityEngine.IMGUIModule.dll", "$m\UnityEngine.AssetBundleModule.dll", "$m\UnityEngine.ImageConversionModule.dll", "$m\UnityEngine.PhysicsModule.dll", "$m\Sirenix.Serialization.dll", "$m\Newtonsoft.Json.dll", "$m\Sirenix.Utilities.dll", "$m\Sirenix.OdinInspector.Attributes.dll", "$m\Sirenix.Serialization.Config.dll", "$m\netstandard.dll", "$m\UniTask.dll", "$m\BehaviorDesigner.Runtime.dll") | ? { Test-Path $_ }
 $r = $refs | % { "/r:`"$_`"" }
 $repoUrl = 'https://github.com/grimacester/solar-expanse-mods'
 $utf8 = New-Object Text.UTF8Encoding $false
@@ -51,7 +51,9 @@ Get-ChildItem $PSScriptRoot -Directory | ? { Test-Path "$($_.FullName)\$($_.Name
   New-Item -ItemType Directory -Force "$PSScriptRoot\out\$name" | Out-Null
   # files in <Mod>\embedded\ go into the DLL as resources, by file name
   $emb = @(if (Test-Path "$($_.FullName)\embedded") { Get-ChildItem "$($_.FullName)\embedded" -File | % { "/resource:`"$($_.FullName)`",$($_.Name)" } })
-  & $Csc /nologo /langversion:latest /target:library /optimize+ /deterministic /out:"$PSScriptRoot\out\$name\$name.dll" $r $emb (Get-ChildItem $_.FullName -Filter *.cs | % FullName) "$gen\ModInfo.g.cs"
+  # translations: the files in <Mod>\lang\ go in as lang.<language>.po, read by shared\Lang.cs
+  $lang = @(if (Test-Path "$($_.FullName)\lang") { "$PSScriptRoot\shared\Lang.cs"; Get-ChildItem "$($_.FullName)\lang" -Filter *.po | % { "/resource:`"$($_.FullName)`",lang.$($_.Name)" } })
+  & $Csc /nologo /langversion:latest /target:library /optimize+ /deterministic /out:"$PSScriptRoot\out\$name\$name.dll" $r $emb $lang (Get-ChildItem $_.FullName -Filter *.cs | % FullName) "$gen\ModInfo.g.cs"
   if ($LASTEXITCODE -ne 0) { throw "build failed: $name" }
   "built out\$name\$name.dll ($ver$(if ($Unsigned) { ', unsigned' }))"
 }

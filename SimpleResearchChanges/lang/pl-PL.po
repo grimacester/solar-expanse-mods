@@ -1,0 +1,63 @@
+# SimpleResearchChanges, a Solar Expanse mod by grimacester. Language: pl-PL. How to correct a text: lang/README.md
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8\n"
+
+#: Complex.cs
+msgid "Adds {0} research per hour with full crew and power."
+msgstr "Dodaje {0} badań na godzinę przy pełnej załodze i zasilaniu."
+
+#: Complex.cs
+msgid "Science and Education Complex"
+msgstr "Kompleks naukowo-edukacyjny"
+
+#: Complex.cs
+msgid "The universities and research centers of your home world. All of your basic research is done here: {0} per hour, before bonuses."
+msgstr "Uniwersytety i ośrodki badawcze twojej ojczystej planety. Tu powstają wszystkie twoje podstawowe badania: {0} na godzinę, przed premiami."
+
+#: SimpleResearchChanges.cs
+msgid "No lab possible"
+msgstr "Laboratorium niemożliwe"
+
+#: SimpleResearchChanges.cs
+msgid "Labs {0}/{1}"
+msgstr "Laboratoria {0}/{1}"
+
+#: SimpleResearchChanges.cs
+msgid "One more lab for every {0} people"
+msgstr "Jedno laboratorium więcej na każde {0} osób"
+
+#: SimpleResearchChanges.cs
+msgid "One lab on this world"
+msgstr "Jedno laboratorium na tym świecie"
+
+#: SimpleResearchChanges.cs
+msgid "Your Science and Education Complex does the research here"
+msgstr "Badania prowadzi tu twój kompleks naukowo-edukacyjny"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all asteroids of this type"
+msgstr "Jedno laboratorium na wszystkie asteroidy tego typu"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all comets"
+msgstr "Jedno laboratorium na wszystkie komety"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all tiny moons"
+msgstr "Jedno laboratorium na wszystkie maleńkie księżyce"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all stations of {0} and its moons"
+msgstr "Jedno laboratorium na wszystkie stacje: {0} i księżyce"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all stations in solar orbit"
+msgstr "Jedno laboratorium na wszystkie stacje na orbicie słonecznej"
+
+#: SimpleResearchChanges.cs
+msgid "Lab at: {0}"
+msgstr "Laboratorium: {0}"
+
+#: SimpleResearchChanges.cs
+msgid "LABS"
+msgstr "LABORATORIA"

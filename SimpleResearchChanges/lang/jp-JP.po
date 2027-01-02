@@ -1,0 +1,63 @@
+# SimpleResearchChanges, a Solar Expanse mod by grimacester. Language: jp-JP. How to correct a text: lang/README.md
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8\n"
+
+#: Complex.cs
+msgid "Adds {0} research per hour with full crew and power."
+msgstr "乗員と電力が十分なら、1時間あたり研究+{0}。"
+
+#: Complex.cs
+msgid "Science and Education Complex"
+msgstr "科学教育複合施設"
+
+#: Complex.cs
+msgid "The universities and research centers of your home world. All of your basic research is done here: {0} per hour, before bonuses."
+msgstr "母星の大学と研究センター。基礎研究はすべてここで行われます：1時間あたり{0}（ボーナス適用前）。"
+
+#: SimpleResearchChanges.cs
+msgid "No lab possible"
+msgstr "ここには研究所不可"
+
+#: SimpleResearchChanges.cs
+msgid "Labs {0}/{1}"
+msgstr "研究所 {0}/{1}"
+
+#: SimpleResearchChanges.cs
+msgid "One more lab for every {0} people"
+msgstr "人口{0}人ごとに研究所をもう1つ"
+
+#: SimpleResearchChanges.cs
+msgid "One lab on this world"
+msgstr "この天体に研究所1つ"
+
+#: SimpleResearchChanges.cs
+msgid "Your Science and Education Complex does the research here"
+msgstr "ここでの研究は科学教育複合施設が行います"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all asteroids of this type"
+msgstr "このタイプの小惑星全体で研究所1つ"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all comets"
+msgstr "彗星全体で研究所1つ"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all tiny moons"
+msgstr "極小衛星全体で研究所1つ"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all stations of {0} and its moons"
+msgstr "{0}とその衛星の全ステーションで研究所1つ"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all stations in solar orbit"
+msgstr "太陽周回軌道の全ステーションで研究所1つ"
+
+#: SimpleResearchChanges.cs
+msgid "Lab at: {0}"
+msgstr "研究所の場所: {0}"
+
+#: SimpleResearchChanges.cs
+msgid "LABS"
+msgstr "研究所"

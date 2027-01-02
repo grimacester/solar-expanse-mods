@@ -1,0 +1,63 @@
+# SimpleResearchChanges, a Solar Expanse mod by grimacester. Language: zh-CN. How to correct a text: lang/README.md
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8\n"
+
+#: Complex.cs
+msgid "Adds {0} research per hour with full crew and power."
+msgstr "人员和电力充足时，每小时增加 {0} 研究。"
+
+#: Complex.cs
+msgid "Science and Education Complex"
+msgstr "科学教育综合体"
+
+#: Complex.cs
+msgid "The universities and research centers of your home world. All of your basic research is done here: {0} per hour, before bonuses."
+msgstr "您母星上的大学和研究中心。您的全部基础研究都在这里进行：每小时 {0}（未计加成）。"
+
+#: SimpleResearchChanges.cs
+msgid "No lab possible"
+msgstr "此处不可建实验室"
+
+#: SimpleResearchChanges.cs
+msgid "Labs {0}/{1}"
+msgstr "实验室 {0}/{1}"
+
+#: SimpleResearchChanges.cs
+msgid "One more lab for every {0} people"
+msgstr "每 {0} 人可多建一座实验室"
+
+#: SimpleResearchChanges.cs
+msgid "One lab on this world"
+msgstr "此星球限一座实验室"
+
+#: SimpleResearchChanges.cs
+msgid "Your Science and Education Complex does the research here"
+msgstr "此处的研究由您的科学教育综合体负责"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all asteroids of this type"
+msgstr "所有此类小行星共限一座实验室"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all comets"
+msgstr "所有彗星共限一座实验室"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all tiny moons"
+msgstr "所有微型卫星共限一座实验室"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all stations of {0} and its moons"
+msgstr "{0}及其卫星的所有空间站共限一座实验室"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all stations in solar orbit"
+msgstr "太阳轨道上的所有空间站共限一座实验室"
+
+#: SimpleResearchChanges.cs
+msgid "Lab at: {0}"
+msgstr "实验室位于：{0}"
+
+#: SimpleResearchChanges.cs
+msgid "LABS"
+msgstr "实验室"

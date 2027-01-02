@@ -1,0 +1,63 @@
+# SimpleResearchChanges, a Solar Expanse mod by grimacester. Language: es-ES. How to correct a text: lang/README.md
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8\n"
+
+#: Complex.cs
+msgid "Adds {0} research per hour with full crew and power."
+msgstr "Aporta {0} de investigación por hora con tripulación y energía completas."
+
+#: Complex.cs
+msgid "Science and Education Complex"
+msgstr "Complejo científico y educativo"
+
+#: Complex.cs
+msgid "The universities and research centers of your home world. All of your basic research is done here: {0} per hour, before bonuses."
+msgstr "Las universidades y centros de investigación de tu mundo natal. Toda tu investigación básica se hace aquí: {0} por hora, antes de bonificaciones."
+
+#: SimpleResearchChanges.cs
+msgid "No lab possible"
+msgstr "Laboratorio no posible"
+
+#: SimpleResearchChanges.cs
+msgid "Labs {0}/{1}"
+msgstr "Laboratorios {0}/{1}"
+
+#: SimpleResearchChanges.cs
+msgid "One more lab for every {0} people"
+msgstr "Un laboratorio más por cada {0} personas"
+
+#: SimpleResearchChanges.cs
+msgid "One lab on this world"
+msgstr "Un laboratorio en este mundo"
+
+#: SimpleResearchChanges.cs
+msgid "Your Science and Education Complex does the research here"
+msgstr "Tu complejo científico y educativo investiga aquí"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all asteroids of this type"
+msgstr "Un laboratorio para todos los asteroides de este tipo"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all comets"
+msgstr "Un laboratorio para todos los cometas"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all tiny moons"
+msgstr "Un laboratorio para todas las lunas diminutas"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all stations of {0} and its moons"
+msgstr "Un laboratorio para todas las estaciones de {0} y sus lunas"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all stations in solar orbit"
+msgstr "Un laboratorio para todas las estaciones en órbita solar"
+
+#: SimpleResearchChanges.cs
+msgid "Lab at: {0}"
+msgstr "Laboratorio en: {0}"
+
+#: SimpleResearchChanges.cs
+msgid "LABS"
+msgstr "LABORATORIOS"

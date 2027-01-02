@@ -1,0 +1,63 @@
+# SimpleResearchChanges, a Solar Expanse mod by grimacester. Language: tr-TR. How to correct a text: lang/README.md
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8\n"
+
+#: Complex.cs
+msgid "Adds {0} research per hour with full crew and power."
+msgstr "Tam mürettebat ve enerjiyle saatte {0} araştırma ekler."
+
+#: Complex.cs
+msgid "Science and Education Complex"
+msgstr "Bilim ve Eğitim Kompleksi"
+
+#: Complex.cs
+msgid "The universities and research centers of your home world. All of your basic research is done here: {0} per hour, before bonuses."
+msgstr "Ana dünyanın üniversiteleri ve araştırma merkezleri. Tüm temel araştırman burada yapılır: bonuslar hariç saatte {0}."
+
+#: SimpleResearchChanges.cs
+msgid "No lab possible"
+msgstr "Laboratuvar kurulamaz"
+
+#: SimpleResearchChanges.cs
+msgid "Labs {0}/{1}"
+msgstr "Laboratuvar {0}/{1}"
+
+#: SimpleResearchChanges.cs
+msgid "One more lab for every {0} people"
+msgstr "Her {0} kişi için bir laboratuvar daha"
+
+#: SimpleResearchChanges.cs
+msgid "One lab on this world"
+msgstr "Bu dünyada bir laboratuvar"
+
+#: SimpleResearchChanges.cs
+msgid "Your Science and Education Complex does the research here"
+msgstr "Buradaki araştırmayı Bilim ve Eğitim Kompleksin yapıyor"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all asteroids of this type"
+msgstr "Bu türdeki tüm asteroitler için bir laboratuvar"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all comets"
+msgstr "Tüm kuyruklu yıldızlar için bir laboratuvar"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all tiny moons"
+msgstr "Tüm minik uydular için bir laboratuvar"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all stations of {0} and its moons"
+msgstr "{0} ve uydularındaki tüm istasyonlar için bir laboratuvar"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all stations in solar orbit"
+msgstr "Güneş yörüngesindeki tüm istasyonlar için bir laboratuvar"
+
+#: SimpleResearchChanges.cs
+msgid "Lab at: {0}"
+msgstr "Laboratuvar: {0}"
+
+#: SimpleResearchChanges.cs
+msgid "LABS"
+msgstr "LABORATUVARLAR"

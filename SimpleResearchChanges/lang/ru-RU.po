@@ -1,0 +1,63 @@
+# SimpleResearchChanges, a Solar Expanse mod by grimacester. Language: ru-RU. How to correct a text: lang/README.md
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8\n"
+
+#: Complex.cs
+msgid "Adds {0} research per hour with full crew and power."
+msgstr "Даёт {0} исследований в час при полном экипаже и питании."
+
+#: Complex.cs
+msgid "Science and Education Complex"
+msgstr "Научно-образовательный комплекс"
+
+#: Complex.cs
+msgid "The universities and research centers of your home world. All of your basic research is done here: {0} per hour, before bonuses."
+msgstr "Университеты и исследовательские центры вашей родной планеты. Все ваши базовые исследования ведутся здесь: {0} в час, без учёта бонусов."
+
+#: SimpleResearchChanges.cs
+msgid "No lab possible"
+msgstr "Лаборатория недоступна"
+
+#: SimpleResearchChanges.cs
+msgid "Labs {0}/{1}"
+msgstr "Лаборатории {0}/{1}"
+
+#: SimpleResearchChanges.cs
+msgid "One more lab for every {0} people"
+msgstr "Ещё одна лаборатория на каждые {0} человек"
+
+#: SimpleResearchChanges.cs
+msgid "One lab on this world"
+msgstr "Одна лаборатория в этом мире"
+
+#: SimpleResearchChanges.cs
+msgid "Your Science and Education Complex does the research here"
+msgstr "Исследования здесь ведёт ваш научно-образовательный комплекс"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all asteroids of this type"
+msgstr "Одна лаборатория на все астероиды этого класса"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all comets"
+msgstr "Одна лаборатория на все кометы"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all tiny moons"
+msgstr "Одна лаборатория на все крошечные луны"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all stations of {0} and its moons"
+msgstr "Одна лаборатория на все станции: {0} и луны"
+
+#: SimpleResearchChanges.cs
+msgid "One lab for all stations in solar orbit"
+msgstr "Одна лаборатория на все станции на солнечной орбите"
+
+#: SimpleResearchChanges.cs
+msgid "Lab at: {0}"
+msgstr "Лаборатория: {0}"
+
+#: SimpleResearchChanges.cs
+msgid "LABS"
+msgstr "ЛАБОРАТОРИИ"

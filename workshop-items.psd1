@@ -39,4 +39,5 @@
   MoonFreight     = 'MoonFreight', 'AirlessLauncherFix'                                                    # plus its Teddit data (tech Local Tug Fleets)
   TinyMoonOrbitRemover = 'TinyMoonOrbitRemover'
   SurfaceToOrbitRebalance = 'SurfaceToOrbitRebalance', 'RocketWaitFix', 'LaunchPadFix'
+  SimpleResearchChanges = 'SimpleResearchChanges'
 }
