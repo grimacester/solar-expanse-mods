@@ -25,4 +25,8 @@
   LoadTimeFix             = 'loading a late save is much quicker: no search of the whole scene for every asteroid and every object in orbit, and no fixed 10 second wait.'
   FlightMemoryFix         = 'finished flights no longer pile up in memory until you close the game (about 0.4 MB each, several GB in a long session).'
   TinyLeftoversFix        = 'stored resources below 0.01 t that just lie around are removed, so planets and orbits no longer list "<0.01 t" of everything.'
+  ShipPaintLoadFix        = 'loading a save after playing another one no longer ends in an empty game without buildings and flights (public version).'
+  RocketWaitFix           = 'loading a save while a reusable rocket''s flight is under way no longer starts the rocket''s waiting time over.'
+  RivalThinkingFix        = 'rival companies think the same amount every game day at any game speed, and they no longer stop after you load another save.'
+  LaunchPadFix            = 'the Launch Pad''s 10% counts for rockets and for ships that take off on their own, not for launch rails and rotary launchers.'
 }

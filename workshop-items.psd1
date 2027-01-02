@@ -8,11 +8,11 @@
                               'CyclicFastestFix', 'FleetLaunchFix', 'DeltaVGuard', 'AsteroidMassFix', 'CapturedDistanceFix', 'ElevatorLoadFix',
                               'ContractStationRetarget', 'YearTickFix', 'DropRingFix', 'LoadClimateFix', 'RouteEditFix', 'DepletionTimeFix',
                               'SlowExitFix', 'FlightMemoryFix', 'LoadTimeFix', 'CapturedFreightFix', 'AirlessLauncherFix', 'TooltipFlipFix',
-                              'TinyLeftoversFix'
+                              'TinyLeftoversFix', 'ShipPaintLoadFix', 'RocketWaitFix', 'RivalThinkingFix', 'LaunchPadFix'
   SolarExpanseCompatPatches = 'DepositSelectorFix', 'TedditOrbitFix', 'StationReceiverFix', 'OrbitCyclerFix', 'LagFix', 'UXTweaksTrim', 'TransmitterFix'
 
   BalancedTransfer  = 'BalancedTransfer', 'CyclicFastestFix', 'CyclicFailReason', 'DeltaVGuard'      # cyclic legs, planner delta-v
-  MassDriverCap     = 'MassDriverCap', 'RouteSaveFix', 'RouteEditFix', 'CyclicFastestFix', 'CyclicFailReason', 'AirlessLauncherFix'        # mass-driver routes, wait for cargo
+  MassDriverCap     = 'MassDriverCap', 'RouteSaveFix', 'RouteEditFix', 'CyclicFastestFix', 'CyclicFailReason', 'AirlessLauncherFix', 'LaunchPadFix'        # mass-driver routes, wait for cargo
   CatapultCadence   = 'CatapultCadence', 'RouteSaveFix', 'RouteEditFix', 'CyclicFastestFix', 'CyclicFailReason', 'AirlessLauncherFix'      # catapult routes
   MissionNames      = 'MissionNames', 'RouteSaveFix', 'RouteEditFix'                                                 # the save gave catapult routes one shared name
   PlannerAutoSelect = 'PlannerAutoSelect', 'FleetLaunchFix', 'DeltaVGuard'                           # the planner's ship list and delta-v
@@ -26,7 +26,7 @@
   HabitabilityRework = 'HabitabilityRework', 'YearTickFix', 'DepletionTimeFix', 'TooltipFlipFix'              # yearly growth; plus its Teddit data
   PopulationReadout = 'PopulationReadout', 'YearTickFix', 'TooltipFlipFix'                                             # yearly growth
 
-  EarthGov          = 'EarthGov', 'LaunchFuelFix'                                                    # LaunchFuelFix ships only here: players count on fuel from nowhere
+  EarthGov          = 'EarthGov', 'LaunchFuelFix', 'LaunchPadFix'                                                    # LaunchFuelFix ships only here: players count on fuel from nowhere
 
   KeepDiscovering = 'KeepDiscovering', 'ElevatorLoadFix'                                               # observatories
   NoQueuePopup    = 'NoQueuePopup'
@@ -38,5 +38,5 @@
   CameraChanges   = 'CameraChanges'
   MoonFreight     = 'MoonFreight', 'AirlessLauncherFix'                                                    # plus its Teddit data (tech Local Tug Fleets)
   TinyMoonOrbitRemover = 'TinyMoonOrbitRemover'
-  SurfaceToOrbitRebalance = 'SurfaceToOrbitRebalance'
+  SurfaceToOrbitRebalance = 'SurfaceToOrbitRebalance', 'RocketWaitFix', 'LaunchPadFix'
 }
